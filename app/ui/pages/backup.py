@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+from html import escape
 import time
 
 from PySide6.QtCore import Qt, Signal
@@ -168,19 +169,19 @@ class BackupPage(QWidget):
 
     def _show(self, s: BackupSession) -> None:
         parts = [
-            f"<div style='color:{T.TEXT};font-weight:600;font-size:10.5pt'>{s.kind}</div>",
+            f"<div style='color:{T.TEXT};font-weight:600;font-size:10.5pt'>{escape(str(s.kind))}</div>",
             f"<div style='color:{T.TEXT_FAINT};font-family:Consolas;font-size:8.5pt;"
             f"margin:4px 0 8px'>{s.session_id}</div>",
         ]
         if s.note:
-            parts.append(f"<div style='color:{T.TEXT_DIM};margin-bottom:8px'>{s.note}</div>")
+            parts.append(f"<div style='color:{T.TEXT_DIM};margin-bottom:8px'>{escape(str(s.note))}</div>")
         parts.append(
             "<table width='100%' cellpadding='3'>"
             f"<tr><td style='color:{T.TEXT_DIM}'>创建时间</td>"
             f"<td style='font-family:Consolas'>"
             f"{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(s.created_at))}</td></tr>"
             f"<tr><td style='color:{T.TEXT_DIM}'>主机</td>"
-            f"<td style='font-family:Consolas'>{s.host}</td></tr>"
+            f"<td style='font-family:Consolas'>{escape(str(s.host))}</td></tr>"
             f"<tr><td style='color:{T.TEXT_DIM}'>备份时权限</td>"
             f"<td>{'管理员' if s.elevated else '普通用户'}</td></tr>"
             "</table>"
@@ -197,7 +198,7 @@ class BackupPage(QWidget):
         if s.items:
             parts.append("<ul style='margin:4px 0 0 16px'>")
             for item in s.items:
-                parts.append(f"<li style='color:{T.TEXT_DIM};margin-bottom:2px'>{item.label}</li>")
+                parts.append(f"<li style='color:{T.TEXT_DIM};margin-bottom:2px'>{escape(str(item.label))}</li>")
             parts.append("</ul>")
         else:
             parts.append(
@@ -206,7 +207,7 @@ class BackupPage(QWidget):
             )
         parts.append(
             f"<div style='color:{T.TEXT_FAINT};margin-top:10px;font-size:8.5pt;"
-            f"word-break:break-all'>目录：{s.path}</div>"
+            f"word-break:break-all'>目录：{escape(str(s.path))}</div>"
         )
         self.detail.setHtml("".join(parts))
 
@@ -217,12 +218,15 @@ class BackupPage(QWidget):
             return
         box = QMessageBox(self)
         box.setWindowTitle("确认回滚")
+        box.setTextFormat(Qt.TextFormat.PlainText)
         box.setIcon(QMessageBox.Icon.Warning)
         box.setText(
             f"将把以下 {len(s.items)} 项配置恢复到 "
             f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(s.created_at))} 的状态：\n\n"
             + "\n".join(f"  • {i.label}" for i in s.items[:10])
             + ("\n  …" if len(s.items) > 10 else "")
+            + ("\n将撤销本次重建的 HOSTS，保留模板副本。若文件已变更则停止该项。"
+               if any(i.payload.get("created_file") for i in s.items) else "")
             + "\n\n回滚过程中网络可能短暂中断。是否继续？"
         )
         box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)

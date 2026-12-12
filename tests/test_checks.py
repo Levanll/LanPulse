@@ -97,23 +97,36 @@ class TestBudgetAccounting:
         assert len(result.evidence["tcp"]) == 2
 
     def test_budget_still_applies_to_own_probes(self, stub_probes, monkeypatch):
-        """预算没有形同虚设：本项自己的 TCP 探测慢到超预算时，仍需报 SKIP。
-
-        两个约束必须同时成立——排除共享准备时间，不等于取消预算。
-        """
+        """在 TCP 前或首个 TCP 后耗尽预算，均不得把未测的 DNS 判为失败。"""
         import core.checks.connectivity_check as C
+        from dataclasses import replace
+        from types import SimpleNamespace
 
-        monkeypatch.setattr(C, "TOTAL_BUDGET", 0.0)
+        monkeypatch.setattr(C, "TOTAL_BUDGET", 1.0)
+        monkeypatch.setattr(C, "time", SimpleNamespace(perf_counter=lambda: now))
 
-        def _slow_tcp(host, port, **kwargs):
-            time.sleep(0.05)
+        def slow_ping(target, **kwargs):
+            nonlocal now
+            now = ping_duration
+            return _ok_ping(target)
+
+        def slow_tcp(host, port, **kwargs):
+            nonlocal now
+            now += 2.0
             return _ok_tcp(host, port)
 
-        monkeypatch.setattr(_netprobe, "tcp_connect", _slow_tcp)
-        result = ConnectivityCheck().run(_SlowProfileCtx(prepare_seconds=0.0))
-
-        assert result.severity is Severity.SKIP
-        assert not result.evidence["tcp"]
+        monkeypatch.setattr(_netprobe, "ping", slow_ping)
+        monkeypatch.setattr(_netprobe, "tcp_connect", slow_tcp)
+        for ping_duration, expected_tcp in ((2.0, 0), (0.0, 1)):
+            now = 0.0
+            ctx = _SlowProfileCtx()
+            ctx._profile = replace(ctx.profile, resolve_domains=("dns-only.example",))
+            result = ConnectivityCheck().run(ctx)
+            assert len(result.evidence["tcp"]) == expected_tcp
+            assert result.severity is (Severity.OK if expected_tcp else Severity.SKIP)
+            assert result.evidence["dns"] is None
+            assert ctx.profile.resolve_domains[0] not in result.detail
+            assert "dns.flush_cache" not in result.action_ids
 
     def test_elapsed_excludes_profile_preparation(self, stub_probes):
         """报告里的 elapsed_s 是用户可读的耗时，也必须是本项真实探测耗时。"""

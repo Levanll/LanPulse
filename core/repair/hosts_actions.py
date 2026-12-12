@@ -10,6 +10,11 @@
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import os
+import tempfile
+from pathlib import Path
 from typing import Any
 
 from .. import platform_win as pw
@@ -199,7 +204,11 @@ class HostsRestoreDefaultAction(BaseAction):
     action_id = "hosts.restore_default"
 
     def preview(self, ctx: Any) -> ChangePreview:
-        analysis = _parse(_read_hosts())
+        try:
+            analysis = _parse(_read_hosts())
+        except FileNotFoundError:
+            return ChangePreview(target=pw.HOSTS_PATH, before="文件不存在", after="创建默认 HOSTS",
+                                 note="仅在文件未再修改时可以撤销创建")
         detail = "、".join(
             f"{e.ip} {' '.join(e.hostnames[:2])}" for e in analysis.entries[:5]
         )
@@ -215,14 +224,54 @@ class HostsRestoreDefaultAction(BaseAction):
         )
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
-        store.capture_file(session, pw.HOSTS_PATH, key="hosts", label="HOSTS 文件原文")
+        target = Path(pw.HOSTS_PATH)
+        if target.is_symlink():
+            raise ValueError("拒绝修改重定向的 HOSTS")
+        try:
+            target.stat()
+        except FileNotFoundError:
+            self._missing = True
+            self._store, self._session = store, session
+            self._marker = store.capture_state(
+                session, key="hosts", kind="hosts", label="HOSTS 原本不存在",
+                payload={"originally_missing": True, "source_path": pw.HOSTS_PATH})
+        else:
+            self._missing = False
+            item = store.capture_file(session, pw.HOSTS_PATH, key="hosts", label="HOSTS 文件原文")
+            self._original_hash = item.payload["sha256"]
         return ["hosts"]
 
     def apply(self, ctx: Any) -> ActionResult:
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        before = _parse(_read_hosts())
-        pw.atomic_write(pw.HOSTS_PATH, DEFAULT_HOSTS_TEXT)
+        target = Path(pw.HOSTS_PATH)
+        if self._missing:
+            before = _parse("")
+            # 先将模板和撤销所需的文件标识持久化，最后一步才创建目标。
+            # 快照落盘失败时，真实 HOSTS 仍保持缺失。
+            if target.parent.stat().st_dev != Path(self._session.path).stat().st_dev:
+                raise RuntimeError("HOSTS 与备份目录跨卷，无法安全撤销创建")
+            with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+                staged = Path(tmp, "hosts")
+                with staged.open("xb") as fh:
+                    fh.write(DEFAULT_HOSTS_TEXT.encode("utf-8"))
+                    fh.flush()
+                    os.fsync(fh.fileno())
+                stat = staged.stat()
+                self._marker.payload["created_file"] = [stat.st_dev, stat.st_ino, stat.st_mtime_ns]
+                marker = self._store.snapshot_path(self._session, self._marker.file_name, "state")
+                pw.atomic_write(marker, json.dumps(self._marker.payload))
+                self._store.save(self._session)
+                # Windows 上 rename 拒绝覆盖期间出现的文件。
+                if os.path.lexists(target):
+                    raise FileExistsError("备份后 HOSTS 已出现，拒绝覆盖")
+                staged.rename(target)
+        else:
+            raw = target.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != self._original_hash:
+                raise RuntimeError("备份后 HOSTS 已改变，拒绝覆盖")
+            before = _parse(raw.decode("utf-8", errors="surrogateescape"))
+            pw.atomic_write(pw.HOSTS_PATH, DEFAULT_HOSTS_TEXT)
         result.finished_at = pw.now()
         result.message = f"HOSTS 已恢复为系统默认模板（清除 {len(before.entries)} 条映射）"
         result.detail.append("已写入 Windows 默认模板（CRLF 行尾，UTF-8 无 BOM）")

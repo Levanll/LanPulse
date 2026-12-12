@@ -75,6 +75,13 @@ class DiagnosticContext:
             return self._hosts_text
 
     # ---- 通用缓存 ----
+    def invalidate_snapshot(self) -> None:
+        """修复和手工备份不能复用体检时的命令输出。"""
+        with self._lock:
+            self._cache.clear()
+            self._hosts_text = None
+            self._adapters = None
+
     def cached(self, key: str, producer: Callable[[], Any]) -> Any:
         with self._lock:
             if key in self._cache:
@@ -111,6 +118,14 @@ class DiagnosticContext:
             return key
 
         return self.cached("region:auto", _detect)
+
+    def cached_region(self) -> tuple[str, dict[str, Any]] | None:
+        """界面只能读取已有的识别结果，不得触发新的区域探测。"""
+        with self._lock:
+            key = self._cache.get("region:auto")
+            if not key:
+                return None
+            return key, dict(self._cache.get("region_evidence") or {})
 
     @property
     def region_evidence(self) -> dict[str, Any]:

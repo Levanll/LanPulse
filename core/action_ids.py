@@ -102,21 +102,21 @@ ACTIONS: dict[str, ActionMeta] = {
     ),
     "proxy.restore_auto": ActionMeta(
         action_id="proxy.restore_auto",
-        title="恢复自动检测代理设置",
+        title="关闭静态代理并保留地址",
         risk=RiskLevel.LOW,
-        description="把“自动检测设置”恢复为系统默认开启状态。",
+        description="仅关闭 WinINET 静态代理，保留地址、WinHTTP、PAC 和自动检测设置。",
     ),
     # ---------------- 网卡 / IP ----------------
     "adapter.renew_dhcp": ActionMeta(
         action_id="adapter.renew_dhcp",
         title="重新获取 IP 地址（DHCP 续租）",
-        risk=RiskLevel.LOW,
-        description="对当前上网网卡执行 release + renew，修复 169.254 开头的无效地址、"
-                    "租约失效等问题。执行期间网络会短暂中断 3-10 秒。",
+        risk=RiskLevel.HIGH,
+        default_selected=False,
+        description="仅限 DHCP 网卡。续租期间网络会中断，无法保证恢复原 IP 地址。",
     ),
     "adapter.reset_stack": ActionMeta(
         action_id="adapter.reset_stack",
-        title="重置 Winsock 目录与防火墙规则",
+        title="重置 Winsock 目录与 TCP/IP 协议栈",
         risk=RiskLevel.HIGH,
         description="netsh winsock reset 会清空第三方网络过滤驱动注册（部分安全软件需重装组件），"
                     "必须重启才能生效。注意：回滚只在重启前有效，重启后已重建的 Winsock 目录"

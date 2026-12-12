@@ -57,6 +57,19 @@ class MtuCheck:
                               str(configured) if configured else t("common.unknown"),
                               mtu_source, ok=bool(configured) if configured else None))
 
+        if not ctx.allow_probe:
+            return CheckResult(
+                check_id=self.check_id,
+                title=self.title,
+                category=self.category,
+                severity=Severity.SKIP,
+                summary=t("check.mtu.summary_skipped"),
+                summary_key="check.mtu.summary_skipped",
+                metrics=metrics,
+                evidence={"configured_mtu": configured, "measured_mtu": None,
+                          "target": "", "attempts": 0, "probe_disabled": True},
+            )
+
         # ---- 实测 ----
         measured, target, attempts, skip_reason = _probe_path_mtu()
         metrics.append(Metric("metric.measured_mtu",

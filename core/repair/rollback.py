@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import hashlib
 import os
+from pathlib import Path
 from typing import Any
 
 from .. import platform_win as pw
-from ..backup import BackupItem
+from ..backup import BackupItem, validate_registry_export
 from ..models import ActionState, ActionResult
 from .base import (
     netsh_dns_dhcp,
@@ -114,11 +115,11 @@ def _dispatch(store: Any, session: Any, ctx: Any, item: BackupItem,
               result: ActionResult) -> str:
     kind = item.kind
     if kind == KIND_HOSTS:
-        return _rollback_hosts(session, item, result)
+        return _rollback_hosts(store, session, item, result)
     if kind == KIND_DNS:
         return _rollback_dns(ctx, item, result)
     if kind == KIND_REGISTRY:
-        return _rollback_registry(session, item, result)
+        return _rollback_registry(store, session, item, result)
     if kind == KIND_MTU:
         return _rollback_mtu(ctx, item, result)
     if kind == KIND_FIREWALL:
@@ -153,26 +154,48 @@ def _dispatch(store: Any, session: Any, ctx: Any, item: BackupItem,
 # --------------------------------------------------------------------------- #
 # 各类恢复
 # --------------------------------------------------------------------------- #
-def _rollback_hosts(session: Any, item: BackupItem, result: ActionResult) -> str:
-    payload = item.payload or {}
-    source_path = payload.get("source_path") or pw.HOSTS_PATH
-    expected_sha = payload.get("sha256") or ""
-    backup_path = os.path.join(session.path, item.file_name) if item.file_name else ""
+def _verified_snapshot(store, session, item, folder):
+    path = Path(store.snapshot_path(session, item.file_name, folder))
+    if not path.is_file():
+        raise FileNotFoundError(f"备份文件不存在：{item.file_name}")
+    raw = path.read_bytes()
+    expected = item.payload.get("sha256")
+    if not expected:
+        raise ValueError("此备份缺少 sha256，无法自动验证，请保留原件并人工核对")
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError(f"备份文件已损坏，sha256 不匹配，拒绝恢复：{item.file_name}")
+    return str(path), raw
 
-    if not backup_path or not os.path.isfile(backup_path):
-        raise FileNotFoundError(f"HOSTS 备份文件不存在：{backup_path or item.file_name}")
 
-    raw = open(backup_path, "rb").read()
-    actual_sha = hashlib.sha256(raw).hexdigest()
-    if expected_sha and actual_sha != expected_sha:
-        # 备份被外部改动过。用损坏的备份覆盖 hosts 会把用户彻底搞断网，
-        # 因此这里的正确行为是拒绝，并告诉用户去核对哪个文件。
-        raise RuntimeError(
-            f"备份文件已损坏，拒绝恢复：{backup_path}\n"
-            f"期望 sha256={expected_sha}\n实际 sha256={actual_sha}\n"
-            f"请检查该文件是否被其它程序修改"
-        )
-
+def _rollback_hosts(store, session, item, result: ActionResult) -> str:
+    source_path = pw.HOSTS_PATH
+    origin = item.payload.get("source_path", source_path)
+    if os.path.normcase(origin) != os.path.normcase(source_path):
+        raise ValueError("HOSTS 恢复目标与系统路径不符")
+    if item.key == "hosts" and item.payload.get("originally_missing") is True:
+        from .hosts_actions import DEFAULT_HOSTS_TEXT
+        if item.action_id != "hosts.restore_default" or item.file_name != os.path.join("state", "hosts.json"):
+            raise ValueError("无法确认此会话创建过 HOSTS")
+        import json
+        marker = store.snapshot_path(session, item.file_name, "state")
+        if json.loads(Path(marker).read_text(encoding="utf-8")) != item.payload:
+            raise ValueError("HOSTS 缺失记录不一致")
+        target = Path(source_path)
+        if not target.exists():
+            result.state = ActionState.SKIPPED
+            result.message = "HOSTS 原本不存在，当前无需恢复"
+            return ""
+        stat = target.stat()
+        if (item.payload.get("created_file") != [stat.st_dev, stat.st_ino, stat.st_mtime_ns]
+                or target.is_symlink() or target.read_bytes() != DEFAULT_HOSTS_TEXT.encode("utf-8")):
+            raise ValueError("重建后的 HOSTS 已被修改，保留当前文件")
+        # Windows rename 不覆盖同名文件。保留模板副本，跨卷无法移动时停止。
+        archive = Path(store.snapshot_path(session, os.path.join("files", "created-hosts.bak"), "files"))
+        if archive.exists():
+            raise FileExistsError("已有撤销记录，拒绝覆盖")
+        target.rename(archive)
+        return "已撤销本次创建的默认 HOSTS 文件"
+    backup_path, raw = _verified_snapshot(store, session, item, "files")
     text = raw.decode("utf-8", errors="surrogateescape")
     pw.atomic_write(source_path, text)
     result.detail.append(f"已从 {backup_path} 恢复 HOSTS（sha256 校验通过）")
@@ -183,7 +206,9 @@ def _rollback_dns(ctx: Any, item: BackupItem, result: ActionResult) -> str:
     payload = item.payload or {}
     alias = payload.get("alias") or ""
     servers = [str(s) for s in payload.get("servers") or []]
-    was_dhcp = bool(payload.get("was_dhcp"))
+    was_dhcp = payload.get("was_dhcp")
+    if type(was_dhcp) is not bool or any(not pw.is_valid_ipv4(ip) for ip in servers):
+        raise ValueError("DNS 备份模式或地址异常")
     guid = payload.get("interface_guid") or ""
 
     # 网卡可能已被用户改名：优先按 GUID 找到它当前的别名，
@@ -213,22 +238,28 @@ def _rollback_dns(ctx: Any, item: BackupItem, result: ActionResult) -> str:
 def _current_alias(guid: str, ctx: Any) -> str | None:
     if not guid:
         return None
-    adapters = ctx.adapters if hasattr(ctx, "adapters") else pw.collect_adapters()
-    for adapter in adapters:
-        if adapter.interface_guid.lower() == guid.lower():
-            return adapter.name
-    # 缓存可能已过期（用户刚改过网卡），再直采一次
     for adapter in pw.collect_adapters():
-        if adapter.interface_guid.lower() == guid.lower():
+        if adapter.interface_guid.casefold() == guid.casefold() and not adapter.is_virtual:
             return adapter.name
     return None
 
 
-def _rollback_registry(session: Any, item: BackupItem, result: ActionResult) -> str:
-    backup_path = os.path.join(session.path, item.file_name) if item.file_name else ""
-    if not backup_path or not os.path.isfile(backup_path):
-        raise FileNotFoundError(f"注册表备份文件不存在：{backup_path or item.file_name}")
-    out = reg_import(backup_path)
+def _rollback_registry(store, session, item, result: ActionResult) -> str:
+    from .tcp_actions import TCPIP_PARAMS, WINSOCK_PARAMS
+    from .proxy_actions import WININET_KEY_FULL
+
+    backup_path, raw = _verified_snapshot(store, session, item, "reg")
+    hive = {"reg:tcpip": TCPIP_PARAMS, "reg:winsock2": WINSOCK_PARAMS,
+            "reg:wininet": WININET_KEY_FULL}.get(item.key)
+    if not hive or hive != item.payload.get("hive_path"):
+        raise ValueError("注册表快照与预期配置不一致")
+    validate_registry_export(raw, hive)
+    # 只导入刚刚验证过的字节，避免重新打开可能已变化的原始快照。
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        verified = Path(tmp, "verified.reg")
+        verified.write_bytes(raw)
+        out = reg_import(str(verified))
     result.detail.append(f"已导入 {backup_path}")
     if out:
         result.detail.extend(line for line in out.splitlines() if line.strip())
@@ -241,22 +272,17 @@ def _rollback_mtu(ctx: Any, item: BackupItem, result: ActionResult) -> str:
     if not isinstance(target, int) or target <= 0:
         raise RuntimeError(f"备份中的 MTU 值无效：{target!r}")
     guid = payload.get("interface_guid") or ""
-    alias = payload.get("alias") or ""
-    resolved = _current_alias(guid, ctx) if guid else None
-    if resolved is None and not alias:
-        raise RuntimeError("备份中既无网卡 GUID 也无别名，无法定位要恢复的网卡")
-    alias = resolved or alias
-    if resolved is None and guid:
-        result.detail.append(
-            f"警告：未按 GUID 找到网卡 {guid}，退化为按备份别名「{alias}」恢复"
-        )
+    alias = _current_alias(guid, ctx)
+    if not alias:
+        raise RuntimeError("找不到原网卡，拒绝按历史别名恢复 MTU")
     netsh_mtu_set(alias, int(target))
     return f"「{alias}」的 MTU 已恢复为 {target}"
 
 
 def _rollback_firewall(item: BackupItem, result: ActionResult) -> str:
     profiles = (item.payload or {}).get("profiles") or {}
-    if not profiles:
+    if not profiles or any(k not in {"domain", "private", "public"} or v not in ("ON", "OFF")
+                           for k, v in profiles.items()):
         raise RuntimeError("防火墙备份中没有配置文件状态，无法恢复")
     restored: list[str] = []
     for profile, state in profiles.items():
@@ -273,10 +299,10 @@ def _rollback_tcp(item: BackupItem, result: ActionResult) -> str:
         raise RuntimeError(f"备份中没有 TCP 参数原值（{item.key}）")
     # key 决定要设哪个参数，以及用哪条命令：autotuning 走 set global，
     # heuristics 走 set heuristics wsh=（后者不在 set global 的合法参数里）
-    if "autotuning" in item.key:
+    if item.key == "tcp:autotuning":
         netsh_tcp_set("autotuninglevel", level)
         return f"TCP autotuninglevel 已恢复为 {level}"
-    if "heuristics" in item.key:
+    if item.key == "tcp:heuristics":
         run_or_raise(["netsh", "int", "tcp", "set", "heuristics", f"wsh={level}"],
                      timeout=25, what=f"恢复窗口缩放启发式为 {level}")
         return f"TCP 窗口缩放启发式已恢复为 {level}"
@@ -284,27 +310,23 @@ def _rollback_tcp(item: BackupItem, result: ActionResult) -> str:
 
 
 def _rollback_netbios(item: BackupItem, result: ActionResult) -> str:
-    """恢复 NetBIOS 开关。
-
-    这里有两种来源，处理方式不同：
-      * 退化快照（reg export 失败）：备份里明确记了 existed=False，
-        说明该注册表项原本不存在，正确做法是删除我们创建的值；
-      * 兜底情况：说明备份不完整，如实报失败，不猜。
-    """
+    """只还原该网卡的 NetbiosOptions，旧版导出失败并不证明原值不存在。"""
     import winreg
+    from .netbios_actions import _full_path, _read_options, _write_options
 
-    payload = item.payload or {}
-    guid = (payload.get("interface_guid") or "").strip()
-    hive_path = payload.get("hive_path") or ""
-    existed = payload.get("existed")
-
-    if not guid:
-        raise RuntimeError(f"备份中没有网卡 GUID（{item.key}），无法定位 NetBIOS 配置项")
-
-    from .netbios_actions import _full_path  # 复用同一套路径拼装规则
-
+    payload = item.payload
+    guid = payload["interface_guid"]
     path = _full_path(guid)
-    if existed is False:
+    existed = payload.get("existed")
+    if "original" not in payload:
+        raise ValueError("旧版 NetBIOS 备份无法确认原值，拒绝自动修改")
+    original = payload["original"]
+    if existed is True and type(original) is int and original in (0, 1, 2):
+        _write_options(guid, original)
+        if _read_options(guid) != original:
+            raise RuntimeError("NetBIOS 读回不一致")
+        return f"NetbiosOptions 已恢复为 {original}"
+    if original is None and existed is False:
         # 原本不存在：删掉 NetbiosOptions 值（键本身留着无害，且可能已被系统重建）
         try:
             with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path, 0,
@@ -315,18 +337,31 @@ def _rollback_netbios(item: BackupItem, result: ActionResult) -> str:
             return "NetBIOS 配置已回到原状（原本不存在）"
         except OSError as exc:
             raise RuntimeError(f"删除 NetbiosOptions 失败（{path}）：{exc}") from exc
-        result.detail.append(f"已删除 {path}\\NetbiosOptions（原本不存在）")
+        if _read_options(guid) is not None:
+            raise RuntimeError("NetBIOS 仍处于已设置状态")
         return "NetBIOS 配置已回到「未设置」状态"
-
-    raise RuntimeError(
-        f"该 NetBIOS 备份不含可恢复的注册表快照（{item.key}，"
-        f"hive={hive_path or '未记录'}）；请用备份目录中的 .reg 文件人工导入"
-    )
+    raise ValueError("无效的 NetBIOS 备份")
 
 
 # --------------------------------------------------------------------------- #
 # 给单个动作用的便利入口
 # --------------------------------------------------------------------------- #
+def _belongs_to(item: BackupItem, kind: str, action_id: str) -> bool:
+    """新会话按动作归属匹配。旧快照仅允许无歧义的类型或精确键。"""
+    if item.action_id:
+        return item.action_id == action_id and item.kind == kind
+    if item.kind != kind:
+        return False
+    if kind == KIND_TCP:
+        return (action_id, item.key) in {
+            ("tcp.autotuning", "tcp:autotuning"), ("tcp.heuristics", "tcp:heuristics")}
+    # 多个动作共享这些类型，旧清单无法可靠区分，仍可走整轮回滚。
+    if kind in (KIND_REGISTRY, KIND_DNS, KIND_HOSTS):
+        return False
+    return {KIND_DHCP: "adapter.renew_dhcp", KIND_NETBIOS: "netbios.disable_public",
+            KIND_MTU: "mtu.optimize", KIND_FIREWALL: "firewall.ensure_enabled"}.get(kind) == action_id
+
+
 def rollback_items_of_kind(store: Any, session: Any, ctx: Any, *, kind: str,
                            action_id: str) -> ActionResult:
     """恢复本会话中指定 kind 的全部备份项，聚合成单个 ActionResult。
@@ -338,7 +373,7 @@ def rollback_items_of_kind(store: Any, session: Any, ctx: Any, *, kind: str,
     "已恢复 N 项"——否则单条回滚通道会在什么都没做的情况下返回
     ROLLED_BACK + verified=True，与非管理员整轮回滚造假成功是同一个缺陷。
     """
-    items = [item for item in session.items if item.kind == kind]
+    items = [item for item in session.items if _belongs_to(item, kind, action_id)]
     result = ActionResult(action_id=action_id, started_at=pw.now())
     if not items:
         result.state = ActionState.SKIPPED

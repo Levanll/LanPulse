@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     log.info("语言：%s，区域：%s", lang, settings.get("region"))
 
     state = AppState(settings=settings)
-    window = MainWindow(state, elevated=elevated, settings=settings)
+    window = MainWindow(state, elevated=elevated, settings=settings, instance_guard=guard)
     window.show()
 
     exit_code = app.exec()

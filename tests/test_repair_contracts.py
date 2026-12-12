@@ -257,9 +257,10 @@ class TestRefreshAdaptersContract:
         assert 'getattr(ctx, "refresh_adapters", None)' in code, \
             "应使用 getattr 探测，只容忍缺少方法这一种情况"
 
-    def test_refresh_failure_propagates(self):
+    def test_refresh_failure_propagates(self, tmp_path):
         """refresh_adapters() 内部抛异常时，必须向上传播而不是被吞掉。"""
-        from core.repair.engine import RepairEngine
+        from core.backup import BackupStore
+        from core.repair.engine import RepairEngine, RepairPlan
 
         class _Ctx:
             #: 真实 DiagnosticContext 具备的最小表面
@@ -270,14 +271,14 @@ class TestRefreshAdaptersContract:
             def refresh_adapters(self):
                 raise AttributeError("模拟采集链路里的属性名写错")
 
-        eng = RepairEngine(dry_run=True)
+        eng = RepairEngine(store=BackupStore(root=str(tmp_path / "bk")), dry_run=True)
         with pytest.raises(AttributeError):
             # 直接走 execute 的备份前置段：空计划也会先刷新再建会话
-            from core.repair.engine import RepairPlan
             eng.execute(RepairPlan(action_ids=[]), _Ctx())
 
-    def test_missing_method_is_tolerated(self):
+    def test_missing_method_is_tolerated(self, tmp_path):
         """没有 refresh_adapters 的轻量 ctx（测试替身）应当被放过。"""
+        from core.backup import BackupStore
         from core.repair.engine import RepairEngine, RepairPlan
 
         class _Bare:
@@ -285,7 +286,7 @@ class TestRefreshAdaptersContract:
             adapters: list = []
             _cache: dict = {}
 
-        eng = RepairEngine(dry_run=True)
+        eng = RepairEngine(store=BackupStore(root=str(tmp_path / "bk")), dry_run=True)
         # 不应抛异常
         eng.execute(RepairPlan(action_ids=[]), _Bare())
 

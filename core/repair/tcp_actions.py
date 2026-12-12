@@ -16,7 +16,6 @@ from .. import platform_win as pw
 from ..models import ActionState, ActionResult, ChangePreview
 from .base import (
     BaseAction,
-    capture_registry_or_state,
     netsh_tcp_set,
     read_tcp_global,
     register_action,
@@ -50,7 +49,7 @@ class TcpAutotuningAction(BaseAction):
 
     action_id = "tcp.autotuning"
     target_value = "normal"
-    _keywords = ("autotuning", "自动调谐", "自动调节")
+    _keywords = ("autotuning", "auto-tuning", "自动调谐", "自动调节")
 
     def preview(self, ctx: Any) -> ChangePreview:
         values = _tcp_global(ctx)
@@ -271,20 +270,20 @@ class TcpResetStackAction(BaseAction):
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
         keys: list[str] = []
-        keys.append(capture_registry_or_state(
-            store, session,
+        store.capture_registry(
+            session,
+            TCPIP_PARAMS,
             key="reg:tcpip",
-            hive_path=TCPIP_PARAMS,
             label="TCP/IP 参数注册表",
-            fallback_payload={"kind": "registry_missing", "what": "Tcpip\\Parameters"},
-        ))
-        keys.append(capture_registry_or_state(
-            store, session,
+        )
+        keys.append("reg:tcpip")
+        store.capture_registry(
+            session,
+            WINSOCK_PARAMS,
             key="reg:winsock2",
-            hive_path=WINSOCK_PARAMS,
             label="WinSock2 参数注册表",
-            fallback_payload={"kind": "registry_missing", "what": "WinSock2\\Parameters"},
-        ))
+        )
+        keys.append("reg:winsock2")
         return keys
 
     def apply(self, ctx: Any) -> ActionResult:

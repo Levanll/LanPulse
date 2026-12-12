@@ -376,6 +376,8 @@ CATALOG: dict[str, str] = {
     "settings.region.fixed_hint": "已固定为「{region}」，检测目标与推荐方案都使用该区域。",
     "settings.autoscan.title": "启动时自动体检",
     "settings.autoscan.desc": "打开软件后自动跑一次完整检测",
+    "settings.save_failed": "设置未能保存",
+    "settings.offline_session": "本次运行已关闭所选联网功能。设置未能写入磁盘，下次启动时请重新检查。",
     "settings.probe.title": "允许联网探测",
     "settings.probe.desc": "关闭后只读取本机配置，不做任何网络请求（会跳过连通性与 MTU 实测）",
     "settings.timeout.title": "探测超时倍数",
@@ -1066,13 +1068,11 @@ CATALOG: dict[str, str] = {
     "action.proxy.reset.title": "关闭残留的系统代理",
     "action.proxy.reset.description": "清除 WinINET 代理设置并恢复为直连。"
                                       "常见于代理软件异常退出后无法上网。",
-    "action.proxy.restore_auto.title": "恢复自动检测代理设置",
-    "action.proxy.restore_auto.description": "把“自动检测设置”恢复为系统默认开启状态。",
+    "action.proxy.restore_auto.title": "关闭静态代理并保留地址",
+    "action.proxy.restore_auto.description": "仅关闭 WinINET 静态代理，保留地址、WinHTTP、PAC 和自动检测设置。",
     "action.adapter.renew_dhcp.title": "重新获取 IP 地址（DHCP 续租）",
-    "action.adapter.renew_dhcp.description": "对当前上网网卡执行 release + renew，"
-                                             "修复 169.254 开头的无效地址、租约失效等问题。"
-                                             "执行期间网络会短暂中断 3-10 秒。",
-    "action.adapter.reset_stack.title": "重置 Winsock 目录与防火墙规则",
+    "action.adapter.renew_dhcp.description": "仅限 DHCP 网卡。续租期间网络会中断，无法保证恢复原 IP 地址。",
+    "action.adapter.reset_stack.title": "重置 Winsock 目录与 TCP/IP 协议栈",
     "action.adapter.reset_stack.description": "netsh winsock reset 会清空第三方网络过滤驱动注册"
                                               "（部分安全软件需重装组件），并需要重启。默认不勾选。",
     "action.mtu.optimize.title": "按实测结果修正 MTU",
@@ -1371,9 +1371,9 @@ CATALOG: dict[str, str] = {
     "msg.proxy_verify_enable": "ProxyEnable 读回为 {value}，期望 0",
     "msg.proxy_verify_server": "ProxyServer 仍存在：{value}",
     "msg.proxy_verify_ok": "ProxyEnable=0 且 ProxyServer 已清除",
-    "preview.proxy_auto.target": "系统代理（WinINET 静态代理 + WinHTTP 代理配置）",
+    "preview.proxy_auto.target": "WinINET 静态代理",
     "preview.proxy_auto.before": "WinINET：{wininet}；WinHTTP：{winhttp}",
-    "preview.proxy_auto.after": "WinINET 静态代理关闭；WinHTTP 恢复为直接访问",
+    "preview.proxy_auto.after": "静态代理关闭，保留地址和 WinHTTP 设置",
     "preview.proxy_auto.note": "不改动「自动检测设置」的二进制开关"
                               "（DefaultConnectionSettings），该位保持原样",
     "label.winhttp_proxy": "WinHTTP 代理配置",
@@ -1381,9 +1381,9 @@ CATALOG: dict[str, str] = {
     "detail.proxy_auto_unchanged": "自动检测设置（DefaultConnectionSettings 第 9 字节 bit3）"
                                    "未改动：直接编辑该二进制在版本升级后可能损坏连接配置，"
                                    "故保持原样。",
-    "msg.proxy_auto_done": "已关闭静态代理并恢复 WinHTTP 直连（自动检测开关未改动）",
-    "msg.proxy_auto_verify_fail": "WinHTTP 仍非直连：{text}",
-    "msg.proxy_auto_verify_ok": "WinINET 直连，WinHTTP 为直接访问",
+    "msg.proxy_auto_done": "已关闭静态代理，WinHTTP 与自动检测设置保持不变",
+    "msg.proxy_auto_verify_fail": "静态代理校验失败：{text}",
+    "msg.proxy_auto_verify_ok": "静态代理已关闭，WinHTTP 未修改",
     "value.winhttp_read_failed": "（读取失败，返回码 {rc}）{out}",
 
     # ------------------------------------------------------------------ #
@@ -1611,6 +1611,10 @@ CATALOG: dict[str, str] = {
     'check.web_timing.title': '网页打开速度',
     'check.web_timing.category': '网页',
     'check.web_timing.summary_skipped': '已关闭联网探测',
+    'check.connectivity.summary_skipped': '已关闭联网探测',
+    'check.dns_resolve.summary_skipped': '已关闭联网探测',
+    'check.mtu.summary_skipped': '已关闭联网探测，仅显示本机配置 MTU',
+    'check.proxy.note.pac_probe_disabled': '已关闭联网探测，跳过远程 PAC 连通性测试',
     'check.dns_hijack.title': 'DNS 解析是否被篡改',
     'check.dns_hijack.category': '安全',
     'check.dns_hijack.summary_skipped': '已关闭联网探测',

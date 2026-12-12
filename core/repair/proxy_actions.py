@@ -8,7 +8,7 @@
 
 两个动作的分工：
     proxy.reset        —— 清掉残留代理，恢复直连（最常见的"网页打不开但 QQ 能上"）
-    proxy.restore_auto —— 清代理 + 重置 WinHTTP 直连（企业环境常用 WinHTTP 代理）
+    proxy.restore_auto —— 仅关闭 WinINET 静态代理，保留地址、PAC 和 WinHTTP
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from typing import Any
 
 from .. import platform_win as pw
 from ..models import ActionState, ActionResult, ChangePreview
-from .base import BaseAction, register_action, run_or_raise
+from .base import BaseAction, register_action
 
 WININET_KEY = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
 WININET_KEY_FULL = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings"
@@ -208,89 +208,43 @@ class ProxyResetAction(BaseAction):
 # --------------------------------------------------------------------------- #
 @register_action("proxy.restore_auto")
 class ProxyRestoreAutoAction(BaseAction):
-    """恢复代理为"自动"形态。
-
-    【实现范围刻意收窄】自动检测开关的权威存储是 DefaultConnectionSettings 的
-    二进制第 9 字节 bit3。直接改这段二进制风险远高于收益（结构随系统版本变化、
-    写错会让 IE 组件与 WinHTTP 都失效），所以这里只做两件安全的事：
-        1. 关闭 WinINET 静态代理（用户至少能上网）；
-        2. `netsh winhttp reset proxy` 恢复 WinHTTP 直连。
-    自动检测的二进制位保持原样，并在 detail 里如实告知用户。
-    """
+    """保留历史动作 ID。WinHTTP 无可靠回滚时不修改它。"""
 
     action_id = "proxy.restore_auto"
 
     def preview(self, ctx: Any) -> ChangePreview:
-        state = read_proxy_state()
-        winhttp = _winhttp_proxy_text()
-        return ChangePreview(
-            target="系统代理（WinINET 静态代理 + WinHTTP 代理配置）",
-            before=f"WinINET：{_describe(state)}；WinHTTP：{winhttp}",
-            after="WinINET 静态代理关闭；WinHTTP 恢复为直接访问",
-            note="不改动「自动检测设置」的二进制开关（DefaultConnectionSettings），"
-                 "该位保持原样",
-        )
+        return ChangePreview(target="WinINET 静态代理", before=_describe(read_proxy_state()),
+                             after="关闭静态代理并保留服务器地址",
+                             note="不更改 WinHTTP、PAC 或自动检测开关")
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
-        keys: list[str] = []
-        keys.append(store.capture_registry(
-            session, WININET_KEY_FULL, key="reg:wininet",
-            label="系统代理设置（Internet Settings）",
-        ).key)
-        # WinHTTP 是另一套配置，必须单独记录；否则回滚后 WinHTTP 代理会永久丢失
-        keys.append(store.capture_state(
-            session,
-            key="winhttp:proxy",
-            kind="winhttp",
-            label="WinHTTP 代理配置",
-            payload={"show_proxy_output": _winhttp_proxy_text()},
-        ).key)
-        return keys
+        store.capture_registry(session, WININET_KEY_FULL, key="reg:wininet",
+                               label="系统代理设置（Internet Settings）")
+        return ["reg:wininet"]
 
     def apply(self, ctx: Any) -> ActionResult:
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        before = read_proxy_state()
-        _write_dword("ProxyEnable", 0)
-        result.detail.append(f"ProxyEnable: {before.get('ProxyEnable')} -> 0（静态代理已关闭）")
-
-        out = run_or_raise(["netsh", "winhttp", "reset", "proxy"], timeout=30,
-                           what="恢复 WinHTTP 直连")
+        if read_proxy_state().get("ProxyEnable") in (0, None):
+            result.state = ActionState.SKIPPED
+            result.message = "静态代理未开启，未修改任何配置"
+        else:
+            _write_dword("ProxyEnable", 0)
+            _, message = notify_proxy_changed()
+            result.detail.append(message)
+            result.message = "已关闭静态代理，保留服务器地址、WinHTTP、PAC 和自动检测设置"
         result.finished_at = pw.now()
-        if out:
-            result.detail.extend(line for line in out.splitlines() if line.strip())
-
-        ok, message = notify_proxy_changed()
-        result.detail.append(("代理设置刷新：" if ok else "代理设置刷新失败（不影响本次修改）：") + message)
-        result.detail.append(
-            "自动检测设置（DefaultConnectionSettings 第 9 字节 bit3）未改动："
-            "直接编辑该二进制在版本升级后可能损坏连接配置，故保持原样。"
-        )
-        result.message = "已关闭静态代理并恢复 WinHTTP 直连（自动检测开关未改动）"
         return result
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
-        state = read_proxy_state()
-        if state.get("ProxyEnable") not in (0, None):
-            return False, f"ProxyEnable 读回为 {state.get('ProxyEnable')}，期望 0"
-        text = _winhttp_proxy_text().lower()
-        direct_marks = ("直接访问", "direct access", "没有代理服务器", "no proxy server")
-        if not any(mark in text for mark in direct_marks):
-            return False, f"WinHTTP 仍非直连：{text.strip()[:200]}"
-        return True, "WinINET 直连，WinHTTP 为直接访问"
+        value = read_proxy_state().get("ProxyEnable")
+        return value == 0, f"ProxyEnable={value}"
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
         from .rollback import rollback_items_of_kind
 
         return rollback_items_of_kind(store, session, ctx, kind="registry",
                                       action_id=self.action_id)
-
-
-def _winhttp_proxy_text() -> str:
-    rc, out = pw.run_cmd(["netsh", "winhttp", "show", "proxy"], timeout=20)
-    if rc != 0:
-        return f"（读取失败，返回码 {rc}）{out.strip()[:200]}"
-    return out.strip()
 
 
 __all__ = [

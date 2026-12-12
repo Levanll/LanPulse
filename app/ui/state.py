@@ -56,25 +56,23 @@ class AppState(QObject):
             )
         else:
             ctx = DiagnosticContext()
-        self.context = ctx
         return ctx
 
     def run_diagnosis(self, progress: Any = None,
-                      scenario_id: str = "full") -> DiagnosticReport:
+                      scenario_id: str = "full", *, ctx: DiagnosticContext | None = None) -> DiagnosticReport:
         """在后台线程执行检测。progress 是 worker._Runnable.report。
 
         scenario_id 决定跑哪些检测项（见 core/scenarios.py）。
         场景只影响"选哪些项"，不影响"每项怎么判"——同一个检测项
         在任何场景下产出的数据完全一致，避免"换个场景结论就变"的困惑。
         """
-        ctx = self.create_context()
+        ctx = ctx if ctx is not None else self.create_context()
         wanted = set(checks_for(scenario_id))
         all_checks = load_checks()
         # 保持检测项的原始注册顺序（UI 表格顺序稳定），只做过滤
         checks = [c for c in all_checks if c.check_id in wanted]
         if not checks:
             checks = all_checks
-        total = len(checks)
 
         def _cb(done: int, all_: int, check: Any) -> None:
             # check.title 存的是 i18n key（如 check.adapter.title），
@@ -94,20 +92,14 @@ class AppState(QObject):
             results=results,
         )
         report.finished_at = __import__("time").time()
-        self.report = report
-        # 后台线程里就做完根因分析：UI 线程拿到结果即可渲染，
-        # 不必再等一次计算（规则是纯函数，很快，但保持职责集中）。
-        from core.rootcause import analyze
-
-        self.analysis = analyze(report.results)
         return report
 
     def set_report(self, report: DiagnosticReport) -> None:
         """保存报告并立即做根因分析（供仪表盘与报告页消费）。"""
         from core.rootcause import analyze
 
-        self.report = report
-        self.analysis = analyze(report.results)
+        analysis = analyze(report.results)
+        self.report, self.analysis = report, analysis
         self.report_changed.emit(report)
 
     # ------------------------------------------------------------------ #

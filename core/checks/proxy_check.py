@@ -90,17 +90,22 @@ class ProxyCheck:
         # ---- 代理已关闭 ----
         if not settings.enable:
             if settings.auto_config_url:
-                reachable, detail = _check_pac(settings.auto_config_url)
-                metrics.append(Metric("metric.pac_reachable",
-                                      t("status.yes") if reachable else t("status.no"),
-                                      detail, ok=reachable))
+                reachable, detail = _check_pac(
+                    settings.auto_config_url, allow_probe=ctx.allow_probe
+                )
+                metrics.append(Metric(
+                    "metric.pac_reachable",
+                    t("status.not_run") if reachable is None
+                    else (t("status.yes") if reachable else t("status.no")),
+                    detail,
+                    ok=reachable,
+                ))
                 evidence["pac_reachable"] = reachable
-                if not reachable:
+                if reachable is False:
                     severity = Severity.WARN
                     problems.append(t("check.proxy.problem.pac_fail",
                                       url=_shorten(settings.auto_config_url, 40)))
                     advice.append(t("check.proxy.advice.pac"))
-                    actions.append("proxy.restore_auto")
             if severity is Severity.OK:
                 return CheckResult(
                     check_id=self.check_id,
@@ -135,6 +140,8 @@ class ProxyCheck:
         remote: list[tuple[str, int]] = []
         for host, port in endpoints:
             if host in _LOOPBACK_HOSTS or host.startswith("127."):
+                if not ctx.allow_probe:
+                    continue
                 if _port_listening(host, port):
                     local_alive.append((host, port))
                     metrics.append(Metric(
@@ -180,15 +187,21 @@ class ProxyCheck:
 
         # ---- PAC 优先级更高时也要查 ----
         if settings.auto_config_url:
-            reachable, detail = _check_pac(settings.auto_config_url)
-            metrics.append(Metric("metric.pac_reachable",
-                                  t("status.yes") if reachable else t("status.no"),
-                                  detail, ok=reachable))
+            reachable, detail = _check_pac(
+                settings.auto_config_url, allow_probe=ctx.allow_probe
+            )
+            metrics.append(Metric(
+                "metric.pac_reachable",
+                t("status.not_run") if reachable is None
+                else (t("status.yes") if reachable else t("status.no")),
+                detail,
+                ok=reachable,
+            ))
             evidence["pac_reachable"] = reachable
-            if not reachable:
+            if reachable is False:
                 severity = _worse(severity, Severity.WARN)
                 problems.append(t("check.proxy.problem.pac_lost"))
-                actions.append("proxy.restore_auto")
+                advice.append(t("check.proxy.advice.pac"))
 
         # ---- WinHTTP 与 WinINET 不一致 ----
         if winhttp and _normalize_winhttp(winhttp) != _normalize_wininet(settings.server):
@@ -296,7 +309,7 @@ def _port_listening(host: str, port: int) -> bool:
         return False
 
 
-def _check_pac(url: str) -> tuple[bool, str]:
+def _check_pac(url: str, *, allow_probe: bool = True) -> tuple[bool | None, str]:
     """检查 PAC 地址是否可用：file:// 看文件存在，http(s) 看能否建立连接。"""
     low = url.lower()
     if low.startswith("file://"):
@@ -308,16 +321,31 @@ def _check_pac(url: str) -> tuple[bool, str]:
     if low.startswith(("http://", "https://")):
         rest = url.split("://", 1)[1]
         host_port = rest.split("/", 1)[0]
-        host, _, port_text = host_port.rpartition(":")
-        if not host:
-            host, port = host_port, 443 if low.startswith("https") else 80
+        if host_port.startswith("["):
+            end = host_port.find("]")
+            host = host_port[:end + 1] if end > 0 else host_port
+            port_part = host_port[end + 1:] if end > 0 else ""
+            if port_part.startswith(":"):
+                try:
+                    port = int(port_part[1:])
+                except ValueError:
+                    port = 443 if low.startswith("https") else 80
+            else:
+                port = 443 if low.startswith("https") else 80
         else:
-            try:
-                port = int(port_text)
-            except ValueError:
-                host, port = host_port, 80
+            host, _, port_text = host_port.rpartition(":")
+            if not host:
+                host, port = host_port, 443 if low.startswith("https") else 80
+            else:
+                try:
+                    port = int(port_text)
+                except ValueError:
+                    host, port = host_port, 80
+        bare_host = host.strip("[]").lower()
+        if not allow_probe:
+            return None, t("check.proxy.note.pac_probe_disabled")
         try:
-            with socket.create_connection((host, port), timeout=PAC_PROBE_TIMEOUT):
+            with socket.create_connection((bare_host, port), timeout=PAC_PROBE_TIMEOUT):
                 return True, f"{host}:{port} {t('status.connectable')}"
         except OSError as exc:
             return False, t("err.connect_failed", host=host, port=port,

@@ -21,9 +21,9 @@
 
 ## Understand it in 10 seconds
 
-LanPulse is a Windows network diagnostic and repair tool. It scans your machine the moment you open it, runs 14 checks, and hands you a 0-100 health score with a one-line verdict. Whatever is broken, it lists the concrete repair actions — and **every change is backed up first, read back and verified after, and reversible at any time**.
+LanPulse is a Windows network diagnostic and repair tool. It scans your machine the moment you open it, runs 14 checks, and hands you a 0-100 health score with a one-line verdict. Whatever is broken, it lists the concrete repair actions — and **system changes require confirmation and a backup before execution**.
 
-Three things separate it from the usual "one-click fix my network" utilities: **it knows where on Earth it is running** (twelve built-in profiles — mainland China, Hong Kong, Macau, Taiwan, Japan, Korea, Singapore, India, Australia, North America, Europe and a catch-all — so it never judges a European connection by whether `baidu.com` resolves), **every system change can be rolled back** (backups are plain text and `.reg` files you can restore by hand even if the app itself breaks), and **nothing ever leaves your machine** (no telemetry, no accounts, no cloud; the only optional outbound request is a version-file check, off by default).
+Three things separate it from the usual "one-click fix my network" utilities: **it knows where on Earth it is running** (twelve built-in profiles — mainland China, Hong Kong, Macau, Taiwan, Japan, Korea, Singapore, India, Australia, North America, Europe and a catch-all — so it never judges a European connection by whether `baidu.com` resolves), **configuration backups stay local** (backups are plain text and `.reg` files you can restore by hand even if the app itself breaks), and **no telemetry** (no telemetry, no accounts, no cloud; the only optional outbound request is a version-file check, off by default).
 
 ## Why it's different
 
@@ -31,7 +31,7 @@ Three things separate it from the usual "one-click fix my network" utilities: **
 |---|---|---|---|
 | 🌍 | **Region-aware by default** | Twelve profiles — mainland China, Hong Kong, Macau, Taiwan, Japan, Korea, Singapore, India, Australia, North America, Europe and a catch-all — that swap probe domains, ICMP/TCP targets, MTU probe address, recommended DNS presets, and the latency grading thresholds. Auto-detected (latency anchors → timezone → system locale), and pinnable by hand | The classic failure mode of network tools is measuring the whole world with a local ruler. Using `223.5.5.5` as a baseline and `www.baidu.com` as a resolve sample in Frankfurt will report a healthy connection as broken |
 | 🛡️ | **Back up before touching anything** | All 15 repair actions go through a single backup layer. A backup captures *the complete state needed to restore* (including mode flags like `was_dhcp`), not a diff. If **any** backup item fails, **nothing is applied at all** | A half-finished backup means half your configuration can never be restored — worse than doing nothing |
-| ↩️ | **Everything rolls back** | Backups are a `manifest.json`, raw file snapshots, `reg export` `.reg` files, and structured `state/*.json`. Rollback dispatches on `kind` through one implementation, in reverse order, and verifies sha256 first | If the app is gone and Windows reinstalled, copying `hosts.bak` back and double-clicking a `.reg` still works |
+| ↩️ | **Rollback with verification** | Backups are a `manifest.json`, raw file snapshots, `reg export` `.reg` files, and structured `state/*.json`. Rollback dispatches on `kind` through one implementation, in reverse order, and verifies sha256 first | If the app is gone and Windows reinstalled, copying `hosts.bak` back and double-clicking a `.reg` still works |
 | 🧪 | **Dry-run mode** | "Dry run" walks the entire backup path — creates the session, backs up every item, writes the manifest — but never calls `apply()` | Confirm the backup chain actually works before you let it change anything |
 | 🔍 | **Auditable** | Every scan, repair, rollback, export, and HOSTS edit appends one JSON line to `audit.jsonl` with timestamp, action, target, result, and backup session id | "What did this thing do to my PC?" has an answer you can read, not a promise you have to trust |
 | 📴 | **Zero upload** | No telemetry, no accounts, no sync. There is no upload code path. The only network traffic is diagnostic ICMP and DNS queries | Reports contain your network configuration; they belong on your machine |
@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.3.2-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.3.2-win64-portable.zip` | You want the portable build — unzip and run, no registry writes |
+| `LanPulse-1.3.3-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.3.3-win64-portable.zip` | You want the portable build — unzip and run, no registry writes |
 
 > **First launch will trip SmartScreen ("Windows protected your PC").** Click **More info → Run anyway**. Current builds are unsigned; that is all it means.
 
@@ -101,7 +101,7 @@ Click **Restart as administrator** in the bottom-left, accept the UAC prompt, op
 
 ## At a glance
 
-**14 checks · 6 scenarios · 10 root-cause rules · 15 reversible fixes**
+**14 checks · 6 scenarios · 10 root-cause rules · 15 repair actions**
 
 - **Symptom-first entry**: pick “slow internet”, not “check DNS” — only relevant checks run
 - **Root cause analysis**: collapses several anomalies into 1-3 findings with confidence, evidence chain, and what was already ruled out
@@ -195,14 +195,16 @@ Every unit is wrapped by `run_check()`, which handles timing and isolation. A cr
 | `tcp.heuristics` | Disable heuristic window scaling (deprecated since Win10 1803 — skipped when run) | Medium | ⬜ |
 | `tcp.reset_stack` | Reset the TCP/IP stack (**needs reboot**) | **High** | ⬜ |
 | `proxy.reset` | Clear a leftover system proxy | Medium | ✅ |
-| `proxy.restore_auto` | Restore automatic proxy detection | Low | ✅ |
-| `adapter.renew_dhcp` | Renew the DHCP lease (**network drops 3-10 s**) | Low | ✅ |
-| `adapter.reset_stack` | Reset the Winsock catalog and firewall rules (**needs reboot**) | **High** | ⬜ |
+| `proxy.restore_auto` | Disable the WinINET manual proxy while keeping its address, auto-detection and WinHTTP settings | Low | ✅ |
+| `adapter.renew_dhcp` | Renew DHCP (**interrupts connectivity and may change the IP address**) | **High** | ⬜ |
+| `adapter.reset_stack` | Reset Winsock and the TCP/IP stack (**needs reboot**) | **High** | ⬜ |
 | `mtu.optimize` | Set MTU from the measured value (requires `target_mtu`) | Medium | ✅ |
 | `firewall.ensure_enabled` | Re-enable Windows Firewall | Medium | ✅ |
 | `netbios.disable_public` | Disable NetBIOS over TCP/IP on public adapters | Low | ✅ |
 
 **High-risk actions are never pre-selected**, and that is locked by a unit test rather than good intentions.
+
+**Upgrading** — Keep your backups. Older registry snapshots without SHA-256 checksums require manual review. Ambiguous older entries cannot be restored by individual action. DNS cache contents and DHCP leases cannot be reproduced. Stack resets only support rollback attempts before restarting.
 
 ### Executing · strict ordering
 
@@ -451,7 +453,7 @@ Released under the **[MIT License](LICENSE)**, Copyright (c) 2026 LanPulse Contr
 
 Use it, modify it, redistribute it, ship it commercially, even closed-source — just keep the copyright notice and the license text.
 
-> **A note on modifying system configuration.** MIT provides this software "as is", without warranty. This tool genuinely changes Windows DNS, HOSTS, proxy, TCP/IP, and firewall settings. Every change is backed up and reversible, but **confirm the backup directory is writable first** (the environment self-check tells you), and take responsibility for your own machine.
+> **A note on modifying system configuration.** MIT provides this software "as is", without warranty. This tool genuinely changes Windows DNS, HOSTS, proxy, TCP/IP, and firewall settings. **Confirm the backup directory is writable first** (the environment self-check tells you), and take responsibility for your own machine.
 
 ---
 

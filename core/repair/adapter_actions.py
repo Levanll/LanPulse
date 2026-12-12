@@ -17,7 +17,6 @@ from .. import platform_win as pw
 from ..models import ActionState, ActionResult, ChangePreview
 from .base import (
     BaseAction,
-    capture_registry_or_state,
     register_action,
     require_primary,
 )
@@ -55,8 +54,18 @@ class AdapterRenewDhcpAction(BaseAction):
             note="执行期间网络会中断约 3-10 秒，属预期行为；原地址与网关会完整备份",
         )
 
-    def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
+    @staticmethod
+    def _target(ctx):
         primary = require_primary(ctx)
+        if primary.dhcp is not True:
+            raise ValueError("网卡为静态地址或 DHCP 状态未知，拒绝续租")
+        alias = primary.name
+        if not alias.strip() or alias.startswith(("/", "-")) or any(c in alias for c in '*?"\r\n'):
+            raise ValueError("无法精确指定 DHCP 网卡")
+        return primary
+
+    def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
+        primary = self._target(ctx)
         key = f"ipconfig:{primary.interface_guid}"
         store.capture_state(
             session,
@@ -78,7 +87,10 @@ class AdapterRenewDhcpAction(BaseAction):
         return [key]
 
     def apply(self, ctx: Any) -> ActionResult:
-        primary = require_primary(ctx)
+        primary = self._target(ctx)
+        latest = _adapter_by_guid(primary.interface_guid)
+        if not latest or latest.name != primary.name or latest.is_virtual or latest.dhcp is not True:
+            raise RuntimeError("网卡或 DHCP 配置已改变，已停止续租")
         alias = primary.name
         # verify 阶段要复核"同一块网卡"，先把 GUID 记下来
         remember_target_guid(ctx, self.action_id, primary.interface_guid)
@@ -118,11 +130,11 @@ class AdapterRenewDhcpAction(BaseAction):
             return result
 
         # 现采集一次，用真实结果说话（renew 返回 0 也可能拿到 APIPA）
-        latest = _adapter_by_guid(primary.interface_guid) or _adapter_by_alias(alias)
+        latest = _adapter_by_guid(primary.interface_guid)
         if latest is None:
             result.state = ActionState.FAILED
             result.message = "重新获取地址后无法定位该网卡"
-            result.error = f"按 GUID {primary.interface_guid} 与别名 {alias} 均未找到网卡"
+            result.error = f"按 GUID {primary.interface_guid} 未找到网卡"
             return result
 
         new_ip = latest.primary_ipv4
@@ -148,7 +160,7 @@ class AdapterRenewDhcpAction(BaseAction):
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
         # verify 是对 apply 结果的独立复核，必须重新采集而不是读 ctx 缓存
-        latest = _adapter_by_guid(_remembered_guid(ctx, self.action_id)) or _try_primary()
+        latest = _adapter_by_guid(_remembered_guid(ctx, self.action_id))
         if latest is None:
             return False, "未找到任何已连接的网卡"
         ip = latest.primary_ipv4
@@ -189,20 +201,20 @@ class AdapterResetStackAction(BaseAction):
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
         keys: list[str] = []
-        keys.append(capture_registry_or_state(
-            store, session,
+        store.capture_registry(
+            session,
+            WINSOCK_PARAMS,
             key="reg:winsock2",
-            hive_path=WINSOCK_PARAMS,
             label="WinSock2 参数注册表",
-            fallback_payload={"kind": "registry_missing", "what": "WinSock2\\Parameters"},
-        ))
-        keys.append(capture_registry_or_state(
-            store, session,
+        )
+        keys.append("reg:winsock2")
+        store.capture_registry(
+            session,
+            TCPIP_PARAMS,
             key="reg:tcpip",
-            hive_path=TCPIP_PARAMS,
             label="TCP/IP 参数注册表",
-            fallback_payload={"kind": "registry_missing", "what": "Tcpip\\Parameters"},
-        ))
+        )
+        keys.append("reg:tcpip")
         return keys
 
     def apply(self, ctx: Any) -> ActionResult:
@@ -258,22 +270,6 @@ def _adapter_by_guid(guid: str) -> pw.AdapterInfo | None:
         if adapter.interface_guid.lower() == guid.lower():
             return adapter
     return None
-
-
-def _adapter_by_alias(alias: str) -> pw.AdapterInfo | None:
-    if not alias:
-        return None
-    for adapter in pw.collect_adapters():
-        if adapter.name == alias:
-            return adapter
-    return None
-
-
-def _try_primary() -> pw.AdapterInfo | None:
-    try:
-        return pw.primary_adapter(pw.collect_adapters())
-    except RuntimeError:
-        return None
 
 
 def _remembered_guid(ctx: Any, key: str) -> str:

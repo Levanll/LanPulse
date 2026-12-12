@@ -101,7 +101,7 @@ class GatewayCheck:
                     ok=False))
 
             # ---- 网关 RTT ----
-            if gateway and pw.is_valid_ipv4(gateway):
+            if ctx.allow_probe and gateway and pw.is_valid_ipv4(gateway):
                 stats = _netprobe.ping(gateway, count=2, wait_ms=1000, timeout=6)
                 rtt = stats.rtt_avg_ms
                 latency = Metric(
@@ -109,10 +109,16 @@ class GatewayCheck:
                     t("value.ms", n=f"{rtt:.0f}") if (stats.ok and rtt is not None)
                     else t("status.no_response"),
                     t("check.gateway.note.loss", loss=stats.loss_pct),
-                    ok=None if not stats.ok else rtt < GW_RTT_SLOW_MS)
+                    ok=None if (not stats.ok or rtt is None) else rtt < GW_RTT_SLOW_MS)
                 metrics.append(latency)
                 metrics.append(Metric("metric.gateway_loss", f"{stats.loss_pct}%",
                                       ok=stats.loss_pct == 0))
+                if stats.ok and stats.loss_pct >= 50:
+                    severity = _worse(severity, Severity.WARN)
+                    problems.append(t("check.gateway.note.loss", loss=stats.loss_pct))
+                    advice.append(t("check.gateway.advice.gw_slow"))
+                elif stats.ok and stats.loss_pct > 0:
+                    severity = _worse(severity, Severity.INFO)
                 if stats.ok and rtt is not None and rtt > GW_RTT_SLOW_MS:
                     severity = _worse(severity, Severity.WARN)
                     problems.append(t("check.gateway.problem.gw_slow", ms=f"{rtt:.0f}"))

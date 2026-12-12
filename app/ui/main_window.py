@@ -31,7 +31,7 @@ from app.ui.pages.dashboard import DashboardPage
 from app.ui.pages.diagnose import DiagnosePage
 from app.ui.pages.dns import DnsPage
 from app.ui.pages.hosts import HostsPage
-from app.ui.pages.repair import RepairPage
+from app.ui.pages.repair import RepairPage, confirm_repair_actions, extract_best_mtu
 from app.ui.pages.report import ReportPage
 from app.ui.pages.scenario import ScenarioPage
 from core.rootcause import analyze, grade, health_score
@@ -55,10 +55,12 @@ class MainWindow(QMainWindow):
     PAGE_REPORT = 7
     SETTINGS_INDEX = 8
 
-    def __init__(self, state, *, elevated: bool = False, settings=None) -> None:
+    def __init__(self, state, *, elevated: bool = False, settings=None,
+                 instance_guard=None) -> None:
         super().__init__()
         self.state = state
         self.elevated = elevated
+        self._instance_guard = instance_guard
         if settings is None:
             from core.settings import load_settings
 
@@ -76,10 +78,13 @@ class MainWindow(QMainWindow):
         self._runner.progress.connect(self._on_progress)
         self._runner.finished.connect(self._on_task_done)
         self._runner.failed.connect(self._on_task_failed)
+        self._runner.cancelled.connect(self._on_task_cancelled)
+        self._closing = False
+        self._prune_pending = False
+        self._scan_context = None
 
         self._pending_kind = ""
         self._pending_scenario = "full"
-        self._pending_servers: list | None = None
         # 本轮是否需要补一次更新检查。
         #
         # 更新检查由启动后 2.6s 的定时器触发，而默认开启的体检在 420ms 就起来、
@@ -282,7 +287,12 @@ class MainWindow(QMainWindow):
 
         self.dns_page.request_apply_plan.connect(self._apply_dns_plan)
         self.hosts_page.request_clean.connect(lambda: self._execute_ids(["hosts.clean_bad_lines"]))
-        self.hosts_page.request_restore.connect(lambda: self._execute_ids(["hosts.restore_default"]))
+        self.hosts_page.request_restore.connect(
+            lambda: self._execute_ids(
+                ["hosts.restore_default"],
+                detail_note="该操作会用系统默认模板覆盖 HOSTS，现有自定义条目将被清空（覆盖前会自动备份）。",
+            )
+        )
         self.hosts_page.request_save_text.connect(self._save_hosts_text)
 
         self.repair_page.request_execute.connect(self._do_execute)
@@ -354,7 +364,7 @@ class MainWindow(QMainWindow):
 
         # 状态栏可能正显示上一次的体检结论，重算一次
         if self.state.report is not None:
-            self._on_report_set(self.state.report)
+            self._render_scan_status(self.state.report)
 
     # ------------------------------------------------------------------ #
     # 更新检查
@@ -364,7 +374,7 @@ class MainWindow(QMainWindow):
         # 用户关掉了联网探测 → 更新检查也必须跳过。
         # 这是同一条隐私边界，"允许联网探测"的语义是"允许本机发起网络请求"，
         # 不能因为这是另一个功能就绕过它。
-        if not self.settings.get_bool("allow_network_probe"):
+        if self._closing or not self.settings.get_bool("allow_network_probe"):
             return
 
         if not self.settings.get_bool("update_prompt_seen"):
@@ -395,8 +405,14 @@ class MainWindow(QMainWindow):
         box.addButton(t("update.consent.no"), QMessageBox.ButtonRole.RejectRole)
         box.exec()
         enabled = box.clickedButton() is yes
-        self.settings.set("check_updates", enabled)
-        self.settings.set("update_prompt_seen", True)
+        try:
+            self.settings.update({"check_updates": enabled, "update_prompt_seen": True})
+        except OSError:
+            self.settings.set("check_updates", False, save=False)
+            self.settings_page.chk_update.setChecked(False)
+            QMessageBox.warning(self, t("update.consent.title"), t("settings.save_failed"))
+            return
+        self.settings_page.chk_update.setChecked(enabled)
         write_audit(event="settings", target="update_check",
                     detail="on" if enabled else "off", ok=True)
         if enabled:
@@ -424,7 +440,6 @@ class MainWindow(QMainWindow):
             log.debug("runner 忙，更新检查延后到本次任务结束后")
             self._update_check_pending = True
             return
-        self.settings.set("last_update_check", int(time.time()))
         self._pending_kind = "update"
         if not self._runner.run(self._task_update_check):
             # 理论上到不了这里（上面已判 busy），但 run() 的返回契约是
@@ -432,6 +447,11 @@ class MainWindow(QMainWindow):
             # 必须把 _pending_kind 复位，否则同样会污染体检的分派。
             self._pending_kind = ""
             log.debug("更新检查未启动，_pending_kind 已复位")
+            return
+        try:
+            self.settings.set("last_update_check", int(time.time()))
+        except OSError:
+            log.warning("未能保存更新检查时间")
 
     def _flush_pending_update_check(self) -> None:
         """把延后的更新检查补上。
@@ -440,6 +460,11 @@ class MainWindow(QMainWindow):
         此时 runner 已空闲。延后一整轮比丢掉它更符合用户预期：
         用户开启「检查更新」时期待的是"会查"，不是"碰巧队列空闲时才会查"。
         """
+        if self._closing:
+            return
+        if self._prune_pending and not self._runner.busy:
+            self._prune_pending = False
+            self._on_setting_changed("backup_keep")
         if not self._update_check_pending:
             return
         self._update_check_pending = False
@@ -447,7 +472,9 @@ class MainWindow(QMainWindow):
         self._maybe_check_updates()
 
     def _task_update_check(self, progress=None):
-        return update_mod.check_for_update(VERSION)
+        if self.settings.get_bool("allow_network_probe") and self.settings.get_bool("check_updates"):
+            return update_mod.check_for_update(VERSION)
+        return None
 
     def _on_update_found(self, info) -> None:
         # check_for_update 的契约是「没有更新、或任何失败都返回 None」，
@@ -476,7 +503,9 @@ class MainWindow(QMainWindow):
         import webbrowser
 
         info = self._update_info
-        url = info.url if info else "https://github.com/Levanll/LanPulse/releases/latest"
+        if info is None or info.url != update_mod.RELEASE_URL:
+            return
+        url = update_mod.RELEASE_URL
         try:
             webbrowser.open(url)
         except Exception:  # noqa: BLE001 - 打不开浏览器不该崩
@@ -492,14 +521,24 @@ class MainWindow(QMainWindow):
 
     def _on_region_changed(self, region: str) -> None:
         """区域改变后，已缓存的环境快照必须失效——否则还在用旧区域的探测集。"""
-        if self.state.context is not None:
-            self.state.context.region_override = region
+        self.state.context = None
         self.toast.show_message(t("settings.region.saved"))
         write_audit(event="settings", target="region", detail=region, ok=True)
         self.toast.show_message(t("settings.region.rerun_hint"))
 
     def _on_setting_changed(self, key: str) -> None:
+        if key in ("*", "allow_network_probe", "check_updates"):
+            probes_off = not self.settings.get_bool("allow_network_probe")
+            if probes_off or not self.settings.get_bool("check_updates"):
+                self._update_check_pending = False
+                self.update_bar.setVisible(False)
+                self._update_info = None
+                if self._pending_kind == "update" or (probes_off and self._pending_kind == "scan"):
+                    self._runner.cancel()
         if key in ("*", "backup_keep"):
+            if self._runner.busy:
+                self._prune_pending = True
+                return
             # 备份保留数变化后立刻执行一次清理，否则要等下次修复才生效
             try:
                 removed = self.state.store.prune(keep=self.settings.get_int("backup_keep"))
@@ -550,50 +589,47 @@ class MainWindow(QMainWindow):
         return out, params
 
     def _best_mtu(self) -> int | None:
-        if self.state.report is None:
-            return None
-        for r in self.state.report.results:
-            if r.check_id != "mtu":
-                continue
-            for key in ("best_mtu", "probed_mtu", "path_mtu"):
-                val = (r.evidence or {}).get(key)
-                if isinstance(val, int) and 1200 <= val <= 1500:
-                    return val
-        return None
+        return extract_best_mtu(self.state.report)
 
     # ------------------------------------------------------------------ #
     # 体检
     # ------------------------------------------------------------------ #
     def start_scan(self) -> None:
-        if self._runner.busy:
+        if self._closing or self._runner.busy:
             return
+        self._scan_context = self.state.create_context()
         self._pending_kind = "scan"
         self.dashboard.set_busy(True)
         self._set_status("正在体检…")
         self.pt.start()
-        ok = self._runner.run(self._task_scan)
-        if not ok:
+        if not self._runner.run(self.state.run_diagnosis, ctx=self._scan_context,
+                                scenario_id=self._pending_scenario):
+            self._pending_kind = ""
+            self._scan_context = None
             self.dashboard.set_busy(False)
             self.pt.stop()
-
-    def _task_scan(self, progress=None):
-        return self.state.run_diagnosis(progress=progress,
-                                        scenario_id=self._pending_scenario)
+            self._set_status("体检未启动")
 
     def _on_scenario_chosen(self, scenario_id: str) -> None:
-        """用户选了某个场景：记录并按该场景的检测范围开始体检。"""
+        """已提交的体检和场景绑定，不接受运行中改写场景。"""
+        if self._closing or self._runner.busy:
+            self.toast.show_message("请等待当前任务结束后再选择场景")
+            return
         self.state.scenario_id = scenario_id
         self._pending_scenario = scenario_id
         self.switch_page(self.PAGE_OVERVIEW)
         self.start_scan()
 
-    def _on_report_set(self, report) -> None:
+    def _render_scan_status(self, report) -> None:
         self._set_status(f"体检完成｜{len(report.results)} 项｜健康分 {report.score}")
         self.status_chip.setText(f"健康分 {report.score}")
         c = T.ACCENT if report.score >= 85 else (T.WARN if report.score >= 60 else T.DANGER)
         self.status_chip.setStyleSheet(
             f"color:{c};font-size:9pt;border:1px solid {c};border-radius:9px;padding:3px 11px;"
         )
+
+    def _on_report_set(self, report) -> None:
+        self._render_scan_status(report)
         write_audit(event="scan", target="网络体检",
                     detail=f"{len(report.results)} 项，健康分 {report.score}", ok=True)
 
@@ -602,16 +638,27 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     def _apply_dns_plan(self, plan_id: str, servers: list) -> None:
         if plan_id == "dhcp":
-            self._execute_ids(["dns.restore_dhcp"], servers=[])
+            self._execute_ids(
+                ["dns.restore_dhcp"],
+                servers=None,
+                detail_note="将把当前上网网卡的 DNS 恢复为自动获取（DHCP）。",
+            )
         else:
-            self._execute_ids(["dns.set_public"], servers=servers)
+            self._execute_ids(
+                ["dns.set_public"],
+                servers=list(servers),
+                detail_note=f"将把当前上网网卡的 DNS 设置为：{' / '.join(servers)}",
+            )
 
-    def _execute_ids(self, ids: list[str], servers: list | None = None) -> None:
+    def _execute_ids(
+        self,
+        ids: list[str],
+        servers: list | None = None,
+        *,
+        confirm: bool = True,
+        detail_note: str = "",
+    ) -> None:
         """供页面直接调用（HOSTS 清理、DNS 方案）——同样走统一执行通道。"""
-        self._pending_servers = servers
-        self._do_execute(ids, dry_run=False)
-
-    def _do_execute(self, ids: list[str], dry_run: bool = False) -> None:
         if not ids:
             return
         if self._runner.busy:
@@ -620,23 +667,57 @@ class MainWindow(QMainWindow):
         if not self.elevated and any(_needs_elevation(i) for i in ids):
             self.toast.show_message("该操作需要管理员权限，请先点「以管理员身份重启」")
             return
-        ctx = self.state.context or self.state.create_context()
+        if confirm and not confirm_repair_actions(
+            self,
+            ids,
+            backup_root=str(self.state.store.root),
+            extra_confirm_high_risk=self.settings.get_bool("extra_confirm_high_risk"),
+            detail_note=detail_note,
+        ):
+            return
+        self._do_execute(ids, dry_run=False, params=None, servers=servers)
+
+    def _do_execute(
+        self,
+        ids: list[str],
+        dry_run: bool = False,
+        params: dict | None = None,
+        servers: list | None = None,
+    ) -> None:
+        if not ids:
+            return
+        if self._runner.busy:
+            self.toast.show_message("正在执行其它任务，请稍候")
+            return
+        if not self.elevated and any(_needs_elevation(i) for i in ids):
+            self.toast.show_message("该操作需要管理员权限，请先点「以管理员身份重启」")
+            return
+        ctx = self.state.create_context()
         self._pending_kind = "dryrun" if dry_run else "repair"
         self.repair_page.set_running(True, "正在创建备份…")
         self.switch_page(self.PAGE_REPAIR)
         self.pt.start()
 
-        servers = self._pending_servers
-        self._pending_servers = None
-        ok = self._runner.run(self._task_repair, ids=list(ids), dry_run=dry_run,
-                              ctx=ctx, servers=servers)
+        ok = self._runner.run(
+            self._task_repair, cancellable=False,
+            ids=list(ids),
+            dry_run=dry_run,
+            ctx=ctx,
+            servers=list(servers) if servers is not None else None,
+            params=dict(params) if params else None,
+        )
         if not ok:
+            self._pending_kind = ""
             self.repair_page.set_running(False)
             self.pt.stop()
 
-    def _task_repair(self, ids, dry_run, ctx, servers, progress=None):
-        eng = repair_engine.RepairEngine(dry_run=dry_run)
-        plan = eng.plan(ids, ctx, servers=servers)
+    def _task_repair(self, ids, dry_run, ctx, servers, params=None, progress=None):
+        eng = repair_engine.RepairEngine(store=self.state.store, dry_run=dry_run)
+        refs = [
+            (aid, params[aid]) if (params and aid in params) else aid
+            for aid in ids
+        ]
+        plan = eng.plan(refs, ctx, servers=servers)
 
         def _cb(index: int, total: int, action_id: str, phase: str) -> None:
             label = {"backup": "备份", "apply": "执行", "verify": "校验"}.get(phase, phase)
@@ -650,14 +731,14 @@ class MainWindow(QMainWindow):
         if self._runner.busy:
             self.toast.show_message("正在执行其它任务，请稍候")
             return
-        ctx = self.state.context or self.state.create_context()
+        ctx = self.state.create_context()
         self._pending_kind = "rollback"
         self.pt.start()
         self._set_status("正在回滚…")
-        self._runner.run(self._task_rollback, session_id=session_id, ctx=ctx)
+        self._submit_write(self._task_rollback, session_id=session_id, ctx=ctx)
 
     def _task_rollback(self, session_id, ctx, progress=None):
-        eng = repair_engine.RepairEngine()
+        eng = repair_engine.RepairEngine(store=self.state.store)
         return eng.rollback(session_id, ctx)
 
     def _manual_backup(self) -> None:
@@ -665,10 +746,16 @@ class MainWindow(QMainWindow):
             return
         self._pending_kind = "backup"
         self.pt.start()
-        self._runner.run(self._task_manual_backup)
+        self._submit_write(self._task_manual_backup, ctx=self.state.create_context())
 
-    def _task_manual_backup(self, progress=None):
-        ctx = self.state.context or self.state.create_context()
+    def _submit_write(self, task, **kwargs) -> None:
+        if not self._runner.run(task, cancellable=False, **kwargs):
+            self._pending_kind = ""
+            self.pt.stop()
+            self._set_status("任务未启动")
+            self.toast.show_message("任务未启动，未修改系统设置")
+
+    def _task_manual_backup(self, ctx, progress=None):
         return repair_engine.create_manual_backup(self.state.store, ctx)
 
     def _save_hosts_text(self, text: str) -> None:
@@ -693,7 +780,7 @@ class MainWindow(QMainWindow):
             return
         self._pending_kind = "hosts_save"
         self.pt.start()
-        self._runner.run(self._task_save_hosts, text=text)
+        self._submit_write(self._task_save_hosts, text=text)
 
     def _task_save_hosts(self, text: str, progress=None):
         from core.repair.hosts_actions import save_hosts_text
@@ -747,6 +834,9 @@ class MainWindow(QMainWindow):
 
         if kind == "scan":
             self.dashboard.set_busy(False)
+            ctx, self._scan_context = self._scan_context, None
+            self.state.context = (ctx if ctx is not None and
+                                  ctx.region_override == self.settings.get("region", "auto") else None)
             self.state.set_report(value)
             return
 
@@ -782,6 +872,18 @@ class MainWindow(QMainWindow):
             self.toast.show_message("HOSTS 已保存，原始文件已备份")
             return
 
+    def _on_task_cancelled(self) -> None:
+        kind, self._pending_kind = self._pending_kind, ""
+        self.pt.stop()
+        if kind == "scan":
+            self._scan_context = None
+            self.dashboard.set_busy(False)
+            self._set_status("体检已取消")
+        if self._closing:
+            self.close()
+        else:
+            self._flush_pending_update_check()
+
     def _on_task_failed(self, msg: str) -> None:
         self.pt.stop()
         try:
@@ -799,6 +901,7 @@ class MainWindow(QMainWindow):
             log.debug("更新检查失败（已忽略）: %s", msg)
             return
         if kind == "scan":
+            self._scan_context = None
             self.dashboard.set_busy(False)
         if kind in ("repair", "dryrun"):
             self.repair_page.set_running(False)
@@ -810,33 +913,44 @@ class MainWindow(QMainWindow):
         )
 
     def _render_repair_report(self, report, dry_run: bool) -> None:
+        self.repair_page.set_running(False, "")
         for r in getattr(report, "results", []):
             self.repair_page.update_result(r)
+        aborted = bool(getattr(report, "aborted", False))
         if dry_run:
-            self.repair_page.set_running(False, "")
-            QMessageBox.information(
-                self, "演练完成",
-                f"演练未修改任何系统设置。\n\n"
-                f"已创建备份会话：{report.session_id}\n"
-                f"共 {len(report.results)} 项动作，全部通过备份阶段校验。\n\n"
-                f"确认无误后可直接点「执行修复」。"
-            )
             self.backup_page.refresh()
+            if aborted:
+                QMessageBox.warning(
+                    self, "演练中止",
+                    f"备份阶段失败，未修改任何系统设置。\n\n"
+                    f"{getattr(report, 'abort_reason', '') or '未知错误'}"
+                )
+            else:
+                QMessageBox.information(
+                    self, "演练完成",
+                    f"演练未修改任何系统设置。\n\n"
+                    f"已创建备份会话：{report.session_id}\n"
+                    f"{getattr(report, 'note', '') or '全部选中动作已通过备份阶段校验。'}\n\n"
+                    f"确认无误后可直接点「执行修复」。"
+                )
             return
 
         ok = report.ok_count
         fail = report.fail_count
         skipped = report.skipped_count
-        self.repair_page.refresh()
         self.backup_page.refresh()
         # 汇总文字由 engine 组装（可单测），UI 不再自己拼"成功 N 项"——
         # 那样会让"全部跳过"看起来像什么都没发生。
         lines = repair_engine.repair_summary_lines(report)
         write_audit(event="repair", target="一键修复",
-                    detail=f"成功 {ok}，失败 {fail}，跳过 {skipped}",
-                    ok=(fail == 0),
+                    detail=(f"中止：{getattr(report, 'abort_reason', '')}" if aborted
+                            else f"成功 {ok}，失败 {fail}，跳过 {skipped}"),
+                    ok=not aborted and ok > 0 and fail == skipped == 0,
                     session_id=report.session_id)
-        QMessageBox.information(self, "修复完成", "\n".join(lines))
+        if aborted:
+            QMessageBox.warning(self, "修复已中止", "\n".join(lines))
+        else:
+            QMessageBox.information(self, "修复完成", "\n".join(lines))
 
     def _render_rollback(self, report) -> None:
         self.backup_page.refresh()
@@ -847,7 +961,7 @@ class MainWindow(QMainWindow):
         msg = "\n".join(repair_engine.rollback_summary_lines(report))
         write_audit(event="rollback", target="回滚备份",
                     detail=f"成功 {ok}，失败 {fail}，未还原 {skipped}",
-                    ok=(fail == 0),
+                    ok=not report.error and ok > 0 and fail == skipped == 0,
                     session_id=report.session_id)
         QMessageBox.information(self, "回滚结果", msg)
 
@@ -864,14 +978,29 @@ class MainWindow(QMainWindow):
         self.status_chip.setText(base + dots)
 
     def _elevate(self) -> None:
+        if self._runner.busy:
+            self.toast.show_message("当前有任务正在运行，请完成后再以管理员身份重启")
+            return
         try:
             from app.sysutil import relaunch_as_admin
         except ImportError as exc:
             QMessageBox.warning(self, "不可用", f"提权模块不可用：{exc}")
             return
-        if relaunch_as_admin():
+        # 先释放单实例互斥体，再拉起提权进程，避免新进程抢在旧进程退出前检测到互斥体而直接退出
+        if self._instance_guard is not None:
+            self._instance_guard.release()
+        try:
+            launched = relaunch_as_admin()
+        except OSError:
+            log.exception("启动管理员进程失败")
+            launched = False
+        if launched:
             self.close()
         else:
+            if self._instance_guard is not None and not self._instance_guard.acquire():
+                QMessageBox.warning(self, "已有实例", "另一个实例已启动，当前窗口将关闭。")
+                self.close()
+                return
             QMessageBox.information(
                 self, "已取消",
                 "未获得管理员权限，软件将以只读模式继续运行。\n"
@@ -893,15 +1022,30 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def closeEvent(self, event) -> None:  # noqa: N802
+        if self._runner.busy and self._pending_kind in ("repair", "rollback", "hosts_save", "backup", "dryrun"):
+            event.ignore()
+            self.toast.show_message("请等待备份、修复或回滚完成后再关闭窗口")
+            return
         if self._runner.busy:
+            event.ignore()
+            if self._closing:
+                return
+            # 对话框有嵌套事件循环，任务可能在用户选择前自然结束。
             box = QMessageBox(self)
             box.setWindowTitle("任务进行中")
-            box.setText("仍有任务在执行，立即退出可能中断系统修改并留下未完成的配置。\n\n确定退出？")
+            box.setText("是否取消当前任务并退出？正在进行的探测可能需要等待超时。")
             box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             box.setDefaultButton(QMessageBox.StandardButton.No)
             if box.exec() != QMessageBox.StandardButton.Yes:
-                event.ignore()
                 return
+            if self._runner.busy:
+                if self._runner.cancel():
+                    self._closing = True
+                    self._update_check_pending = False
+                    self.setEnabled(False)
+                    self._set_status("正在等待当前任务结束…")
+                return
+        self._closing = True
         self.pt.stop()
         super().closeEvent(event)
 

@@ -50,6 +50,16 @@ class ConnectivityCheck:
     category = "check.connectivity.category"
 
     def run(self, ctx: DiagnosticContext) -> CheckResult:
+        if not ctx.allow_probe:
+            return CheckResult(
+                check_id=self.check_id,
+                title=self.title,
+                category=self.category,
+                severity=Severity.SKIP,
+                summary=t("check.connectivity.summary_skipped"),
+                summary_key="check.connectivity.summary_skipped",
+            )
+
         # 探测目标与阈值全部来自区域剖面：中国用 223.5.5.5 / 百度，
         # 欧美用 1.1.1.1 / Google。硬编码任一地区的目标都会在跨地域时误判。
         #
@@ -108,14 +118,16 @@ class ConnectivityCheck:
         failed_tcp = [p for p in tcp_results if not p.ok]
 
         # ---- 3. DNS 解析 ----
-        dns_probe = _netprobe.resolve_timed(dns_probe_name, timeout=DNS_PROBE_TIMEOUT)
-        metrics.append(Metric(
-            "metric.dns_resolve",
-            t("status.available") if dns_probe.ok else t("status.failed"),
-            t("check.connectivity.note.dns", name=dns_probe_name, ms=f"{dns_probe.ms:.0f}")
-            if dns_probe.ok and dns_probe.ms is not None
-            else dns_probe.error[:80],
-            ok=dns_probe.ok))
+        dns_probe = None
+        if tcp_results and (time.perf_counter() - started) <= TOTAL_BUDGET:
+            dns_probe = _netprobe.resolve_timed(dns_probe_name, timeout=DNS_PROBE_TIMEOUT)
+            metrics.append(Metric(
+                "metric.dns_resolve",
+                t("status.available") if dns_probe.ok else t("status.failed"),
+                t("check.connectivity.note.dns", name=dns_probe_name, ms=f"{dns_probe.ms:.0f}")
+                if dns_probe.ok and dns_probe.ms is not None
+                else dns_probe.error[:80],
+                ok=dns_probe.ok))
 
         # ---- 判定 ----
         if not tcp_results:
@@ -161,7 +173,7 @@ class ConnectivityCheck:
                 problems.append(t("check.connectivity.problem.handshake_fair",
                                   fast=f"{fastest:.0f}", slow=f"{slowest:.0f}"))
 
-        if not dns_probe.ok:
+        if dns_probe is not None and not dns_probe.ok and severity is not Severity.SKIP:
             severity = _worse(severity, Severity.WARN)
             problems.append(t("check.connectivity.problem.dns_fail"))
             advice.append(t("check.connectivity.advice.dns"))
@@ -190,21 +202,22 @@ class ConnectivityCheck:
             else:
                 detail_lines.append(t("check.connectivity.detail.tcp_fail",
                                       host=p.host, port=p.port, err=p.error[:60]))
-        if dns_probe.ok:
-            detail_lines.append(t(
-                "check.connectivity.detail.dns_ok",
-                name=dns_probe_name, ms=f"{dns_probe.ms:.0f}",
-                addrs=t("sep.list").join(dns_probe.addresses[:3])
-                or t("check.connectivity.no_a_record")))
-        else:
-            detail_lines.append(t("check.connectivity.detail.dns_fail",
-                                  name=dns_probe_name, err=dns_probe.error[:60]))
+        if dns_probe is not None:
+            if dns_probe.ok:
+                detail_lines.append(t(
+                    "check.connectivity.detail.dns_ok",
+                    name=dns_probe_name, ms=f"{dns_probe.ms:.0f}",
+                    addrs=t("sep.list").join(dns_probe.addresses[:3])
+                    or t("check.connectivity.no_a_record")))
+            else:
+                detail_lines.append(t("check.connectivity.detail.dns_fail",
+                                      name=dns_probe_name, err=dns_probe.error[:60]))
         detail_lines.append(t("check.connectivity.detail.elapsed",
                               sec=f"{time.perf_counter() - started:.1f}",
                               budget=f"{TOTAL_BUDGET:.0f}"))
 
         action_ids: list[str] = []
-        if not dns_probe.ok:
+        if dns_probe is not None and not dns_probe.ok:
             action_ids.append("dns.flush_cache")
 
         return CheckResult(
@@ -224,7 +237,7 @@ class ConnectivityCheck:
             evidence={
                 "ping": ping_stats.to_dict(),
                 "tcp": [p.to_dict() for p in tcp_results],
-                "dns": dns_probe.to_dict(),
+                "dns": dns_probe.to_dict() if dns_probe is not None else None,
                 "region": ctx.region_key,
                                "ping_target": ping_target,
                                "thresholds": {
@@ -278,7 +291,7 @@ def _ping_grade(stats: _netprobe.PingStats, profile=None) -> str:
 
 
 def _fmt_ping(stats: _netprobe.PingStats) -> str:
-    if not stats.ok:
+    if not stats.ok or stats.rtt_avg_ms is None:
         return t("check.connectivity.ping_detail_fail", loss=stats.loss_pct)
     return t("check.connectivity.ping_detail",
              avg=f"{stats.rtt_avg_ms:.0f}",

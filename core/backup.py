@@ -15,6 +15,8 @@
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 import os
 import shutil
 import time
@@ -69,6 +71,8 @@ class BackupItem:
     payload: dict[str, Any]  # 结构化状态（可直接 JSON 序列化）
     file_name: str = ""      # 关联快照文件名（files/ 或 reg/ 下的相对路径）
 
+    action_id: str = ""  # 旧清单没有动作归属
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "key": self.key,
@@ -76,6 +80,7 @@ class BackupItem:
             "label": self.label,
             "payload": self.payload,
             "file_name": self.file_name,
+            "action_id": self.action_id,
         }
 
     @classmethod
@@ -86,6 +91,7 @@ class BackupItem:
             label=d.get("label", d["key"]),
             payload=d.get("payload") or {},
             file_name=d.get("file_name", ""),
+            action_id=d.get("action_id", ""),
         )
 
 
@@ -124,12 +130,49 @@ class BackupStore:
     def __init__(self, root: str | None = None) -> None:
         self.root = root or os.path.join(pw.app_data_dir(), BACKUP_ROOT_NAME)
         os.makedirs(self.root, exist_ok=True)
+        self._root = Path(self.root).resolve(strict=True)
+
+    def _manifest(self, sid: str) -> str:
+        if not isinstance(sid, str) or not re.fullmatch(r"\d{8}-\d{6}_[0-9a-f]{6}", sid):
+            raise ValueError("备份会话编号无效")
+        root = self._root
+        if Path(self.root).resolve(strict=True) != root:
+            raise ValueError("备份根目录已变更")
+        path = root / sid / MANIFEST_NAME
+        if path.resolve() != path or path.is_symlink() or path.parent.is_junction():
+            raise ValueError("拒绝重定向的备份会话")
+        return str(path)
+
+    def snapshot_path(self, session: BackupSession, name: str, folder: str) -> str:
+        root = Path(self._manifest(session.session_id)).parent
+        if Path(session.path).absolute() != root:
+            raise ValueError("备份目录与会话不一致")
+        suffix = {"files": ".bak", "reg": ".reg", "state": ".json"}[folder]
+        if not isinstance(name, str) or not name.startswith(folder + os.sep):
+            raise ValueError("备份文件目录无效")
+        leaf = name[len(folder) + 1:]
+        if not leaf.endswith(suffix) or safe_name(leaf) != leaf:
+            raise ValueError("备份文件名无效")
+        path = root / folder / leaf
+        if path.resolve() != path or path.parent.is_junction() or path.is_symlink():
+            raise ValueError("拒绝重定向的备份文件")
+        return str(path)
+
+    def _destination(self, session: BackupSession, folder: str, key: str, suffix: str):
+        stem = safe_name(key)
+        rel = os.path.join(folder, stem + suffix)
+        dest = self.snapshot_path(session, rel, folder)
+        if os.path.lexists(dest):
+            rel = os.path.join(folder, f"{stem}_{uuid.uuid4().hex}{suffix}")
+            dest = self.snapshot_path(session, rel, folder)
+        return rel, dest
 
     # ---- 创建会话 ----
     def begin(self, *, kind: str, note: str = "") -> BackupSession:
         ts = time.strftime("%Y%m%d-%H%M%S", time.localtime())
         sid = f"{ts}_{uuid.uuid4().hex[:6]}"
-        path = os.path.join(self.root, sid)
+        path = os.path.dirname(self._manifest(sid))
+        os.mkdir(path)
         for sub in ("files", "reg", "state"):
             os.makedirs(os.path.join(path, sub), exist_ok=True)
         session = BackupSession(
@@ -155,18 +198,17 @@ class BackupStore:
             "restored_at": session.restored_at,
             "items": [i.to_dict() for i in session.items],
         }
-        pw.atomic_write(session.manifest_path, json.dumps(doc, ensure_ascii=False, indent=2))
+        pw.atomic_write(self._manifest(session.session_id), json.dumps(doc, ensure_ascii=False, indent=2))
 
     # ---- 采集各类状态 ----
     def capture_file(self, session: BackupSession, path: str, *, key: str, label: str,
                      kind: str = "hosts") -> BackupItem:
         if not os.path.isfile(path):
             raise FileNotFoundError(f"待备份文件不存在: {path}")
-        rel = os.path.join("files", f"{safe_name(key)}.bak")
-        dest = os.path.join(session.path, rel)
+        rel, dest = self._destination(session, "files", key, ".bak")
         shutil.copy2(path, dest)
         # 记录哈希，回滚前可用于完整性校验，也便于用户核对
-        data = open(dest, "rb").read()
+        data = Path(dest).read_bytes()
         item = BackupItem(
             key=key,
             kind=kind,
@@ -185,16 +227,17 @@ class BackupStore:
     def capture_registry(self, session: BackupSession, hive_path: str, *, key: str,
                          label: str) -> BackupItem:
         """用 reg export 生成 .reg，回滚时 reg import 即可，用户也能手工双击还原。"""
-        rel = os.path.join("reg", f"{safe_name(key)}.reg")
-        dest = os.path.join(session.path, rel)
+        rel, dest = self._destination(session, "reg", key, ".reg")
         rc, out = pw.run_cmd(["reg", "export", hive_path, dest, "/y"], timeout=25)
         if rc != 0 or not os.path.isfile(dest):
             raise RuntimeError(f"注册表备份失败({hive_path}): {out}")
+        data = Path(dest).read_bytes()
+        validate_registry_export(data, hive_path)
         item = BackupItem(
             key=key,
             kind="registry",
             label=label,
-            payload={"hive_path": hive_path},
+            payload={"hive_path": hive_path, "sha256": _sha256(data)},
             file_name=rel,
         )
         session.items.append(item)
@@ -204,8 +247,7 @@ class BackupStore:
     def capture_state(self, session: BackupSession, *, key: str, kind: str, label: str,
                       payload: dict[str, Any]) -> BackupItem:
         """结构化状态快照（DNS 服务器列表、MTU、NetBIOS 选项等）。"""
-        rel = os.path.join("state", f"{safe_name(key)}.json")
-        dest = os.path.join(session.path, rel)
+        rel, dest = self._destination(session, "state", key, ".json")
         pw.atomic_write(dest, json.dumps(payload, ensure_ascii=False, indent=2))
         item = BackupItem(key=key, kind=kind, label=label, payload=payload, file_name=rel)
         session.items.append(item)
@@ -218,19 +260,16 @@ class BackupStore:
         if not os.path.isdir(self.root):
             return out
         for name in os.listdir(self.root):
-            mp = os.path.join(self.root, name, MANIFEST_NAME)
-            if not os.path.isfile(mp):
-                continue
             try:
-                out.append(self._load(mp))
-            except (OSError, KeyError, ValueError, json.JSONDecodeError):
+                out.append(self.load(name))
+            except (OSError, KeyError, ValueError, TypeError, RuntimeError):
                 # 损坏的备份目录不应让整个列表失败，但它必须从列表里“消失”并留痕
                 continue
         out.sort(key=lambda s: s.created_at, reverse=True)
         return out
 
     def load(self, session_id: str) -> BackupSession:
-        mp = os.path.join(self.root, session_id, MANIFEST_NAME)
+        mp = self._manifest(session_id)
         if not os.path.isfile(mp):
             raise FileNotFoundError(f"备份会话不存在: {session_id}")
         return self._load(mp)
@@ -238,6 +277,14 @@ class BackupStore:
     def _load(self, manifest_path: str) -> BackupSession:
         with open(manifest_path, "r", encoding="utf-8") as fh:
             doc = json.load(fh)
+        if not isinstance(doc, dict) or doc.get("session_id") != Path(manifest_path).parent.name:
+            raise ValueError("清单与备份会话不匹配")
+        if not isinstance(doc.get("items"), list) or any(
+            not isinstance(i, dict) or not isinstance(i.get("payload"), dict)
+            or not isinstance(i.get("kind"), str) or not isinstance(i.get("key"), str)
+            for i in doc["items"]
+        ):
+            raise ValueError("备份条目格式无效")
         return BackupSession(
             session_id=doc["session_id"],
             created_at=float(doc["created_at"]),
@@ -256,6 +303,8 @@ class BackupStore:
 
     def prune(self, keep: int = 30) -> list[str]:
         """只清理最旧的整份会话，绝不删单个文件。返回被清理的会话 id。"""
+        if keep < 1:
+            raise ValueError(f"keep 必须 >= 1，当前为 {keep}")
         sessions = self.list_sessions()
         if len(sessions) <= keep:
             return []
@@ -264,6 +313,21 @@ class BackupStore:
             shutil.rmtree(s.path, ignore_errors=False)
             removed.append(s.session_id)
         return removed
+
+
+def validate_registry_export(raw: bytes, hive: str) -> None:
+    """备份和还原都验证 reg export 的格式以及导出的键范围。"""
+    root = hive.replace("HKLM\\", "HKEY_LOCAL_MACHINE\\").replace(
+        "HKCU\\", "HKEY_CURRENT_USER\\").casefold()
+    lines = raw.decode("utf-16").splitlines()
+    if not lines or lines[0] != "Windows Registry Editor Version 5.00":
+        raise ValueError("注册表快照格式异常")
+    keys = [line.strip().casefold() for line in lines if line.lstrip().startswith("[")]
+    if not keys or keys[0] != f"[{root}]" or any(
+        not key.endswith("]") or (key != f"[{root}]" and not key.startswith(f"[{root}\\"))
+        for key in keys
+    ):
+        raise ValueError("注册表快照超出预期配置范围")
 
 
 def _sha256(data: bytes) -> str:

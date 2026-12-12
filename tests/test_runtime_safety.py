@@ -1,0 +1,286 @@
+"""后台任务、设置落盘与更新请求的隔离验证。"""
+import io
+import json
+import threading
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from email.message import Message
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from PySide6.QtWidgets import QApplication
+
+from app.ui import state as state_mod
+from app.ui.main_window import MainWindow
+from app.ui.worker import TaskRunner
+from core import platform_win as pw, update
+from core.models import CheckResult, Severity
+from core.settings import Settings, load_settings
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication(["runtime-test", "-platform", "offscreen"])
+
+
+def test_exact_release_page_only():
+    for url in ("https://example.com/", update.RELEASE_URL + "?redirect=1",
+                "https://github.com/another/LanPulse/releases/latest",
+                "https://github.com.example.com/Levanll/LanPulse/releases/latest"):
+        assert update.parse_manifest(json.dumps({"version": "2.0", "url": url})) is None
+    live = Path(__file__).resolve().parents[1] / "site" / "latest.json"
+    assert update.parse_manifest(live.read_text(encoding="utf-8")).url == update.RELEASE_URL
+
+
+def test_manifest_fetch_never_follows_redirects(monkeypatch):
+    seen = []
+    response = {"code": 302, "body": b""}
+
+    def fake_open(self, req):
+        seen.append(req)
+        assert req.full_url == update.UPDATER_URL
+        assert req.get_method() == "GET" and req.data is None
+        assert req.get_header("User-agent") == "LanPulse/1.0"
+        assert req.get_header("Accept") == "application/json"
+        headers = Message()
+        headers["Location"] = response.get("location", "")
+        fp = urllib.response.addinfourl(io.BytesIO(response["body"]), headers,
+                                       req.full_url, response["code"])
+        fp.msg = "test"
+        return fp
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", fake_open)
+    monkeypatch.setattr(urllib.request.HTTPHandler, "http_open", fake_open)
+    monkeypatch.setattr(urllib.request, "getproxies", lambda: {})
+    for code, dest in [(301, "http://127.0.0.1/"), (302, "https://example.com/"),
+                       (307, "/other"), (308, "https://127.0.0.1/")]:
+        response.update(code=code, location=dest)
+        assert update.check_for_update("1.0") is None
+    assert len(seen) == 4
+    data = json.dumps({"version": "1.1", "url": update.RELEASE_URL}).encode()
+    response.update(code=200, body=data)
+    assert update.check_for_update("1.0").version == "1.1"
+    response.update(body=data.ljust(65537))
+    assert update.check_for_update("1.0") is None
+
+
+def test_rejected_update_not_throttled(tmp_path):
+    window = Mock()
+    window.settings = Settings(str(tmp_path / "settings.json"))
+    window._runner.busy = False
+    window._runner.run.return_value = False
+    MainWindow._run_update_check(window)
+    assert window._pending_kind == ""
+    assert window.settings.get_int("last_update_check") == 0
+
+
+def test_concurrent_writes_do_not_drop_settings(tmp_path):
+    path = tmp_path / "settings.json"
+    settings = Settings(str(path))
+    barrier = threading.Barrier(6, timeout=5)
+
+    def writer(index):
+        barrier.wait()
+        settings.update({f"k{index}": index, f"x{index}": str(index)})
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(writer, range(6)))
+    saved = load_settings(str(path)).as_dict()
+    assert saved == settings.as_dict()
+    for i in range(6):
+        assert saved[f"k{i}"] == i and saved[f"x{i}"] == str(i)
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_replace_failure_keeps_disk_memory_and_listeners_consistent(tmp_path, monkeypatch):
+    path = tmp_path / "settings.json"
+    settings = Settings(str(path))
+    settings.set("allow_network_probe", False)
+    old = path.read_bytes()
+    listener = Mock()
+    settings.on_change(listener)
+    monkeypatch.setattr(pw.os, "replace", Mock(side_effect=PermissionError))
+    with pytest.raises(PermissionError):
+        settings.set("allow_network_probe", True)
+    assert not settings.get_bool("allow_network_probe")
+    assert path.read_bytes() == old
+    assert list(tmp_path.iterdir()) == [path]
+    listener.assert_not_called()
+
+
+def test_runner_cancel_is_cooperative_and_serial(app):
+    runner = TaskRunner()
+    started, release = threading.Event(), threading.Event()
+    observed = []
+    runner.finished.connect(observed.append)
+    runner.failed.connect(observed.append)
+    runner.cancelled.connect(lambda: observed.append("cancelled"))
+
+    def task(progress):
+        started.set()
+        assert release.wait(5)
+        progress(1, 2)
+        observed.append("ran past checkpoint")
+
+    assert runner.run(task)
+    try:
+        assert started.wait(5)
+        assert runner.cancel()
+        assert runner.busy and not runner.run(lambda: None)
+    finally:
+        release.set()
+        assert runner.wait()
+        app.processEvents()
+    assert observed == ["cancelled"] and not runner.busy
+    assert runner.run(lambda: "next")
+    assert runner.wait()
+    app.processEvents()
+    assert observed == ["cancelled", "next"]
+
+
+def test_late_cancel_drops_queued_read_result_but_preserves_writes(app):
+    runner = TaskRunner()
+    finished = []
+    runner.finished.connect(finished.append)
+    runner.cancelled.connect(lambda: finished.append("cancelled"))
+    for readonly in (True, False):
+        assert runner.run(lambda: "completed", cancellable=readonly)
+        assert runner.wait()
+        assert runner.cancel() is readonly
+        app.processEvents()
+    assert finished == ["cancelled", "completed"]
+
+
+def test_scan_publishes_only_on_gui_thread(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(pw, "app_data_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(state_mod, "load_checks", lambda: [])
+    state = state_mod.AppState()
+    ctx = SimpleNamespace(hostname="TEST", os_name="Windows", elevated=False)
+    runner = TaskRunner()
+    published = []
+    state.report_changed.connect(lambda report: published.append(threading.get_ident()))
+    runner.finished.connect(state.set_report)
+    assert runner.run(state.run_diagnosis, ctx=ctx)
+    assert runner.wait()
+    assert state.report is state.context is state.analysis is None
+    app.processEvents()
+    assert state.report.host == "TEST"
+    assert published == [threading.get_ident()]
+
+
+def test_probes_disabled_mid_scan_stops_before_next_check(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(pw, "app_data_dir", lambda: str(tmp_path))
+    started, release = threading.Event(), threading.Event()
+    calls = []
+
+    def check(ctx):
+        calls.append(ctx)
+        started.set()
+        assert release.wait(5)
+        return CheckResult(check_id="gateway", title="t", category="c",
+                           severity=Severity.OK, summary="s")
+
+    item = SimpleNamespace(check_id="gateway", title="", run=check)
+    monkeypatch.setattr(state_mod, "load_checks", lambda: [item, item])
+    state = state_mod.AppState()
+    ctx = SimpleNamespace(hostname="TEST", os_name="Windows", elevated=False)
+    window = Mock()
+    window.settings = Settings(str(tmp_path / "settings.json"))
+    window._runner = TaskRunner()
+    window._pending_kind = "scan"
+    window._runner.finished.connect(state.set_report)
+    cancelled = []
+    window._runner.cancelled.connect(lambda: cancelled.append(True))
+    assert window._runner.run(state.run_diagnosis, ctx=ctx)
+    try:
+        assert started.wait(5)
+        window.settings.set("allow_network_probe", False)
+        MainWindow._on_setting_changed(window, "allow_network_probe")
+    finally:
+        release.set()
+        assert window._runner.wait()
+        app.processEvents()
+    assert calls == [ctx] and cancelled == [True]
+    assert state.report is None
+
+
+def test_opening_settings_never_probes_or_rewrites_preferences(app, tmp_path, monkeypatch):
+    from app.ui.pages.settings import SettingsPage, region_mod
+    from core.context import DiagnosticContext
+
+    ctx = DiagnosticContext(hostname="TEST", elevated=False, os_name="Windows", build=1)
+    calls = []
+
+    def detect(probe):
+        calls.append(probe)
+        return "cn", {}
+
+    monkeypatch.setattr(region_mod, "detect_region", detect)
+    monkeypatch.setattr(pw, "app_data_dir", lambda: str(tmp_path))
+    settings = Settings(str(tmp_path / "prefs.json"), {"backup_keep": 1, "allow_network_probe": "false"})
+    page = SettingsPage(SimpleNamespace(context=ctx), settings)
+    page.refresh_region_hint()
+    assert calls and not any(calls)
+    assert page.keep_spin.value() == 1
+    assert not page.chk_probe.isChecked()
+    assert not Path(settings.path).exists()
+    page.deleteLater()
+
+
+def test_disable_network_remains_effective_on_disk_failure(app, tmp_path, monkeypatch):
+    from app.ui.pages import settings as controls
+
+    monkeypatch.setattr(pw, "app_data_dir", lambda: str(tmp_path))
+    prefs = Settings(str(tmp_path / "prefs.json"), {"check_updates": True})
+    page = controls.SettingsPage(SimpleNamespace(context=None), prefs)
+    alert = Mock()
+    monkeypatch.setattr(controls, "QMessageBox", alert)
+    monkeypatch.setattr(pw, "atomic_write", Mock(side_effect=PermissionError))
+    changed = []
+    page.settings_changed.connect(changed.append)
+    page.chk_probe.setChecked(False)
+    assert not prefs.get_bool("allow_network_probe") and not prefs.get_bool("check_updates")
+    assert not page.chk_update.isChecked() and not page.chk_update.isEnabled()
+    assert changed == ["allow_network_probe"]
+    alert.warning.assert_called_once()
+    page.chk_probe.setChecked(True)
+    assert not page.chk_probe.isChecked() and not prefs.get_bool("allow_network_probe")
+    page.deleteLater()
+
+
+def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, monkeypatch):
+    from app.ui import main_window as ui
+    from PySide6.QtWidgets import QMessageBox
+
+    monkeypatch.setattr(pw, "app_data_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(ui.HostsPage, "reload", lambda self: None)
+    monkeypatch.setattr(ui, "write_audit", Mock())
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.StandardButton.Yes)
+    prefs = Settings(str(tmp_path / "prefs.json"),
+                     {"auto_scan_on_start": False, "allow_network_probe": False})
+    state = state_mod.AppState(settings=prefs)
+    window = ui.MainWindow(state, settings=prefs)
+    started, release = threading.Event(), threading.Event()
+
+    def scan(**kwargs):
+        started.set()
+        assert release.wait(5)
+        return None
+
+    monkeypatch.setattr(state, "run_diagnosis", scan)
+    window.show()
+    window.start_scan()
+    try:
+        assert started.wait(5)
+        window._update_check_pending = True
+        assert not window.close()
+        assert window._runner.busy and window.isVisible()
+    finally:
+        release.set()
+        assert window._runner.wait()
+        app.processEvents()
+    assert not window.isVisible() and not window._runner.busy
+    assert not window._update_check_pending and state.report is None
+    window.deleteLater()

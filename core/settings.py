@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+from threading import RLock
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -71,17 +72,26 @@ class Settings:
     _data: dict[str, Any] = field(default_factory=dict)
     _listeners: list[Callable[[str, Any], None]] = field(default_factory=list)
 
+    _lock: RLock = field(default_factory=RLock, init=False, repr=False, compare=False)
+
     # ---- 读 ----
     def get(self, key: str, default: Any = None) -> Any:
-        if key in self._data:
-            return self._data[key]
-        return DEFAULTS.get(key, default)
+        with self._lock:
+            return self._data.get(key, DEFAULTS.get(key, default))
 
     def get_int(self, key: str) -> int:
-        try:
-            return int(self.get(key))
-        except (TypeError, ValueError):
-            return int(DEFAULTS.get(key, 0))
+        val = self.get(key)
+        default = int(DEFAULTS.get(key, 0))
+        if isinstance(val, bool):
+            parsed = default
+        else:
+            try:
+                parsed = int(val)
+            except (TypeError, ValueError):
+                parsed = default
+        if key == "backup_keep":
+            return max(1, parsed)
+        return parsed
 
     def get_float(self, key: str) -> float:
         try:
@@ -90,49 +100,61 @@ class Settings:
             return float(DEFAULTS.get(key, 1.0))
 
     def get_bool(self, key: str) -> bool:
-        return bool(self.get(key))
+        val = self.get(key)
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, str):
+            norm = val.strip().lower()
+            if norm in ("true", "1", "yes", "on"):
+                return True
+            if norm in ("false", "0", "no", "off", ""):
+                return False
+            return bool(DEFAULTS.get(key, False))
+        if val is None:
+            return bool(DEFAULTS.get(key, False))
+        return bool(val)
 
     # ---- 写 ----
     def set(self, key: str, value: Any, *, save: bool = True) -> None:
-        old = self.get(key)
-        self._data[key] = value
-        if save:
-            self.save()
-        if old != value:
-            for cb in list(self._listeners):
-                cb(key, value)
+        self._apply({key: value}, save=save)
 
     def update(self, values: dict[str, Any]) -> None:
-        changed: list[tuple[str, Any]] = []
-        for k, v in values.items():
-            if self.get(k) != v:
-                self._data[k] = v
-                changed.append((k, v))
-        if not changed:
-            return
-        self.save()
-        for k, v in changed:
-            for cb in list(self._listeners):
-                cb(k, v)
+        self._apply(values, save=True)
+
+    def _apply(self, values: dict[str, Any], *, save: bool) -> None:
+        # 持久化成功后才发布新状态。监听器在锁外调用，允许回调读取或更新设置。
+        with self._lock:
+            changed = [(k, v) for k, v in values.items() if self.get(k) != v]
+            new = {**self._data, **values}
+            if save:
+                self._write(new)
+            self._data = new
+            listeners = tuple(self._listeners)
+        for key, value in changed:
+            for cb in listeners:
+                cb(key, value)
 
     def on_change(self, callback: Callable[[str, Any], None]) -> None:
-        self._listeners.append(callback)
+        with self._lock:
+            self._listeners.append(callback)
 
-    # ---- 持久化 ----
-    def save(self) -> None:
+    def _write(self, data: dict[str, Any]) -> None:
         os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
-        payload = dict(DEFAULTS)
-        payload.update(self._data)
+        payload = {**DEFAULTS, **data}
         pw.atomic_write(self.path, json.dumps(payload, ensure_ascii=False, indent=2))
 
+    def save(self) -> None:
+        with self._lock:
+            self._write(self._data)
+
     def reset(self) -> None:
-        self._data = {}
-        self.save()
+        with self._lock:
+            self._write({})
+            self._data = {}
 
     def as_dict(self) -> dict[str, Any]:
-        merged = dict(DEFAULTS)
-        merged.update(self._data)
-        return merged
+        with self._lock:
+            return {**DEFAULTS, **self._data}
 
 
 def settings_path() -> str:

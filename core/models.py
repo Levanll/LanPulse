@@ -144,7 +144,11 @@ class CheckResult:
     def from_dict(cls, d: dict[str, Any]) -> "CheckResult":
         d = dict(d)
         d["severity"] = Severity(d.get("severity", "ok"))
-        d["metrics"] = [Metric(**m) for m in d.get("metrics") or []]
+        metric_fields = set(Metric.__dataclass_fields__)
+        d["metrics"] = [
+            Metric(**{k: v for k, v in m.items() if k in metric_fields})
+            for m in d.get("metrics") or []
+        ]
         known = {f.name for f in cls.__dataclass_fields__.values()}  # type: ignore[attr-defined]
         return cls(**{k: v for k, v in d.items() if k in known})
 
@@ -168,12 +172,15 @@ class DiagnosticReport:
 
     @property
     def score(self) -> int:
-        """0-100 的健康分。仅用于 UI 观感，不参与任何修复决策。"""
+        """0-100 的健康分（扣分制）。存在 CRITICAL 时绝不可能得到绿灯高分。"""
         graded = [r for r in self.results if r.severity is not Severity.SKIP and not r.failed]
         if not graded:
             return 0
-        weights = {Severity.OK: 100, Severity.INFO: 88, Severity.WARN: 55, Severity.CRITICAL: 12}
-        return round(sum(weights[r.severity] for r in graded) / len(graded))
+        penalties = {Severity.OK: 0, Severity.INFO: 4, Severity.WARN: 18, Severity.CRITICAL: 45}
+        score = 100 - sum(penalties[r.severity] for r in graded)
+        if any(r.severity is Severity.CRITICAL for r in graded):
+            score = min(score, 55)
+        return max(0, min(100, score))
 
     def by_severity(self) -> dict[str, int]:
         out = {s.value: 0 for s in Severity}
@@ -198,7 +205,7 @@ class DiagnosticReport:
         }
 
     def to_json(self, indent: int = 2) -> str:
-        return json.dumps(self.to_dict(), ensure_ascii=False, indent=indent)
+        return json.dumps(self.to_dict(), ensure_ascii=False, indent=indent, default=str)
 
 
 # --------------------------------------------------------------------------- #

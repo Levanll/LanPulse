@@ -76,6 +76,16 @@ class DnsResolveCheck:
     category = "check.dns_resolve.category"
 
     def run(self, ctx: DiagnosticContext) -> CheckResult:
+        if not ctx.allow_probe:
+            return CheckResult(
+                check_id=self.check_id,
+                title=self.title,
+                category=self.category,
+                severity=Severity.SKIP,
+                summary=t("check.dns_resolve.summary_skipped"),
+                summary_key="check.dns_resolve.summary_skipped",
+            )
+
         started = time.perf_counter()
         probes: list[_Probe] = []
         for name in PROBE_DOMAINS:

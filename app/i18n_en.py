@@ -400,6 +400,8 @@ CATALOG: dict[str, str] = {
                                   "region are used.",
     "settings.autoscan.title": "Checkup on startup",
     "settings.autoscan.desc": "Run a full checkup automatically when the app opens",
+    "settings.save_failed": "Could not save settings",
+    "settings.offline_session": "The selected network feature is off for this session. Check it again on the next start because the change could not be saved.",
     "settings.probe.title": "Allow network probes",
     "settings.probe.desc": "When off, only local configuration is read and no network request "
                            "is made (connectivity and MTU measuring are skipped)",
@@ -1199,14 +1201,12 @@ CATALOG: dict[str, str] = {
     "action.proxy.reset.title": "Disable the leftover system proxy",
     "action.proxy.reset.description": "Clears the WinINET proxy settings and goes back to a direct "
                                       "connection. Common after a proxy app exits unexpectedly.",
-    "action.proxy.restore_auto.title": "Restore automatic proxy detection",
-    "action.proxy.restore_auto.description": "Returns “Automatically detect settings” to its "
-                                             "system default of enabled.",
+    "action.proxy.restore_auto.title": "Disable the manual proxy and keep its address",
+    "action.proxy.restore_auto.description": "Disable only the WinINET manual proxy. Keep its address, "
+                                             "WinHTTP, PAC and automatic detection settings.",
     "action.adapter.renew_dhcp.title": "Reacquire IP address (DHCP renewal)",
-    "action.adapter.renew_dhcp.description": "Runs release + renew on the active adapter, fixing "
-                                             "169.254 addresses, expired leases and similar issues. "
-                                             "The network drops for 3-10 seconds while it runs.",
-    "action.adapter.reset_stack.title": "Reset the Winsock catalog and firewall rules",
+    "action.adapter.renew_dhcp.description": "DHCP only. Renewal interrupts connectivity and cannot guarantee the original IP address.",
+    "action.adapter.reset_stack.title": "Reset Winsock and the TCP/IP stack",
     "action.adapter.reset_stack.description": "netsh winsock reset clears third-party network filter "
                                               "driver registrations (some security suites need "
                                               "their components reinstalled) and requires a "
@@ -1551,9 +1551,9 @@ CATALOG: dict[str, str] = {
     "msg.proxy_verify_enable": "ProxyEnable read back as {value}, expected 0",
     "msg.proxy_verify_server": "ProxyServer still exists: {value}",
     "msg.proxy_verify_ok": "ProxyEnable=0 and ProxyServer cleared",
-    "preview.proxy_auto.target": "System proxy (WinINET static proxy + WinHTTP proxy settings)",
+    "preview.proxy_auto.target": "WinINET manual proxy",
     "preview.proxy_auto.before": "WinINET: {wininet}; WinHTTP: {winhttp}",
-    "preview.proxy_auto.after": "WinINET static proxy off; WinHTTP back to direct access",
+    "preview.proxy_auto.after": "Manual proxy disabled, address and WinHTTP settings preserved",
     "preview.proxy_auto.note": "The binary “Automatically detect settings” switch "
                               "(DefaultConnectionSettings) is left untouched",
     "label.winhttp_proxy": "WinHTTP proxy configuration",
@@ -1561,10 +1561,9 @@ CATALOG: dict[str, str] = {
     "detail.proxy_auto_unchanged": "Auto-detect (DefaultConnectionSettings byte 9, bit 3) was not "
                                    "changed: editing that binary directly can corrupt connection "
                                    "settings after a version upgrade, so it is left as-is.",
-    "msg.proxy_auto_done": "Static proxy disabled and WinHTTP restored to direct access "
-                           "(auto-detect switch untouched)",
-    "msg.proxy_auto_verify_fail": "WinHTTP is still not direct: {text}",
-    "msg.proxy_auto_verify_ok": "WinINET is direct and WinHTTP uses direct access",
+    "msg.proxy_auto_done": "Manual proxy disabled. WinHTTP and automatic detection are unchanged.",
+    "msg.proxy_auto_verify_fail": "Manual proxy verification failed: {text}",
+    "msg.proxy_auto_verify_ok": "Manual proxy disabled, WinHTTP unchanged",
     "value.winhttp_read_failed": "(read failed, exit code {rc}) {out}",
 
     # ------------------------------------------------------------------ #
@@ -1827,6 +1826,10 @@ CATALOG: dict[str, str] = {
     'check.web_timing.title': 'Web page load speed',
     'check.web_timing.category': 'Web',
     'check.web_timing.summary_skipped': 'Network probing disabled',
+    'check.connectivity.summary_skipped': 'Network probing disabled',
+    'check.dns_resolve.summary_skipped': 'Network probing disabled',
+    'check.mtu.summary_skipped': 'Network probing disabled (local MTU only)',
+    'check.proxy.note.pac_probe_disabled': 'Network probing disabled; skipped remote PAC reachability test',
     'check.dns_hijack.title': 'DNS tampering check',
     'check.dns_hijack.category': 'Security',
     'check.dns_hijack.summary_skipped': 'Network probing disabled',

@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 import time
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
@@ -49,8 +50,9 @@ def run_cmd(
     *,
     timeout: float = 20.0,
     cwd: str | None = None,
+    merge_stderr: bool = True,
 ) -> tuple[int, str]:
-    """执行命令，返回 (returncode, 解码后的合并输出)。不抛异常，用返回码表达失败。"""
+    """执行命令，返回 (returncode, 解码后的输出)。不抛异常，用返回码表达失败。"""
     try:
         proc = subprocess.run(
             list(argv),
@@ -63,7 +65,12 @@ def run_cmd(
         return -1, f"[超时] 命令执行超过 {timeout:.0f} 秒: {' '.join(argv)}"
     except (OSError, ValueError) as exc:
         return -2, f"[无法执行] {' '.join(argv)}: {exc}"
-    out = decode_console(proc.stdout) + decode_console(proc.stderr)
+    stdout_text = decode_console(proc.stdout)
+    stderr_text = decode_console(proc.stderr)
+    if merge_stderr:
+        out = stdout_text + stderr_text
+    else:
+        out = stdout_text if (stdout_text.strip() or proc.returncode == 0) else stderr_text
     return proc.returncode, out.strip()
 
 
@@ -74,7 +81,7 @@ _PS_PREFIX = (
 )
 
 
-def run_ps(script: str, *, timeout: float = 30.0) -> tuple[int, str]:
+def run_ps(script: str, *, timeout: float = 30.0, merge_stderr: bool = True) -> tuple[int, str]:
     """执行 PowerShell 脚本。自动附加 UTF-8 输出与静默错误策略。"""
     exe = _powershell_exe()
     if not exe:
@@ -83,6 +90,7 @@ def run_ps(script: str, *, timeout: float = 30.0) -> tuple[int, str]:
         [exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
          "-Command", _PS_PREFIX + script],
         timeout=timeout,
+        merge_stderr=merge_stderr,
     )
 
 
@@ -93,7 +101,7 @@ def run_ps_json(script: str, *, timeout: float = 30.0) -> Any:
     ConvertTo-Json 的深度固定为 6，避免默认深度 2 截断嵌套对象。
     """
     wrapped = f"$r = @({script}); if ($r.Count -eq 0) {{ '[]' }} else {{ $r | ConvertTo-Json -Depth 6 -Compress }}"
-    rc, out = run_ps(wrapped, timeout=timeout)
+    rc, out = run_ps(wrapped, timeout=timeout, merge_stderr=False)
     if rc != 0:
         raise RuntimeError(f"PowerShell 执行失败(rc={rc}): {out[:400]}")
     text = out.strip()
@@ -112,7 +120,7 @@ _ps_exe_cache: str | None = None
 def _powershell_exe() -> str | None:
     global _ps_exe_cache
     if _ps_exe_cache is not None:
-        return _ps_exe_cache
+        return _ps_exe_cache or None
     for name in ("powershell.exe", "pwsh.exe"):
         for base in (
             os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0"),
@@ -178,7 +186,13 @@ def os_display_name() -> str:
 
 
 def windows_build() -> int:
-    return int(os.environ.get("OS_BUILD") or _build_from_registry())
+    raw = os.environ.get("OS_BUILD")
+    if raw:
+        try:
+            return int(raw)
+        except ValueError:
+            pass
+    return _build_from_registry()
 
 
 def _build_from_registry() -> int:
@@ -226,6 +240,7 @@ class AdapterInfo:
     #: 仅用于诊断展示：两者不等说明上层做了封装（VPN/PPPoE/隧道）。
     link_mtu: int = 0
     is_virtual: bool = False
+    route_metric: int = 999999
 
     @property
     def up(self) -> bool:
@@ -288,7 +303,7 @@ foreach ($a in $adapters) {
     $a | Add-Member -NotePropertyName Ips6 -NotePropertyValue @($addrs6 | Where-Object { $_.InterfaceIndex -eq $a.ifIndex } ) -Force
     $nl = $nlmtu | Where-Object { $_.InterfaceIndex -eq $a.ifIndex } | Select-Object -First 1
     $a | Add-Member -NotePropertyName NlMtu -NotePropertyValue $(if ($nl) { $nl.NlMtu } else { 0 }) -Force
-    $a | Add-Member -NotePropertyName Gateway -NotePropertyValue (@($gws | Where-Object { $_.InterfaceIndex -eq $a.ifIndex }) | Sort-Object InterfaceMetric | Select-Object -First 1) -Force
+    $a | Add-Member -NotePropertyName Gateway -NotePropertyValue (@($gws | Where-Object { $_.InterfaceIndex -eq $a.ifIndex }) | Sort-Object { [int]$_.RouteMetric + [int]$_.InterfaceMetric } | Select-Object -First 1) -Force
     $a | Add-Member -NotePropertyName Dns -NotePropertyValue @($dns | Where-Object { $_.InterfaceIndex -eq $a.ifIndex }) -Force
 }
 $adapters
@@ -317,18 +332,25 @@ def collect_adapters() -> list[AdapterInfo]:
         ips = _as_list(it.get("Ips"))
         ipv4 = [str(i.get("IPAddress")) for i in ips if isinstance(i, dict) and i.get("IPAddress")]
         prefix = int(ips[0].get("PrefixLength") or 0) if ips and isinstance(ips[0], dict) else 0
-        # IPv6 地址只取"首选"状态，排除 tentative/deprecated 的临时地址
+        # IPv6 地址只取"首选"状态（PS 5.1 枚举序列化为整数 4，PS 7+ 为 "Preferred"），
+        # 排除 Invalid(0)/Tentative(1)/Duplicate(2)/Deprecated(3)。
         ipv6 = [
             str(i.get("IPAddress"))
             for i in _as_list(it.get("Ips6"))
             if isinstance(i, dict)
             and i.get("IPAddress")
-            and str(i.get("AddressState") or "Preferred").lower() != "tentative"
+            and str(i.get("AddressState") if i.get("AddressState") is not None else "4").strip().lower()
+            in ("4", "preferred")
         ]
         gw_obj = it.get("Gateway")
         gateway = ""
+        route_metric = 999999
         if isinstance(gw_obj, dict) and gw_obj.get("NextHop") not in (None, "0.0.0.0", ""):
             gateway = str(gw_obj.get("NextHop"))
+            try:
+                route_metric = int(gw_obj.get("RouteMetric") or 0) + int(gw_obj.get("InterfaceMetric") or 0)
+            except (TypeError, ValueError):
+                route_metric = 999999
         dns_v4: list[str] = []
         dns_v6: list[str] = []
         for d in _as_list(it.get("Dns")):
@@ -360,8 +382,9 @@ def collect_adapters() -> list[AdapterInfo]:
                 gateway=gateway,
                 dns_v4=dns_v4,
                 dns_v6=dns_v6,
+                # PS 5.1 把 PrefixOrigin.Dhcp 序列化为整数 3，PS 7+ 为字符串 "Dhcp"
                 dhcp=any(
-                    str(i.get("PrefixOrigin")).lower() == "dhcp"
+                    str(i.get("PrefixOrigin") or "").strip().lower() in ("3", "dhcp")
                     for i in ips
                     if isinstance(i, dict)
                 ),
@@ -370,15 +393,16 @@ def collect_adapters() -> list[AdapterInfo]:
                 link_mtu=int(link_mtu) if isinstance(link_mtu, (int, str))
                 and str(link_mtu).isdigit() else 0,
                 is_virtual=any(h in blob for h in _VIRTUAL_HINTS),
+                route_metric=route_metric,
             )
         )
-    # 已连接的物理网卡优先，其次按 ifIndex
-    out.sort(key=lambda a: (not a.up, a.is_virtual, a.if_index))
+    # 已连接的物理网卡优先，其次按默认路由跃点数与 ifIndex
+    out.sort(key=lambda a: (not a.up, a.is_virtual, a.route_metric, a.if_index))
     return out
 
 
 def primary_adapter(adapters: list[AdapterInfo] | None = None) -> AdapterInfo | None:
-    """挑选“当前正在承载上网流量”的网卡：已连接 + 有默认网关 + 非虚拟优先。"""
+    """挑选“当前正在承载上网流量”的网卡：已连接 + 有默认网关 + 路由跃点数最低（物理优先）。"""
     adapters = adapters if adapters is not None else collect_adapters()
     candidates = [a for a in adapters if a.up and a.gateway]
     if not candidates:
@@ -386,7 +410,9 @@ def primary_adapter(adapters: list[AdapterInfo] | None = None) -> AdapterInfo | 
     if not candidates:
         return None
     physical = [a for a in candidates if not a.is_virtual]
-    return (physical or candidates)[0]
+    pool = physical or candidates
+    pool.sort(key=lambda a: (a.route_metric, a.if_index))
+    return pool[0]
 
 
 # --------------------------------------------------------------------------- #
@@ -402,26 +428,22 @@ def read_text_file(path: str, *, encoding: str = "utf-8") -> str:
 
 
 def atomic_write(path: str, text: str, *, encoding: str = "utf-8") -> None:
-    """原子写入：先写同目录临时文件再替换，避免掉电/崩溃造成半截文件。
-
-    关键系统文件（如 hosts）被其它进程占用时 ReplaceFile 失败，此处回退为直接覆盖，
-    仍保证内容完整；失败异常向上抛，不吞。
-    """
+    """完整写入同目录的新文件后再替换。失败保留旧文件，不回退到截断覆盖。"""
     directory = os.path.dirname(path) or "."
-    tmp = os.path.join(directory, f".{os.path.basename(path)}.{os.getpid()}.tmp")
-    with open(tmp, "w", encoding=encoding, errors="surrogateescape", newline="") as fh:
-        fh.write(text)
-        fh.flush()
-        os.fsync(fh.fileno())
+    tmp = os.path.join(directory, f".{os.path.basename(path)}.{uuid.uuid4().hex}.tmp")
+    fh = open(tmp, "x", encoding=encoding, errors="surrogateescape", newline="")
     try:
-        os.replace(tmp, path)
-    except OSError:
-        with open(path, "w", encoding=encoding, errors="surrogateescape", newline="") as fh:
+        with fh:
             fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
         try:
             os.unlink(tmp)
         except OSError:
             pass
+        raise
 
 
 def flush_dns_cache() -> tuple[int, str]:

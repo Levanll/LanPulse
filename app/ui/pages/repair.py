@@ -46,6 +46,71 @@ def action_meta_safe(action_id: str) -> ActionMeta:
     )
 
 
+def extract_best_mtu(report: Any) -> int | None:
+    """从体检报告的 mtu 检测结果里提取实测可用的目标 MTU。"""
+    if report is None:
+        return None
+    for r in getattr(report, "results", ()):
+        if getattr(r, "check_id", None) != "mtu":
+            continue
+        evidence = getattr(r, "evidence", None) or {}
+        for key in ("measured_mtu", "best_mtu", "probed_mtu", "path_mtu"):
+            val = evidence.get(key)
+            if isinstance(val, int) and not isinstance(val, bool) and 1200 <= val <= 1500:
+                return val
+    return None
+
+
+def confirm_repair_actions(
+    parent: QWidget,
+    ids: list[str],
+    *,
+    backup_root: str,
+    extra_confirm_high_risk: bool = True,
+    detail_note: str = "",
+) -> bool:
+    """统一的修复前二次确认对话框（含高危操作强制额外勾选）。"""
+    high = [i for i in ids if action_meta_safe(i).risk is RiskLevel.HIGH]
+    lines = [f"即将执行 {len(ids)} 项修复：", ""]
+    for i in ids:
+        m = localized_meta(action_meta_safe(i))
+        lines.append(f"  • [{risk_label(m.risk.value)}] {m.title}")
+    if "adapter.renew_dhcp" in ids:
+        lines.append(localized_meta(action_meta_safe("adapter.renew_dhcp")).description)
+    if any(action_meta_safe(aid).needs_restart for aid in ids):
+        lines.append("协议栈重置只能在重启前尝试恢复备份，重启后无法撤销。")
+    if detail_note:
+        lines.append("")
+        lines.append(detail_note)
+    lines.append("")
+    lines.append(f"执行前会自动创建备份会话（位置：{backup_root}）。")
+    if high:
+        lines.append("")
+        lines.append(
+            f"注意：其中 {len(high)} 项为高风险操作，可能需要重启计算机或会覆盖自定义配置。"
+        )
+    lines.append("")
+    lines.append("是否继续？")
+
+    box = QMessageBox(parent)
+    box.setWindowTitle("确认执行修复")
+    box.setIcon(QMessageBox.Icon.Warning if high else QMessageBox.Icon.Question)
+    box.setText("\n".join(lines))
+    box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+    yes_btn = box.button(QMessageBox.StandardButton.Yes)
+    no_btn = box.button(QMessageBox.StandardButton.No)
+    yes_btn.setText("确认执行")
+    no_btn.setText("取消")
+    box.setDefaultButton(QMessageBox.StandardButton.No)
+    if high and extra_confirm_high_risk:
+        cb = QCheckBox("我已了解高风险操作的影响（可能需要重启或会覆盖自定义配置）")
+        cb.setChecked(False)
+        box.setCheckBox(cb)
+        yes_btn.setEnabled(False)
+        cb.toggled.connect(yes_btn.setEnabled)
+    return box.exec() == QMessageBox.StandardButton.Yes
+
+
 def localized_meta(meta: ActionMeta) -> ActionMeta:
     """返回标题与说明已按当前语言翻译的副本。
 
@@ -84,7 +149,7 @@ class ActionRow(QWidget):
         super().__init__(parent)
         # 展示用的标题与说明必须已按当前语言翻译；
         # 保留原始 action_id 用于派发，避免翻译后丢失定位能力。
-        self.meta = localized_meta(meta)
+        self.meta = meta = localized_meta(meta)
         self._preview: ChangePreview | None = None
         lay = QHBoxLayout(self)
         lay.setContentsMargins(10, 9, 10, 9)
@@ -181,7 +246,7 @@ class ActionRow(QWidget):
 
 
 class RepairPage(QWidget):
-    request_execute = Signal(list, bool)    # action_ids, dry_run
+    request_execute = Signal(list, bool, dict)    # action_ids, dry_run, params
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -314,38 +379,38 @@ class RepairPage(QWidget):
             return
         if not dry and not self._confirm(ids):
             return
-        self.request_execute.emit(ids, dry)
+        selected_params = {
+            aid: dict(self._row_params[aid])
+            for aid in ids
+            if aid in self._row_params
+        }
+        self.request_execute.emit(ids, dry, selected_params)
 
     def _confirm(self, ids: list[str]) -> bool:
         """二次确认：把将要做什么、备份到哪、怎么还原，一次讲清。"""
-        high = [i for i in ids if action_meta_safe(i).risk is RiskLevel.HIGH]
-        lines = [f"即将执行 {len(ids)} 项修复：", ""]
-        for i in ids:
-            m = action_meta_safe(i)
-            lines.append(f"  • [{risk_label(m.risk.value)}] {m.title}")
-        lines.append("")
-        lines.append(f"执行前会自动创建备份会话（位置：{self.state.store.root}）。")
-        if high:
-            lines.append("")
-            lines.append(f"注意：其中 {len(high)} 项为高风险操作，可能需要重启计算机才能完全生效。")
-        lines.append("")
-        lines.append("是否继续？")
-
-        box = QMessageBox(self)
-        box.setWindowTitle("确认执行修复")
-        box.setIcon(QMessageBox.Icon.Warning if high else QMessageBox.Icon.Question)
-        box.setText("\n".join(lines))
-        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        box.button(QMessageBox.StandardButton.Yes).setText("确认执行")
-        box.button(QMessageBox.StandardButton.No).setText("取消")
-        box.setDefaultButton(QMessageBox.StandardButton.No)
-        return box.exec() == QMessageBox.StandardButton.Yes
+        settings = getattr(self.state, "settings", None)
+        extra_high = settings.get_bool("extra_confirm_high_risk") if settings is not None else True
+        return confirm_repair_actions(
+            self,
+            ids,
+            backup_root=str(self.state.store.root),
+            extra_confirm_high_risk=extra_high,
+        )
 
     # ------------------------------------------------------------------ #
     def on_report(self, report) -> None:
         """体检后重建动作列表，默认勾选检测结果建议的动作。"""
-        suggested = self.state.suggested_actions()
-        self._rebuild(suggested)
+        suggested = list(self.state.suggested_actions())
+        best_mtu = extract_best_mtu(report)
+        params: dict[str, dict] = {}
+        filtered: list[str] = []
+        for aid in suggested:
+            if aid == "mtu.optimize":
+                if best_mtu is None:
+                    continue
+                params[aid] = {"target_mtu": best_mtu}
+            filtered.append(aid)
+        self._rebuild(filtered, params)
 
     def _rebuild(self, action_ids: list[str], params: dict[str, dict] | None = None) -> None:
         while self.list_lay.count():
@@ -408,4 +473,10 @@ class RepairPage(QWidget):
             row.set_state(action)
 
 
-__all__ = ["RepairPage", "ActionRow", "action_meta_safe"]
+__all__ = [
+    "RepairPage",
+    "ActionRow",
+    "action_meta_safe",
+    "confirm_repair_actions",
+    "extract_best_mtu",
+]

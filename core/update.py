@@ -44,6 +44,8 @@ UPDATER_URL = "https://levanll.github.io/LanPulse/latest.json"
 #: 硬超时。更新检测是后台锦上添花，绝不该让用户等。
 DEFAULT_TIMEOUT = 5.0
 
+RELEASE_URL = "https://github.com/Levanll/LanPulse/releases/latest"
+
 #: 两次自动检查的最小间隔（秒）。24 小时。
 #: 目的是避免用户频繁开关软件造成的重复请求，不是服务端限流需要。
 CHECK_INTERVAL = 24 * 3600
@@ -93,17 +95,17 @@ def parse_manifest(text: str) -> UpdateInfo | None:
     """解析版本清单。字段不合法返回 None，不抛异常。"""
     try:
         data = json.loads(text)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     if not isinstance(data, dict):
         return None
-    version = str(data.get("version") or "").strip()
-    url = str(data.get("url") or "").strip()
-    if not version or not url:
+    version = data.get("version")
+    url = data.get("url")
+    if not isinstance(version, str) or len(version) > 64 or url != RELEASE_URL:
         return None
-    if not url.startswith("https://"):
-        # 只接受 https：更新提示会把用户带去下载页面，
-        # 一个 http 链接等于允许中间人替换成任意页面。
+    if not isinstance(data.get("mandatory", False), bool):
+        return None
+    if not all(isinstance(data.get(k, ""), str) for k in ("notes_zh", "notes_en")):
         return None
     try:
         version_tuple(version)
@@ -140,8 +142,17 @@ def check_for_update(current_version: str, *, timeout: float = DEFAULT_TIMEOUT,
     return info
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """版本清单只有一个固定地址，拒绝任何跳转。"""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _http_get(url: str, *, timeout: float, current_version: str) -> str:
     """唯一的出口。参数固定，不接受调用方拼查询串。"""
+    if url != UPDATER_URL:
+        return ""
     req = urllib.request.Request(
         url,
         headers={
@@ -152,13 +163,19 @@ def _http_get(url: str, *, timeout: float, current_version: str) -> str:
         },
         method="GET",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        if resp.getcode() != 200:
-            return ""
-        return resp.read(64 * 1024).decode("utf-8", errors="replace")
+    opener = urllib.request.build_opener(_NoRedirect())
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            if resp.getcode() != 200:
+                return ""
+            raw = resp.read(64 * 1024 + 1)
+            return raw.decode("utf-8") if len(raw) <= 64 * 1024 else ""
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        return ""
 
 
 __all__ = [
-    "CHECK_INTERVAL", "DEFAULT_TIMEOUT", "UPDATER_URL", "UpdateInfo",
+    "CHECK_INTERVAL", "DEFAULT_TIMEOUT", "RELEASE_URL", "UPDATER_URL", "UpdateInfo",
     "check_for_update", "is_newer", "parse_manifest", "version_tuple",
 ]

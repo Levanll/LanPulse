@@ -41,10 +41,11 @@ def store(tmp_path):
 
 
 @pytest.fixture
-def hosts_source(tmp_path):
+def hosts_source(tmp_path, monkeypatch):
     """假的 hosts 文件。回滚会写它，所以必须指向临时目录，不能碰系统文件。"""
     path = tmp_path / "hosts"
     path.write_text("127.0.0.1 localhost\n", encoding="utf-8")
+    monkeypatch.setattr("core.platform_win.HOSTS_PATH", str(path))
     return str(path)
 
 
@@ -60,7 +61,10 @@ def elevated(monkeypatch):
 
 
 def _hosts_item(store, session, source):
-    return store.capture_file(session, source, key="hosts", label="HOSTS")
+    item = store.capture_file(session, source, key="hosts", label="HOSTS")
+    item.action_id = "hosts.clean_bad_lines"
+    store.save(session)
+    return item
 
 
 # --------------------------------------------------------------------------- #
@@ -412,6 +416,9 @@ class TestSingleActionRollback:
         store.capture_state(s, key="reg:hklm", kind=RB.KIND_REGISTRY,
                             label="HKLM 项", payload={"hive_path": r"HKLM\Software\Test"})
 
+        for item in s.items:
+            item.action_id = "proxy.reset"
+            item.file_name = os.path.join("reg", "missing.reg")
         result = RB.rollback_items_of_kind(store, s, None, kind=RB.KIND_REGISTRY,
                                            action_id="proxy.reset")
 
@@ -446,6 +453,7 @@ class TestSingleActionRollback:
         # 这里用 winhttp 那种"仅记录展示文本"的跳过语义不合适，故构造两个 hosts 项：
         # 一个正常、一个文件被删，验证失败优先于部分成功）。
         item2 = store.capture_file(s, hosts_source, key="hosts2", label="HOSTS 副本")
+        item2.action_id = "hosts.clean_bad_lines"
         os.unlink(os.path.join(s.path, item2.file_name))
 
         result = RB.rollback_items_of_kind(store, s, None, kind=RB.KIND_HOSTS,

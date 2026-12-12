@@ -1,14 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller 打包配置。
+r"""PyInstaller 打包配置。
 
 打包策略说明：
   * 单目录（--onedir）而非单文件：单文件模式每次启动都要把 PySide6 的
     Qt 运行时解压到临时目录，冷启动 3-6 秒且杀软误报率更高。对一款要频繁
     打开的小工具，单目录更合适。
   * 排除掉 PySide6 里用不到的重量级模块（WebEngine / 3D / Multimedia 等），
-    能把体积从 200+ MB 压到 60 MB 左右。
-  * 不打包任何外部配置文件——程序的所有资源都由代码生成（图标、主题），
-    这样 exe 不会因为缺失附件而启动失败。
+    降低分发体积。
+  * exe 嵌入安装包同款图标，版本直接读取 core/branding.py。
 
 用法：
     .\.venv\Scripts\python.exe -m PyInstaller build.spec --noconfirm
@@ -16,6 +15,29 @@
 from __future__ import annotations
 
 import os
+import runpy
+from PyInstaller.utils.win32.versioninfo import (
+    VSVersionInfo, FixedFileInfo, StringFileInfo, StringTable, StringStruct, VarFileInfo, VarStruct,
+)
+
+brand = runpy.run_path(os.path.join(SPECPATH, "core", "branding.py"))
+version = brand["VERSION"]
+version_tuple = tuple(map(int, version.split("."))) + (0,)
+resource = VSVersionInfo(
+    ffi=FixedFileInfo(filevers=version_tuple, prodvers=version_tuple, mask=0x3F, flags=0,
+                      OS=0x40004, fileType=1, subtype=0, date=(0, 0)),
+    kids=[
+        StringFileInfo([StringTable("040904B0", [
+            StringStruct("CompanyName", "LanPulse Contributors"),
+            StringStruct("FileDescription", brand["TAGLINE_EN"]),
+            StringStruct("FileVersion", version),
+            StringStruct("OriginalFilename", brand["NAME"] + ".exe"),
+            StringStruct("ProductName", brand["NAME"]),
+            StringStruct("ProductVersion", version),
+        ])]),
+        VarFileInfo([VarStruct("Translation", [1033, 1200])]),
+    ],
+)
 
 block_cipher = None
 
@@ -83,8 +105,8 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon=None,              # 图标由程序运行时自绘，不依赖外部 .ico
-    version=None,
+    icon=os.path.join(SPECPATH, "installer", "LanPulse.ico"),
+    version=resource,
 )
 
 coll = COLLECT(

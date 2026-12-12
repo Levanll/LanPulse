@@ -6,8 +6,9 @@
 from __future__ import annotations
 
 import os
+from contextlib import ExitStack
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QSignalBlocker, Signal
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFrame, QHBoxLayout,
     QLabel, QMessageBox, QPushButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
@@ -142,7 +143,7 @@ class SettingsPage(QWidget):
         self.card_backup = Card(t("settings.section.backup"), "")
         bk = self.card_backup.body
         self.keep_spin = QSpinBox()
-        self.keep_spin.setRange(5, 200)
+        self.keep_spin.setRange(1, 200)
         self.keep_spin.valueChanged.connect(lambda v: self._set("backup_keep", int(v)))
         self.row_keep = SettingRow("", "", self.keep_spin)
         bk.addWidget(self.row_keep)
@@ -215,17 +216,32 @@ class SettingsPage(QWidget):
     def _register(self, row: SettingRow, title_key: str, desc_key: str) -> None:
         self._rows.append((row, title_key, desc_key))
 
-    def _set(self, key: str, value) -> None:
+    def _set(self, key: str, value) -> bool:
         if self.settings.get(key) == value:
-            return
-        self.settings.set(key, value)
+            return True
+        try:
+            self.settings.set(key, value)
+        except OSError:
+            # 关闭联网开关时，即使磁盘不可写也立即尊重本次选择。
+            disable = key in ("allow_network_probe", "check_updates") and value is False
+            if disable:
+                self.settings.set(key, False, save=False)
+                if key == "allow_network_probe":
+                    self.settings.set("check_updates", False, save=False)
+                self.settings_changed.emit(key)
+            self._sync_from_settings()
+            message = t("settings.offline_session") if disable else t("settings.save_failed")
+            QMessageBox.warning(self, t("settings.save_failed"), message)
+            return disable
         self.settings_changed.emit(key)
+        return True
 
     def _on_language(self, _index: int) -> None:
         code = self.lang_combo.currentData()
         if not code:
             return
-        self._set("language", code)
+        if not self._set("language", code):
+            return
         effective = code if code in (LANG_ZH, LANG_EN) else self._effective_auto()
         i18n.set_language(effective)
         self.language_changed.emit(effective)
@@ -244,12 +260,14 @@ class SettingsPage(QWidget):
         code = self.region_combo.currentData()
         if not code:
             return
-        self._set("region", code)
+        if not self._set("region", code):
+            return
         self.region_changed.emit(code)
         self._update_region_hint()
 
     def _on_probe(self, value: bool) -> None:
-        self._set("allow_network_probe", bool(value))
+        if not self._set("allow_network_probe", bool(value)):
+            return
         # 关闭联网探测时，超时设置失去意义
         self.timeout_spin.setEnabled(bool(value))
         # 更新检查同样依赖外网。关闭探测后它必须一起被禁用并关掉，
@@ -264,19 +282,24 @@ class SettingsPage(QWidget):
 
     # ------------------------------------------------------------------ #
     def _sync_from_settings(self) -> None:
-        self._select_data(self.lang_combo, self.settings.get("language", LANG_AUTO))
-        self._select_data(self.region_combo, self.settings.get("region", region_mod.REGION_AUTO))
-        self.chk_autoscan.setChecked(self.settings.get_bool("auto_scan_on_start"))
-        self.chk_probe.setChecked(self.settings.get_bool("allow_network_probe"))
-        self.chk_update.setChecked(self.settings.get_bool("check_updates"))
-        self.chk_update.setEnabled(self.settings.get_bool("allow_network_probe"))
-        self.timeout_spin.setValue(self.settings.get_float("timeout_scale"))
-        self.timeout_spin.setEnabled(self.settings.get_bool("allow_network_probe"))
-        self.keep_spin.setValue(self.settings.get_int("backup_keep"))
-        self.chk_highrisk.setChecked(self.settings.get_bool("extra_confirm_high_risk"))
-        self._select_data(self.fmt_combo, self.settings.get("report_format", "html"))
-        self.chk_evidence.setChecked(self.settings.get_bool("report_include_evidence"))
-        self._update_region_hint()
+        # 初始化和失败回显只读设置，避免控件信号写回配置或触发清理。
+        with ExitStack() as stack:
+            for control in (self.chk_autoscan, self.chk_probe, self.chk_update, self.timeout_spin,
+                            self.keep_spin, self.chk_highrisk, self.chk_evidence):
+                stack.enter_context(QSignalBlocker(control))
+            self._select_data(self.lang_combo, self.settings.get("language", LANG_AUTO))
+            self._select_data(self.region_combo, self.settings.get("region", region_mod.REGION_AUTO))
+            self.chk_autoscan.setChecked(self.settings.get_bool("auto_scan_on_start"))
+            self.chk_probe.setChecked(self.settings.get_bool("allow_network_probe"))
+            self.chk_update.setChecked(self.settings.get_bool("check_updates"))
+            self.chk_update.setEnabled(self.settings.get_bool("allow_network_probe"))
+            self.timeout_spin.setValue(self.settings.get_float("timeout_scale"))
+            self.timeout_spin.setEnabled(self.settings.get_bool("allow_network_probe"))
+            self.keep_spin.setValue(self.settings.get_int("backup_keep"))
+            self.chk_highrisk.setChecked(self.settings.get_bool("extra_confirm_high_risk"))
+            self._select_data(self.fmt_combo, self.settings.get("report_format", "html"))
+            self.chk_evidence.setChecked(self.settings.get_bool("report_include_evidence"))
+            self._update_region_hint()
 
     @staticmethod
     def _select_data(combo: QComboBox, value) -> None:
@@ -319,9 +342,10 @@ class SettingsPage(QWidget):
         ctx = getattr(self.state, "context", None)
         if ctx is not None:
             try:
-                key = ctx.region_key
-                ev = ctx.region_evidence or {}
-                return key, self._describe_basis(ev)
+                cached = ctx.cached_region()
+                if cached is not None:
+                    key, ev = cached
+                    return key, self._describe_basis(ev)
             except Exception:  # noqa: BLE001 - 提示文案失败不该让设置页崩
                 pass
         # 还没有体检上下文：纯本地推断，不发网络请求
@@ -430,7 +454,11 @@ class SettingsPage(QWidget):
         box.setDefaultButton(QMessageBox.StandardButton.No)
         if box.exec() != QMessageBox.StandardButton.Yes:
             return
-        self.settings.reset()
+        try:
+            self.settings.reset()
+        except OSError:
+            QMessageBox.warning(self, t("settings.reset"), t("settings.save_failed"))
+            return
         self._sync_from_settings()
         lang = self._effective_language()
         i18n.set_language(lang)

@@ -530,7 +530,9 @@ def main() -> int:
         except ValueError as exc:
             manifest = None
             failures += 0 if check("site/latest.json 可解析", False, str(exc)) else 1
-        if isinstance(manifest, dict):
+        if not isinstance(manifest, dict):
+            failures += 0 if check("版本清单必须是 JSON 对象", False) else 1
+        else:
             failures += 0 if check(
                 "site/latest.json 可解析", True) else 1
             mver = str(manifest.get("version") or "")
@@ -540,9 +542,9 @@ def main() -> int:
             failures += 0 if check(
                 f"清单版本 {mver or '缺失'} >= 当前 {VERSION}", ok,
                 "发版时必须同步更新 site/latest.json") else 1
-            url = str(manifest.get("url") or "")
+            from core.update import parse_manifest
             failures += 0 if check(
-                "清单 url 为 https", url.startswith("https://"), url) else 1
+                "客户端接受清单格式和发布地址", parse_manifest(json.dumps(manifest)) is not None) else 1
             # 双语文案 key 必须齐全（可为空串，但字段得存在）
             missing = [k for k in ("notes_zh", "notes_en", "mandatory")
                        if k not in manifest]
@@ -574,49 +576,50 @@ def main() -> int:
         try:
             # 非管理员：所有需要提权的项都会被 _elevation_gate 判成 SKIPPED
             _pw.is_elevated = lambda: False
-            tmp = Path(tempfile.mkdtemp())
-            store = BackupStore(root=str(tmp / "bk"))
-            sess = store.begin(kind="gate")
-            store.capture_state(sess, key="tcp:autotuning", kind=_RB.KIND_TCP,
-                                label="TCP", payload={"level": "normal"})
-            res = _RB.rollback_items_of_kind(store, sess, None,
-                                             kind=_RB.KIND_TCP,
-                                             action_id="tcp.autotuning")
-            not_faked = (res.state is ActionState.SKIPPED
-                         and res.verified is False)
-            failures += 0 if check(
-                "全部跳过时不得上报为已恢复", not_faked,
-                f"state={res.state.value} verified={res.verified}") else 1
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                tmp = Path(tmp_dir)
+                store = BackupStore(root=str(tmp / "bk"))
+                sess = store.begin(kind="gate")
+                store.capture_state(sess, key="tcp:autotuning", kind=_RB.KIND_TCP,
+                                    label="TCP", payload={"level": "normal"})
+                res = _RB.rollback_items_of_kind(store, sess, None,
+                                                 kind=_RB.KIND_TCP,
+                                                 action_id="tcp.autotuning")
+                not_faked = (res.state is ActionState.SKIPPED
+                             and res.verified is False)
+                failures += 0 if check(
+                    "全部跳过时不得上报为已恢复", not_faked,
+                    f"state={res.state.value} verified={res.verified}") else 1
 
-            # 未知备份类型同样不得被改写成成功
-            sess2 = store.begin(kind="gate")
-            store.capture_state(sess2, key="gate:unknown", kind="gate_unknown_kind",
-                                label="未知", payload={})
-            _pw.is_elevated = lambda: True
-            from core.repair import engine as _E
+                # 未知备份类型同样不得被改写成成功
+                sess2 = store.begin(kind="gate")
+                store.capture_state(sess2, key="gate:unknown", kind="gate_unknown_kind",
+                                    label="未知", payload={})
+                _pw.is_elevated = lambda: True
+                from core.repair import engine as _E
 
-            rb = _E.RepairEngine(store=store).rollback(sess2.session_id, ctx=None)
-            one = rb.results[0]
-            failures += 0 if check(
-                "未知备份类型不得上报为已恢复",
-                one.state is ActionState.ROLLBACK_FAILED and one.verified is not True,
-                f"state={one.state.value} verified={one.verified}") else 1
+                rb = _E.RepairEngine(store=store).rollback(sess2.session_id, ctx=None)
+                one = rb.results[0]
+                failures += 0 if check(
+                    "未知备份类型不得上报为已恢复",
+                    one.state is ActionState.ROLLBACK_FAILED and one.verified is not True,
+                    f"state={one.state.value} verified={one.verified}") else 1
 
-            # 整轮通道：管理员 + 按设计不自动回滚的项（dhcp）→ 全部 SKIPPED。
-            # 此时绝不能写 restored_at：备份列表会显示「（已还原）」，
-            # 与同一份报告的「成功 0 项，未还原 1 项」直接矛盾。
-            # 注意必须用管理员身份——非管理员时 mark_restored 的前置条件
-            # 本就不成立，那样这条断言恒真，抓不到缺陷。
-            sess3 = store.begin(kind="gate")
-            store.capture_state(sess3, key="dhcp:gate", kind=_RB.KIND_DHCP,
-                                label="DHCP", payload={"ipv4": "192.0.2.42"})
-            rb3 = _E.RepairEngine(store=store).rollback(sess3.session_id, ctx=None)
-            not_marked = (rb3.skipped_count > 0
-                          and rb3.marked_restored is False
-                          and store.load(sess3.session_id).restored_at is None)
-            failures += 0 if check(
-                "全部跳过时不得把会话标记为已还原", not_marked,
-                f"skipped={rb3.skipped_count} marked_restored={rb3.marked_restored}") else 1
+                # 整轮通道：管理员 + 按设计不自动回滚的项（dhcp）→ 全部 SKIPPED。
+                # 此时绝不能写 restored_at：备份列表会显示「（已还原）」，
+                # 与同一份报告的「成功 0 项，未还原 1 项」直接矛盾。
+                # 注意必须用管理员身份——非管理员时 mark_restored 的前置条件
+                # 本就不成立，那样这条断言恒真，抓不到缺陷。
+                sess3 = store.begin(kind="gate")
+                store.capture_state(sess3, key="dhcp:gate", kind=_RB.KIND_DHCP,
+                                    label="DHCP", payload={"ipv4": "192.0.2.42"})
+                rb3 = _E.RepairEngine(store=store).rollback(sess3.session_id, ctx=None)
+                not_marked = (rb3.skipped_count > 0
+                              and rb3.marked_restored is False
+                              and store.load(sess3.session_id).restored_at is None)
+                failures += 0 if check(
+                    "全部跳过时不得把会话标记为已还原", not_marked,
+                    f"skipped={rb3.skipped_count} marked_restored={rb3.marked_restored}") else 1
         finally:
             _pw.is_elevated = real_elevated
     except Exception as exc:  # noqa: BLE001 - 检查本身出错等同于不一致

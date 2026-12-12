@@ -25,7 +25,7 @@
 ; ============================================================================
 
 #define MyAppName        "LanPulse"
-#define MyAppVersion     "1.3.2"
+#define MyAppVersion     "1.3.3"
 #define MyAppPublisher   "LanPulse Contributors"
 #define MyAppExeName     "LanPulse.exe"
 #define MyAppId          "{{B7E4C2A1-9F3D-4E8B-A5C6-1D2E3F4A5B6C}"
@@ -69,9 +69,7 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=LanPulse.ico
-; 注意这里指向随包安装的 .ico，而不是 LanPulse.exe：
-; build.spec 里 icon=None，exe 内嵌的是 PyInstaller 的默认 Python 图标。
-; 直接写 {app}\LanPulse.exe 会让"应用和功能"列表里显示一个 Python 标志。
+; 与 exe 内嵌图标使用同一份资源。
 UninstallDisplayIcon={app}\LanPulse.ico
 UninstallDisplayName={#MyAppName}
 LicenseFile=LICENSE.txt
@@ -122,8 +120,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; 相同但内容不同"的文件被跳过，导致新旧 DLL 混装。
 Source: "..\dist\LanPulse\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-; 程序图标。build.spec 里 icon=None（exe 内嵌的是 PyInstaller 默认图标），
-; 因此快捷方式与卸载项都改用这份 .ico，装完看到的是 LanPulse 自己的图标。
+; 开始菜单和卸载项使用随包安装的图标。
 Source: "LanPulse.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 ; 许可证随程序一起装上，便于用户随时查看。
@@ -163,7 +160,7 @@ const
   不能因为卸载一个工具就消失——哪怕他自己后来也不记得里面有啥。
   静默卸载时两个 SuppressibleMsgBox 都返回默认值 yes/no，因此：
       * 备份 -> IDYES -> 保留
-      * 日志 -> IDYES -> 保留
+      * 日志 -> IDNO -> 保留（仅交互点"是"时删除）
   即：静默卸载不动 %LOCALAPPDATA%\LanPulse 下的任何内容。 }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
@@ -188,7 +185,7 @@ begin
   begin
     if SuppressibleMsgBox(
          FmtMessage(CustomMessage('RemoveLogsPrompt'), [LogsDir]),
-         mbConfirmation, MB_YESNO, IDYES) = IDNO then
+         mbConfirmation, MB_YESNO, IDNO) = IDYES then
       DelTree(LogsDir, True, True, True);
   end;
 end;

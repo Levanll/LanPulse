@@ -1,0 +1,338 @@
+"""Phase 1 (v1.3.3 紧急止血) 回归测试。
+
+覆盖本轮修复的硬约束与关键链路（全本地 mock / tmp_path，不联网、不改系统）：
+  1. RepairEngine.execute(): apply() 返回 FAILED 时不得走 verify()、必须记 fail
+  2. repair_summary_lines(): aborted=True 时不得报“执行完成：成功 0 项”
+  3. tcp.reset_stack / adapter.reset_stack: 备份失败必须中止整轮，禁止 registry_missing 降级
+  4. RepairEngine.plan(): dns.restore_dhcp 传 servers=[] 不误杀；dns.set_public 仍拦截 []
+  5. allow_probe=False 隐私边界：connectivity / dns_resolve / mtu / proxy 均不得发外网请求
+  6. Settings.get_bool("false") / get_int("backup_keep") 与 BackupStore.prune(0) 边界
+  7. UI/门禁契约：extract_best_mtu、MainWindow 不再调不存在的 repair_page.refresh()、
+     check_site.check() 无 detail 失败也计数、LanPulse.iss 删除日志不反转
+"""
+from __future__ import annotations
+
+import ast
+import importlib.util
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from core.backup import BackupStore  # noqa: E402
+from core.checks import _netprobe  # noqa: E402
+from core.checks import dns_resolve_check, mtu_check, proxy_check  # noqa: E402
+from core.checks.connectivity_check import ConnectivityCheck  # noqa: E402
+from core.checks.dns_resolve_check import DnsResolveCheck  # noqa: E402
+from core.checks.mtu_check import MtuCheck  # noqa: E402
+from core.checks.proxy_check import ProxyCheck  # noqa: E402
+from core.models import ActionResult, ActionState, CheckResult, DiagnosticReport, Severity  # noqa: E402
+from core.repair import engine as E  # noqa: E402
+from core.repair.base import REGISTRY, BaseAction  # noqa: E402
+from core.repair.engine import RepairEngine, RepairPlan, RepairReport, repair_summary_lines  # noqa: E402
+from core.settings import Settings  # noqa: E402
+
+
+class _FakeCtx:
+    primary = None
+    adapters: list = []
+    _cache: dict = {}
+    allow_probe = False
+    elevated = True
+    hostname = "EXAMPLE-PC"
+
+    def cmd(self, argv, timeout=15):
+        return 1, ""
+
+
+def test_execute_apply_failed_does_not_verify_or_clear_partial(tmp_path, monkeypatch):
+    """apply() 直接返回 FAILED 时必须跳过 verify、计入 fail_count 并保留原 error。"""
+
+    class _FailApplyAction(BaseAction):
+        action_id = "test.fail_apply"
+        verify_called = False
+
+        def backup(self, store, session, ctx):
+            return []
+
+        def apply(self, ctx):
+            return ActionResult(
+                action_id=self.action_id,
+                state=ActionState.FAILED,
+                message="netsh 失败",
+                error="原始错误码 5",
+            )
+
+        def verify(self, ctx):
+            _FailApplyAction.verify_called = True
+            return True, "误报校验通过"
+
+    monkeypatch.setattr(REGISTRY, "get", lambda aid, p=None: _FailApplyAction())
+    eng = RepairEngine(store=BackupStore(root=str(tmp_path / "bk")), dry_run=False)
+    rep = eng.execute(RepairPlan(action_ids=["test.fail_apply"]), _FakeCtx())
+
+    assert _FailApplyAction.verify_called is False
+    assert rep.partial is True
+    assert rep.fail_count == 1
+    assert rep.ok_count == 0
+    assert rep.results[0].state is ActionState.FAILED
+    assert rep.results[0].verified is False
+    assert rep.results[0].error == "原始错误码 5"
+
+
+def test_repair_summary_lines_reports_aborted():
+    rep = RepairReport(
+        session_id="20261212-000000_aborted",
+        aborted=True,
+        abort_reason="动作「tcp.reset_stack」备份失败",
+    )
+    text = "\n".join(repair_summary_lines(rep))
+    assert "中止" in text
+    assert "备份失败" in text
+    assert "执行完成：成功 0 项" not in text
+
+
+@pytest.mark.parametrize("action_id", ["tcp.reset_stack", "adapter.reset_stack"])
+def test_reset_stack_backup_failure_aborts_without_apply(tmp_path, monkeypatch, action_id):
+    """reg export 失败时必须中止整轮修复，绝不允许降级成 registry_missing 后继续重置。"""
+    store = BackupStore(root=str(tmp_path / "bk"))
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("reg export 拒绝访问")
+
+    monkeypatch.setattr(store, "capture_registry", _boom)
+
+    from unittest.mock import Mock
+    apply = Mock(side_effect=AssertionError("备份失败不得执行 apply"))
+    action_cls = type(REGISTRY.get(action_id))
+    monkeypatch.setattr(
+        action_cls,
+        "apply",
+        apply,
+    )
+
+    eng = RepairEngine(store=store, dry_run=False)
+    rep = eng.execute(RepairPlan(action_ids=[action_id]), _FakeCtx())
+
+    apply.assert_not_called()
+    assert rep.aborted is True
+    assert "备份失败" in rep.abort_reason
+    assert rep.results == []
+
+
+def test_plan_allows_restore_dhcp_with_empty_servers_and_keeps_set_public_guard(tmp_path):
+    eng = RepairEngine(store=BackupStore(str(tmp_path)), dry_run=True)
+    ctx = _FakeCtx()
+
+    plan_none = eng.plan(["dns.restore_dhcp"], ctx, servers=None)
+    assert "dns.restore_dhcp" in plan_none.action_ids
+
+    plan_empty = eng.plan(["dns.restore_dhcp"], ctx, servers=[])
+    assert "dns.restore_dhcp" in plan_empty.action_ids
+
+    with pytest.raises(ValueError, match="servers 不能为空"):
+        eng.plan(["dns.set_public"], ctx, servers=[])
+
+    plan_mtu = eng.plan([("mtu.optimize", {"target_mtu": 1440})], ctx)
+    assert "mtu.optimize" in plan_mtu.action_ids
+
+
+def test_allow_probe_false_blocks_all_four_checks_from_network(monkeypatch):
+    """allow_probe=False 时 connectivity / dns_resolve / mtu / proxy 均不得发起外网探测。"""
+    ctx = _FakeCtx()
+
+    def _forbid(*args, **kwargs):
+        raise AssertionError("allow_probe=False 时禁止发起外网探测")
+
+    monkeypatch.setattr(_netprobe, "ping", _forbid)
+    monkeypatch.setattr(_netprobe, "tcp_connect", _forbid)
+    monkeypatch.setattr(_netprobe, "resolve_timed", _forbid)
+    monkeypatch.setattr(dns_resolve_check, "_resolve", _forbid)
+    monkeypatch.setattr(mtu_check, "_probe_path_mtu", _forbid)
+    monkeypatch.setattr(proxy_check.socket, "create_connection", _forbid)
+    monkeypatch.setattr(
+        proxy_check,
+        "_read_registry",
+        lambda: proxy_check.ProxySettings(
+            enable=0,
+            server="",
+            override="",
+            auto_config_url="https://example.com/proxy.pac",
+        ),
+    )
+    monkeypatch.setattr(proxy_check, "_winhttp_proxy", lambda _ctx: "")
+
+    r_conn = ConnectivityCheck().run(ctx)
+    assert r_conn.severity is Severity.SKIP
+    assert r_conn.summary_key == "check.connectivity.summary_skipped"
+
+    r_dns = DnsResolveCheck().run(ctx)
+    assert r_dns.severity is Severity.SKIP
+    assert r_dns.summary_key == "check.dns_resolve.summary_skipped"
+
+    r_mtu = MtuCheck().run(ctx)
+    assert r_mtu.severity is Severity.SKIP
+    assert r_mtu.summary_key == "check.mtu.summary_skipped"
+
+    r_proxy = ProxyCheck().run(ctx)
+    assert r_proxy.severity is Severity.OK
+    assert r_proxy.evidence["pac_reachable"] is None
+
+    from core.checks.gateway_check import GatewayCheck
+    ctx.primary = SimpleNamespace(name="LAN", gateway="192.0.2.1")
+    ctx.cmd = lambda *a, **kw: (0, "")
+    assert GatewayCheck().run(ctx).evidence["gateway"] == "192.0.2.1"
+    monkeypatch.setattr(proxy_check, "_read_registry", lambda: proxy_check.ProxySettings(
+        enable=1, server="127.0.0.1:8080", override="", auto_config_url="http://localhost/pac"))
+    proxy = ProxyCheck().run(ctx)
+    assert proxy.evidence["pac_reachable"] is None
+    assert not proxy.evidence["local_dead"]
+
+
+def test_settings_bool_int_and_backup_prune_boundaries(tmp_path):
+    s = Settings(path=str(tmp_path / "settings.json"))
+    s.set("allow_network_probe", "false", save=False)
+    assert s.get_bool("allow_network_probe") is False
+
+    s.set("check_updates", "0", save=False)
+    assert s.get_bool("check_updates") is False
+
+    s.set("check_updates", "TRUE", save=False)
+    assert s.get_bool("check_updates") is True
+
+    s.set("backup_keep", 0, save=False)
+    assert s.get_int("backup_keep") == 1
+
+    s.set("backup_keep", -5, save=False)
+    assert s.get_int("backup_keep") == 1
+
+    s.set("backup_keep", True, save=False)
+    assert s.get_int("backup_keep") == 30
+
+    store = BackupStore(root=str(tmp_path / "bk"))
+    with pytest.raises(ValueError, match="keep"):
+        store.prune(0)
+    with pytest.raises(ValueError, match="keep"):
+        store.prune(-1)
+
+
+def test_extract_best_mtu_and_ui_contracts():
+    from app.ui.pages.repair import extract_best_mtu
+
+    report = DiagnosticReport(
+        results=[
+            CheckResult(
+                check_id="mtu",
+                title="t",
+                category="c",
+                severity=Severity.WARN,
+                summary="s",
+                evidence={"measured_mtu": 1460},
+            )
+        ]
+    )
+    assert extract_best_mtu(report) == 1460
+
+    bad_report = DiagnosticReport(
+        results=[
+            CheckResult(
+                check_id="mtu",
+                title="t",
+                category="c",
+                severity=Severity.WARN,
+                summary="s",
+                evidence={"measured_mtu": True},
+            )
+        ]
+    )
+    assert extract_best_mtu(bad_report) is None
+
+    # 静态 AST 核对：MainWindow._render_repair_report 不得调用不存在的 repair_page.refresh()，
+    # 且 MainWindow 不得再把 dns_page/hosts_page 绑成无确认直连。
+    src = (ROOT / "app" / "ui" / "main_window.py").read_text(encoding="utf-8")
+    assert "self.repair_page.refresh()" not in src
+    tree = ast.parse(src)
+    render_fn = next(
+        n for n in ast.walk(tree)
+        if isinstance(n, ast.FunctionDef) and n.name == "_render_repair_report"
+    )
+    render_src = ast.get_source_segment(src, render_fn) or ""
+    assert "aborted" in render_src
+    assert "self.repair_page.set_running(False" in render_src
+
+
+def test_check_site_counts_failures_without_detail():
+    spec = importlib.util.spec_from_file_location("check_site_mod", ROOT / "tools" / "check_site.py")
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    mod.failures = 0
+    assert mod.check("missing file", False) is False
+    assert mod.failures == 1
+
+
+def test_inno_setup_remove_logs_logic_not_inverted():
+    iss = (ROOT / "installer" / "LanPulse.iss").read_text(encoding="utf-8")
+    assert "CustomMessage('RemoveLogsPrompt'), [LogsDir]),\n         mbConfirmation, MB_YESNO, IDNO) = IDYES then" in iss
+
+
+def test_cancel_direct_repair_never_submits(monkeypatch):
+    from unittest.mock import Mock
+    from app.ui import main_window as ui
+
+    window = Mock(elevated=True)
+    window._runner.busy = False
+    window._execute_ids = ui.MainWindow._execute_ids.__get__(window)
+    confirm = Mock(return_value=False)
+    monkeypatch.setattr(ui, "confirm_repair_actions", confirm)
+    ui.MainWindow._apply_dns_plan(window, "dhcp", [])
+    window._execute_ids(["hosts.restore_default"])
+    window._execute_ids(["hosts.clean_bad_lines"])
+    assert confirm.call_count == 3
+    window._do_execute.assert_not_called()
+
+
+def test_elevation_guard_on_cancel_failure_and_success(monkeypatch):
+    from unittest.mock import Mock
+    from app import sysutil
+    from app.ui import main_window as ui
+
+    monkeypatch.setattr(ui, "QMessageBox", Mock())
+    for outcome in (False, OSError(), True):
+        events = []
+        window = Mock()
+        window._runner.busy = False
+        window._instance_guard.release.side_effect = lambda: events.append("release")
+        window._instance_guard.acquire.side_effect = lambda: events.append("acquire") or True
+        window.close.side_effect = lambda: events.append("close")
+
+        def launch():
+            events.append("launch")
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        monkeypatch.setattr(sysutil, "relaunch_as_admin", launch)
+        ui.MainWindow._elevate(window)
+        assert events == ["release", "launch", "close" if outcome is True else "acquire"]
+
+
+def test_skipped_or_unreadable_rollback_never_audited_as_success(monkeypatch):
+    from unittest.mock import Mock
+    from app.ui import main_window as ui
+
+    audit = Mock()
+    monkeypatch.setattr(ui, "write_audit", audit)
+    monkeypatch.setattr(ui, "QMessageBox", Mock())
+    skipped = ActionResult(action_id="test", state=ActionState.SKIPPED)
+    window = Mock()
+    for report in (E.RollbackReport(error="missing"), E.RollbackReport(results=[skipped])):
+        ui.MainWindow._render_rollback(window, report)
+        assert audit.call_args.kwargs["ok"] is False
+    ui.MainWindow._render_repair_report(window, RepairReport(results=[skipped]), False)
+    assert audit.call_args.kwargs["ok"] is False

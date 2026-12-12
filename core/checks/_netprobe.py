@@ -119,8 +119,17 @@ def parse_ping(target: str, text: str, returncode: int = 0) -> PingStats:
     elif rtts:
         stats.rtt_max_ms = max(rtts)
 
-    # 目标不可达与分片失败是两回事，分片失败时不把「来自网关的回复」算成不可达。
-    stats.unreachable = any(h in low for h in _UNREACH_HINTS) and not stats.received
+    # 目标不可达（Destination host unreachable / TTL expired）：Windows ping 的
+    # Received 会统计路由器回送的差错报文，但没有任何时间样本（rtts 为空）。
+    # 绝不能把它当成 stats.ok == True。
+    has_unreach = any(h in low for h in _UNREACH_HINTS)
+    if has_unreach and not rtts and stats.rtt_avg_ms is None:
+        stats.unreachable = True
+        stats.received = 0
+        stats.loss_pct = 100 if stats.sent else stats.loss_pct
+    else:
+        # 目标不可达与分片失败是两回事，分片失败时不把「来自网关的回复」算成不可达。
+        stats.unreachable = has_unreach and not stats.received
     return stats
 
 

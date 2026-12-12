@@ -69,6 +69,9 @@ jobs:
           PYTHONIOENCODING: utf-8
         run: python tools/privacy_audit.py
 
+      - name: Check landing pages
+        run: python tools/check_site.py
+
       - name: Byte-compile all sources
         # 等价于语法检查：任何 SyntaxError / 缩进错误在这里就会失败，
         # 不必等到打包阶段才发现。

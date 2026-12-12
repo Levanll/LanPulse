@@ -48,9 +48,10 @@ def check(msg: str, ok: bool, detail: str = "") -> bool:
     global failures
     mark = "[OK]  " if ok else "[FAIL]"
     print(f"  {mark} {msg}")
-    if detail and not ok:
-        print(f"         {detail}")
+    if not ok:
         failures += 1
+        if detail:
+            print(f"         {detail}")
     return ok
 
 

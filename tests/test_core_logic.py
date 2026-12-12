@@ -368,7 +368,7 @@ class TestUpdateManifest:
         from core.update import parse_manifest
 
         info = parse_manifest(json.dumps({
-            "version": "1.3.0", "url": "https://example.com/x",
+            "version": "1.3.0", "url": "https://github.com/Levanll/LanPulse/releases/latest",
             "notes_zh": "中文", "notes_en": "English", "mandatory": False,
         }))
         assert info is not None
@@ -379,7 +379,7 @@ class TestUpdateManifest:
     def test_notes_fallback(self):
         from core.update import parse_manifest
 
-        info = parse_manifest('{"version":"1.3.0","url":"https://e.com","notes_zh":"只中文"}')
+        info = parse_manifest('{"version":"1.3.0","url":"https://github.com/Levanll/LanPulse/releases/latest","notes_zh":"只中文"}')
         assert info is not None
         # 英文缺失时回退中文，而不是显示空白
         assert info.notes("en") == "只中文"
@@ -394,7 +394,7 @@ class TestUpdateManifest:
         from core.update import parse_manifest
 
         for bad in ("", "not json", "[]", '{"version":"1.3.0"}',
-                    '{"url":"https://e.com"}', '{"version":"x.y","url":"https://e.com"}'):
+                    '{"url":"https://github.com/Levanll/LanPulse/releases/latest"}', '{"version":"x.y","url":"https://github.com/Levanll/LanPulse/releases/latest"}'):
             assert parse_manifest(bad) is None, bad
 
 
@@ -421,13 +421,13 @@ class TestUpdateFailureIsSilent:
     def test_same_version_is_not_an_update(self):
         from core.update import check_for_update
 
-        payload = '{"version":"1.2.2","url":"https://e.com/x"}'
+        payload = '{"version":"1.2.2","url":"https://github.com/Levanll/LanPulse/releases/latest"}'
         assert check_for_update("1.2.2", fetch=lambda u, **k: payload) is None
 
     def test_newer_version_detected(self):
         from core.update import check_for_update
 
-        payload = '{"version":"1.2.3","url":"https://e.com/x"}'
+        payload = '{"version":"1.2.3","url":"https://github.com/Levanll/LanPulse/releases/latest"}'
         info = check_for_update("1.2.2", fetch=lambda u, **k: payload)
         assert info is not None and info.version == "1.2.3"
 

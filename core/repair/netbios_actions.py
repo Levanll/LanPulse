@@ -30,9 +30,8 @@ def _interface_key(guid: str) -> str:
     网卡 InterfaceGuid 通常自带花括号；这里统一补齐，避免出现 Tcpip_{BCA1..}
     与 Tcpip_BCA1.. 两种拼法导致"写了但没生效"。
     """
-    core = guid.strip().strip("{}")
-    if not core:
-        raise ValueError("网卡 GUID 为空，无法定位 NetBIOS 注册表项")
+    from uuid import UUID
+    core = str(UUID(guid.strip()))
     return f"Tcpip_{{{core.upper()}}}"
 
 
@@ -46,7 +45,9 @@ def _read_options(guid: str) -> int | None:
 
     try:
         with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _full_path(guid)) as key:
-            value, _ = winreg.QueryValueEx(key, "NetbiosOptions")
+            value, kind = winreg.QueryValueEx(key, "NetbiosOptions")
+            if kind != winreg.REG_DWORD or value not in (0, 1, 2):
+                raise ValueError("NetbiosOptions 类型或值异常，拒绝修改")
             return int(value)
     except FileNotFoundError:
         return None
@@ -78,7 +79,7 @@ class NetbiosDisablePublicAction(BaseAction):
             before = "未配置（等同由 DHCP 决定，通常为启用）"
         else:
             before = {0: "0（由 DHCP 决定）", 1: "1（启用）", 2: "2（已禁用）"}.get(
-                str(current), str(current)
+                current, str(current)
             )
         return ChangePreview(
             target=f"{primary.name} / NetBIOS over TCP/IP",
@@ -91,34 +92,13 @@ class NetbiosDisablePublicAction(BaseAction):
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
         primary = require_primary(ctx)
-        path = _full_path(primary.interface_guid)
-        key = "reg:netbt"
-        try:
-            store.capture_registry(
-                session, f"HKLM\\{path}", key=key, label="NetBIOS 网卡配置"
-            )
-            return [key]
-        except (RuntimeError, FileNotFoundError) as exc:
-            # 子键不存在时 reg export 必然失败。此时必须记录"原本不存在"，
-            # 回滚才知道应当删除该值而不是改成某个数字。
-            # 退化 key 用 `.snapshot` 后缀：Windows 文件名里的冒号是 NTFS
-            # 备用数据流分隔符，key 里再叠冒号会让 capture_state 直接 OSError。
-            alt_key = f"{key}.snapshot"
-            store.capture_state(
-                session,
-                key=alt_key,
-                kind="netbios",
-                label="NetBIOS 网卡配置（原注册表项不存在）",
-                payload={
-                    "interface_guid": primary.interface_guid,
-                    "alias": primary.name,
-                    "hive_path": f"HKLM\\{path}",
-                    "existed": False,
-                    "applied_value": NETBIOS_DISABLED,
-                    "registry_export_error": str(exc),
-                },
-            )
-            return [alt_key]
+        guid = primary.interface_guid
+        original = _read_options(guid)
+        key = "reg:netbt.snapshot"
+        store.capture_state(session, key=key, kind="netbios", label="NetBIOS 网卡配置",
+                            payload={"interface_guid": guid, "existed": original is not None,
+                                     "original": original})
+        return [key]
 
     def apply(self, ctx: Any) -> ActionResult:
         primary = require_primary(ctx)
@@ -153,7 +133,7 @@ class NetbiosDisablePublicAction(BaseAction):
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
         from .rollback import rollback_items_of_kind
 
-        return rollback_items_of_kind(store, session, ctx, kind="registry",
+        return rollback_items_of_kind(store, session, ctx, kind="netbios",
                                       action_id=self.action_id)
 
 

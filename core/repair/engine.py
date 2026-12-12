@@ -171,11 +171,21 @@ def repair_summary_lines(report: RepairReport) -> list[str]:
     （系统不支持 / 已经是最优状态 / 无待修项）看起来像执行失败或什么都没发生。
     SKIPPED 必须单独计数并说明，它不是成功也不是失败。
     """
+    if getattr(report, "aborted", False):
+        lines = ["修复已中止（未对系统做任何修改）"]
+        if getattr(report, "abort_reason", ""):
+            lines.extend(["", report.abort_reason])
+        if getattr(report, "session_id", ""):
+            lines.extend(["", f"备份会话：{report.session_id}"])
+        return lines
+
     lines = [f"执行完成：成功 {report.ok_count} 项"]
     if report.fail_count:
         lines.append(f"失败 {report.fail_count} 项")
     if report.skipped_count:
-        lines.append(f"跳过 {report.skipped_count} 项（无需修改或系统不支持）")
+        lines.append(f"跳过 {report.skipped_count} 项")
+        lines.extend(f"• {r.message}" for r in report.results
+                     if r.state is ActionState.SKIPPED and r.message)
     if report.partial:
         lines.append("")
         lines.append("⚠ 部分动作未成功，建议到「备份与回滚」回滚本次会话。")
@@ -249,13 +259,13 @@ class RepairEngine:
         `servers` 是本函数专为 dns.set_public 提供的快捷通道（UI 的 DNS 方案选择
         走这里），等价于给 dns.set_public 传 params={"servers": [...]}。
         """
-        if servers is not None:
+        refs = self._normalize_refs(action_ids)
+        if servers is not None and any(aid == "dns.set_public" for aid, _ in refs):
             if not isinstance(servers, (list, tuple)):
                 raise ValueError(f"servers 必须是列表，收到 {type(servers).__name__}")
             if not servers:
                 raise ValueError("servers 不能为空列表：至少需要一个 DNS 服务器地址")
 
-        refs = self._normalize_refs(action_ids)
         plan = RepairPlan()
         seen: set[str] = set()
 
@@ -414,15 +424,23 @@ class RepairEngine:
         # try/except AttributeError：后者会把 refresh_adapters() **内部**
         # 抛出的 AttributeError（例如采集链路里写错属性名）一起静默吞掉，
         # 备份便继续用陈旧快照，正好把这条不变量悄悄退回原状。
+        invalidate = getattr(ctx, "invalidate_snapshot", None)
+        if invalidate is not None:
+            invalidate()
         refresh = getattr(ctx, "refresh_adapters", None)
         if refresh is not None:
             refresh()
 
+        prepared = {}
         for index, action_id in enumerate(actions):
             self._emit(progress, index, total, action_id, "backup")
             try:
                 action = REGISTRY.get(action_id, plan.params.get(action_id))
+                prepared[action_id] = action
+                start = len(session.items)
                 action.backup(self.store, session, ctx)
+                for item in session.items[start:]:
+                    item.action_id = action_id
             except Exception as exc:  # noqa: BLE001 - 备份失败必须整轮中止
                 report.aborted = True
                 report.abort_reason = (
@@ -440,6 +458,10 @@ class RepairEngine:
         # --- 3) 备份落盘 ------------------------------------------------
         self.store.save(session)
 
+        for skipped_id in plan.skipped_action_ids:
+            reason = next((n for n in plan.notes if f"「{skipped_id}」" in n), "当前计划未执行此动作")
+            report.results.append(ActionResult(action_id=skipped_id, state=ActionState.SKIPPED,
+                                               message=reason))
         if self.dry_run:
             report.finished_at = pw.now()
             report.rollback_hint = (
@@ -459,7 +481,7 @@ class RepairEngine:
         # --- 4) 逐条 apply + verify ------------------------------------
         failures = 0
         for index, action_id in enumerate(actions):
-            action = REGISTRY.get(action_id, plan.params.get(action_id))
+            action = prepared[action_id]
             result = ActionResult(action_id=action_id, started_at=pw.now())
 
             self._emit(progress, index, total, action_id, "apply")
@@ -478,6 +500,17 @@ class RepairEngine:
             if applied.state is ActionState.SKIPPED:
                 applied.action_id = action_id
                 report.results.append(applied)
+                continue
+
+            # apply() 直接返回 FAILED 时必须累加 failures 并跳过 verify，
+            # 否则“重置命令失败但读回命令仍通”会把 FAILED 伪装成 verified=True、partial=False。
+            if applied.state is ActionState.FAILED:
+                applied.action_id = action_id
+                applied.verified = False
+                if not applied.error:
+                    applied.error = applied.message or "执行失败"
+                report.results.append(applied)
+                failures += 1
                 continue
 
             self._emit(progress, index, total, action_id, "verify")
@@ -507,6 +540,8 @@ class RepairEngine:
                 f"建议回滚本次备份会话 {session.session_id} 以恢复原状。"
                 f"备份路径：{session.path}"
             )
+        elif report.skipped_count:
+            report.rollback_hint = f"成功 {report.ok_count} 项，跳过 {report.skipped_count} 项。备份会话 {session.session_id}"
         else:
             report.rollback_hint = (
                 f"全部动作已完成并通过校验。若需撤销，可回滚备份会话 "
@@ -533,9 +568,13 @@ class RepairEngine:
         单项失败不中断：恢复尽可能多的状态，优于因第一项失败而全部放弃。
         """
         report = RollbackReport(session_id=session_id, started_at=pw.now())
+        if self.dry_run:
+            report.error = "演练模式禁止执行回滚，未修改系统"
+            report.finished_at = pw.now()
+            return report
         try:
             session = self.store.load(session_id)
-        except FileNotFoundError as exc:
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
             report.error = str(exc)
             report.finished_at = pw.now()
             return report
@@ -580,6 +619,9 @@ def create_manual_backup(store: BackupStore, ctx: Any) -> BackupSession:
     单项采集失败不中止整体：手工备份的价值在于"尽量多存一点"，
     但每个失败都必须写进会话 note，让用户知道哪一项没存下来。
     """
+    invalidate = getattr(ctx, "invalidate_snapshot", None)
+    if invalidate is not None:
+        invalidate()
     session = store.begin(kind="手工备份", note="用户主动创建的系统状态快照")
     failures: list[str] = []
     captured: list[str] = []
@@ -606,6 +648,7 @@ def create_manual_backup(store: BackupStore, ctx: Any) -> BackupSession:
                 if item.key in seen_keys:
                     continue  # 与更早的动作重复，丢弃这一份
                 seen_keys.add(item.key)
+                item.action_id = action_id
                 kept.append(item)
                 if item.key not in captured:
                     captured.append(item.key)

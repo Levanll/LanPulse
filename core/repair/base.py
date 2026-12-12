@@ -409,7 +409,10 @@ def read_dns_config(alias: str) -> tuple[list[str], bool]:
         what=f"读取「{alias}」的 DNS 配置",
     )
     # 中英文输出里 DHCP 分支都会出现 "DHCP" 字样；静态分支不会。
-    was_dhcp = "dhcp" in out.lower()
+    # 接口标题可能包含 DHCP 或 IPv4 文本，只分析配置行。
+    out = "\n".join(line for line in out.splitlines()
+                    if f'"{alias}"'.casefold() not in line.casefold())
+    was_dhcp = "dhcp" in out.casefold()
     servers: list[str] = []
     for match in _DNS_IPV4_RE.findall(out):
         if match not in servers:
