@@ -9,7 +9,7 @@
 
 校验口径（全部硬失败，不做钳位）：
     必须 int（bool 显式排除，因为 isinstance(True, int) 为 True）、
-    必须落在 [1200, 1500] 闭区间。
+    必须落在 [1280, 1500] 闭区间。
 """
 from __future__ import annotations
 
@@ -17,9 +17,16 @@ from typing import Any
 
 from .. import platform_win as pw
 from ..models import ActionState, ActionResult, ChangePreview
-from .base import BaseAction, adapter_by_guid, netsh_mtu_set, register_action, require_primary
+from .base import (
+    BaseAction,
+    adapter_by_guid,
+    netsh_mtu_set,
+    register_action,
+    require_primary,
+    virtual_primary_blocked,
+)
 
-MTU_MIN = 1200
+MTU_MIN = 1280
 MTU_MAX = 1500
 # 常见链路的 MTU 参考值，仅用于 preview 里解释"目标值是否异常"
 MTU_COMMON = (1500, 1492, 1480, 1472, 1460, 1400)
@@ -37,7 +44,7 @@ class MtuOptimizeAction(BaseAction):
         # 出现"用默认值偷偷改了 MTU"的可能。
         if target_mtu is None:
             raise ValueError(
-                "mtu.optimize 需要 target_mtu 参数（1200-1500），当前为 None；"
+                "mtu.optimize 需要 target_mtu 参数（1280-1500），当前为 None；"
                 "该参数应由 mtu 检测项的实测结果提供"
             )
         if isinstance(target_mtu, bool) or not isinstance(target_mtu, int):
@@ -51,6 +58,11 @@ class MtuOptimizeAction(BaseAction):
                 f"收到 {target_mtu}；超出该范围会破坏链路，拒绝执行（不做钳位）"
             )
         self.target_mtu = int(target_mtu)
+
+    def available(self, ctx: Any) -> tuple[bool, str]:
+        # 虚拟/隧道网卡的 MTU 由隧道协议决定，写下去会破坏 VPN；
+        # 且这类网卡的 backup() 拿不到可信原值，回滚必然失败。
+        return virtual_primary_blocked(ctx)
 
     def preview(self, ctx: Any) -> ChangePreview:
         primary = require_primary(ctx)

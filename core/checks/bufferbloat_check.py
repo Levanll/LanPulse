@@ -13,7 +13,6 @@
 """
 from __future__ import annotations
 
-import socket
 import ssl
 import threading
 import time
@@ -21,18 +20,17 @@ import urllib.error
 import urllib.request
 
 from ..context import DiagnosticContext
+from ..i18n import t
 from ..models import CheckResult, Metric, Severity
 
 #: 每组 ping 次数
 PING_COUNT = 6
 #: 单次 ping 超时（秒）
 PING_TIMEOUT = 1.2
-#: 延迟采样用的域名。选大站：解析快且稳定。
-_PING_DOMAIN = "www.baidu.com"
 #: 负载持续时长（秒）
 LOAD_SECONDS = 6.0
-#: 负载读取上限（字节）。只读不落盘，用于制造队列压力。
-LOAD_MAX_BYTES = 8 * 1024 * 1024
+#: 沿用原来三个源合计的流量上限，跨源共用预算。
+LOAD_MAX_BYTES = 24 * 1024 * 1024
 
 #: 评级阈值（增量毫秒）。参考行业通用的 bufferbloat 分级。
 GRADE_BOUNDS = (
@@ -44,7 +42,7 @@ GRADE_BOUNDS = (
 )
 
 
-def _ping_rtt(host: str, timeout: float = PING_TIMEOUT) -> float | None:
+def _ping_rtt(host: str, domain: str, timeout: float = PING_TIMEOUT) -> float | None:
     """用一次 DNS 查询的往返时间作为延迟样本。
 
     为什么不用 ICMP 或 TCP 握手（实测依据）：
@@ -59,27 +57,43 @@ def _ping_rtt(host: str, timeout: float = PING_TIMEOUT) -> float | None:
     """
     from .dns_hijack_check import query_dns
 
-    ips, ms = query_dns(host, _PING_DOMAIN, timeout=timeout)
+    ips, ms = query_dns(host, domain, timeout=timeout)
     return ms if ips else None
 
 
-def _sample_rtts(host: str, count: int = PING_COUNT) -> list[float]:
+def _sample_rtts(host: str, domain: str, count: int = PING_COUNT,
+                 loader: _Loader | None = None) -> list[float]:
     out: list[float] = []
     for _ in range(count):
-        rtt = _ping_rtt(host)
+        if loader is not None:
+            if not loader.is_alive():
+                break
+            before = loader.bytes_read
+        rtt = _ping_rtt(host, domain)
+        # 覆盖一个采样窗口。只接受在此期间确有数据流入的样本。
+        time.sleep(0.08)
+        if loader is not None and loader.bytes_read <= before:
+            continue
         if rtt is not None:
             out.append(rtt)
-        time.sleep(0.08)
     return out
 
 
 class _Loader(threading.Thread):
     """后台下载线程：制造排队但只读不落盘。"""
 
-    def __init__(self, url: str, seconds: float) -> None:
+    #: 单轮负载最多重连多少次。
+    #: 为什么必须封顶：Captive Portal / 错误页会以 HTTP 200 返回 2KB 左右的内容，
+    #: read1 立刻读到 EOF → 外层 while 立刻重连。6 秒预算内可以发出上百次请求，
+    #: 既是明显的异常流量，也让"负载样本"失去意义。
+    MAX_REQUESTS = 8
+
+    def __init__(self, url: str, seconds: float, limit: int) -> None:
         super().__init__(daemon=True)
         self.url = url
         self.seconds = seconds
+        self.limit = limit
+        self.ready = threading.Event()
         self.bytes_read = 0
         self.error = ""
         self._stop_event = threading.Event()
@@ -89,30 +103,41 @@ class _Loader(threading.Thread):
 
     def run(self) -> None:
         deadline = time.perf_counter() + self.seconds
+        requests = 0
         try:
             req = urllib.request.Request(
                 self.url, headers={"User-Agent": "LanPulse/1.1"}
             )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                while not self._stop_event.is_set() and time.perf_counter() < deadline:
-                    chunk = resp.read(65536)
-                    if not chunk:
-                        break
-                    self.bytes_read += len(chunk)
-                    if self.bytes_read >= LOAD_MAX_BYTES:
-                        break
+            while not self._stop_event.is_set() and time.perf_counter() < deadline:
+                if requests >= self.MAX_REQUESTS:
+                    return
+                requests += 1
+                start_bytes = self.bytes_read
+                # 超时不能写死 2 秒：预算只剩 0.3 秒时还等 2 秒，
+                # 线程会拖过整个负载窗口，采样随之失效。
+                wait = min(2.0, max(0.2, deadline - time.perf_counter()))
+                with urllib.request.urlopen(req, timeout=wait) as resp:
+                    while not self._stop_event.is_set() and time.perf_counter() < deadline:
+                        chunk = resp.read1(min(65536, self.limit - self.bytes_read))
+                        if not chunk:
+                            break
+                        self.bytes_read += len(chunk)
+                        if self.bytes_read >= MIN_LOAD_BYTES:
+                            self.ready.set()
+                        if self.bytes_read >= self.limit:
+                            return
+                if self.bytes_read == start_bytes:
+                    return
         except (urllib.error.URLError, ssl.SSLError, OSError, ValueError) as exc:
             self.error = f"{type(exc).__name__}: {exc}"
+        finally:
+            self.ready.set()
 
 
-#: 负载用的下载地址。选大文件 CDN，只读取前几 MB 即断开。
-#: 注意：这是唯一一个"下载内容"的检测，但只读不存，且可被设置关闭。
-#: 实测可用的负载源（tools/probe_load_urls.py 验证过）。
-#: 必须真的能持续下载，否则测不出队列积压，会给出虚假的 A 级。
+# 只读不落盘。优先使用 HTTPS，禁止以无负载的空闲样本评级。
 LOAD_URLS = (
-    "http://speed.cloudflare.com/__down?bytes=20000000",
-    "https://dldir1.qq.com/weixin/Windows/WeChatSetup.exe",
     "https://speed.cloudflare.com/__down?bytes=20000000",
+    "https://dldir1.qq.com/weixin/Windows/WeChatSetup.exe",
 )
 
 #: 负载至少要读到的字节数。低于这个量说明下载没真跑起来，
@@ -137,7 +162,7 @@ class BufferbloatCheck:
             return CheckResult(
                 check_id=self.check_id, title=self.title, category=self.category,
                 severity=Severity.SKIP,
-                summary="已关闭联网探测，跳过缓冲膨胀测试",
+                summary=t("check.bufferbloat.summary_skipped"),
                 summary_key="check.bufferbloat.summary_skipped",
             )
 
@@ -148,14 +173,22 @@ class BufferbloatCheck:
         target = targets[0] if targets else "1.1.1.1"
 
         # ---- 1. 空闲基线 ----
-        idle = _sample_rtts(target)
+        domain = profile.resolve_domains[0]
+        # 首个目标可能禁 UDP:53（部分公共 DNS 屏蔽明文查询）。逐个回退，
+        # 不要在第一个目标无应答时就整项 SKIP——那会把可用环境误判成不可测。
+        idle: list[float] = []
+        for candidate in (targets or ["1.1.1.1"]):
+            idle = _sample_rtts(candidate, domain)
+            if len(idle) >= 2:
+                target = candidate
+                break
         if len(idle) < 2:
             return CheckResult(
                 check_id=self.check_id, title=self.title, category=self.category,
                 severity=Severity.SKIP,
                 summary=f"无法测量到 {target} 的延迟，跳过缓冲膨胀测试",
                 summary_key="check.bufferbloat.summary_unmeasurable",
-                detail="目标不响应 TCP 53 握手。这是环境限制，不代表网络有问题。",
+                detail="目标未返回足够的 DNS 响应。这是环境限制，不代表网络有问题。",
             )
         idle_avg = sum(idle) / len(idle)
 
@@ -166,19 +199,29 @@ class BufferbloatCheck:
         loaded: list[float] = []
         loader: _Loader | None = None
         used_url = ""
+        tried_urls = []
+        remaining = LOAD_MAX_BYTES
         for url in LOAD_URLS:
-            trial = _Loader(url, LOAD_SECONDS)
+            if remaining < MIN_LOAD_BYTES:
+                break
+            tried_urls.append(url)
+            trial = _Loader(url, LOAD_SECONDS, remaining)
             trial.start()
-            time.sleep(1.0)
-            samples = _sample_rtts(target, count=max(3, PING_COUNT // 2))
-            trial.stop()
-            trial.join(timeout=2.0)
-            if trial.bytes_read >= MIN_LOAD_BYTES and samples:
+            samples = []
+            try:
+                if trial.ready.wait(timeout=LOAD_SECONDS) and trial.bytes_read >= MIN_LOAD_BYTES:
+                    samples = _sample_rtts(target, domain, count=3, loader=trial)
+            finally:
+                trial.stop()
+                trial.join(timeout=2.5)
+            if trial.is_alive():
+                break  # 旧连接未退出时不能启动第二个负载
+            remaining -= trial.bytes_read
+            if len(samples) >= 2:
                 loader = trial
                 loaded = samples
                 used_url = url
                 break
-            # 该源不可用，换下一个
 
         if loader is None or not loaded:
             return CheckResult(
@@ -188,11 +231,11 @@ class BufferbloatCheck:
                 summary_key="check.bufferbloat.summary_no_load",
                 detail=(
                     "缓冲膨胀必须在真实下载负载下才能测出。\n"
-                    "本次所有负载源都未能建立有效下载（可能被防火墙或代理拦截）。\n"
+                    "下载流量不足，或有效延迟样本未与负载重叠。\n"
                     "这不是网络故障，只是该测试在当前环境不可用——\n"
                     "为避免给出虚假的「A 级」，本项标记为跳过。"
                 ),
-                evidence={"tried_urls": list(LOAD_URLS)},
+                evidence={"tried_urls": tried_urls},
             )
 
         loaded_avg = sum(loaded) / len(loaded)
@@ -214,12 +257,10 @@ class BufferbloatCheck:
             severity = Severity.OK
             summary = f"缓冲膨胀轻微（{letter} 级）：空闲 {idle_avg:.0f}ms → 负载 {loaded_avg:.0f}ms"
             advice: list[str] = []
-            actions: list[str] = []
         elif letter == "C":
             severity = Severity.INFO
             summary = f"缓冲膨胀中等（C 级）：延迟增加 {delta:.0f}ms"
             advice = ["下载时延迟升高属常见现象；若影响视频会议可考虑限制并发下载"]
-            actions = []
         else:
             severity = Severity.WARN
             summary = (f"缓冲膨胀严重（{letter} 级）：空闲 {idle_avg:.0f}ms "
@@ -229,15 +270,14 @@ class BufferbloatCheck:
                 "在路由器上启用 SQM / QoS（智能队列）通常能显著改善",
                 "或降低上行带宽占用：限制后台上传与云盘同步",
             ]
-            actions = ["tcp.autotuning"]
 
         detail = (
-            f"• 测量目标：{target}（TCP 握手 RTT）\n"
+            f"• 测量目标：{target}（DNS 查询往返）\n"
             f"• 空闲基线：{idle_avg:.0f}ms\n"
             f"• 负载期间：{loaded_avg:.0f}ms\n"
             f"• 增量：+{delta:.0f}ms → {letter} 级\n"
             f"• 负载源：{used_url}\n"
-            f"• 负载读取：{loader.bytes_read / 1024 / 1024:.1f} MB（只读不落盘）"
+            f"• 负载读取：{loader.bytes_read / 1024 / 1024:.1f} MiB（只读不落盘）"
         )
 
         return CheckResult(
@@ -249,7 +289,7 @@ class BufferbloatCheck:
             detail=detail,
             metrics=metrics,
             advice=advice,
-            action_ids=actions,
+            action_ids=[],  # 下载时延不能直接证明本机 TCP 参数异常
             evidence={
                 "target": target,
                 "idle_samples_ms": [round(x, 1) for x in idle],

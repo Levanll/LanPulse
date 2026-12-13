@@ -96,7 +96,10 @@ class AdapterCheck:
             detail="\n".join(detail_lines),
             metrics=metrics,
             advice=advice,
-            action_ids=["adapter.renew_dhcp"] if severity is Severity.CRITICAL else [],
+            # 虚拟/隧道主网卡不做 DHCP 续租（修复层同样会跳过），检测项不挂这个动作。
+            action_ids=(["adapter.renew_dhcp"]
+                        if severity is Severity.CRITICAL and primary is not None
+                        and not getattr(primary, "is_virtual", False) else []),
             evidence={"adapters": [a.to_dict() for a in adapters],
                       "primary": primary.to_dict() if primary else None},
         )

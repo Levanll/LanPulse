@@ -86,13 +86,18 @@ class DnsServerCheck:
                               ok=0 < len(servers) <= DNS_COUNT_OK_MAX))
         metrics.append(Metric("metric.config_mode",
                               t("value.static_manual") if static else t("value.dhcp_issued")))
+        # 主网卡是 VPN/虚拟网卡时，dns.restore_dhcp 在修复层会被跳过（改了会破坏
+        # 隧道配置）。检测项就不该把它挂成"可执行动作"，否则用户点了得到一条
+        # 注定被跳过的修复项。
+        can_fix = primary is None or not getattr(primary, "is_virtual", False)
 
         # ---- 无 DNS ----
         if not servers:
             severity = Severity.CRITICAL
             problems.append(t("check.dns_server.problem.no_dns", interface=interface))
             advice.append(t("check.dns_server.advice.restore_dhcp"))
-            actions.append("dns.restore_dhcp")
+            if can_fix:
+                actions.append("dns.restore_dhcp")
             return CheckResult(
                 check_id=self.check_id,
                 title=self.title,
@@ -123,7 +128,8 @@ class DnsServerCheck:
                 severity = _worse(severity, Severity.WARN)
                 problems.append(t("check.dns_server.problem.invalid_addr", ip=ip))
                 advice.append(t("check.dns_server.advice.invalid_addr"))
-                actions.append("dns.restore_dhcp")
+                if can_fix:
+                    actions.append("dns.restore_dhcp")
             elif ip.startswith("127.") or ip == "::1":
                 listening = _loopback_dns_listening()
                 if listening:
@@ -134,7 +140,8 @@ class DnsServerCheck:
                     severity = _worse(severity, Severity.WARN)
                     problems.append(t("check.dns_server.problem.loopback", ip=ip))
                     advice.append(t("check.dns_server.advice.loopback"))
-                    actions.append("dns.restore_dhcp")
+                    if can_fix:
+                        actions.append("dns.restore_dhcp")
                     metrics.append(Metric("metric.loopback_dns", t("status.no"),
                                           t("check.dns_server.note.loopback_off", ip=ip),
                                           ok=False))

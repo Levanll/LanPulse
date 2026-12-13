@@ -206,7 +206,7 @@ def _fabricate_hosts() -> str:
     if not text.endswith("\n"):
         text += "\n"
     text += HOSTS_MARKER + "\n"
-    pw.atomic_write(pw.HOSTS_PATH, text)
+    pw.write_hosts_file(pw.HOSTS_PATH, text)
     return base64.b64encode(raw).decode("ascii")
 
 

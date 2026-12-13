@@ -297,13 +297,17 @@ $dns = Get-DnsClientServerAddress -ErrorAction SilentlyContinue |
 # （本机实测以太网 MtuSize=1500 / NlMtu=1492）。修复动作必须以 NlMtu 为准，
 # 否则会出现"写入 1492 却读回 1500，verify 永久失败，回滚再把 1492 改成 1500"。
 $nlmtu = Get-NetIPInterface -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-    Select-Object InterfaceIndex, NlMtu
+    Select-Object InterfaceIndex, NlMtu, InterfaceMetric
 foreach ($a in $adapters) {
     $a | Add-Member -NotePropertyName Ips -NotePropertyValue @($addrs | Where-Object { $_.InterfaceIndex -eq $a.ifIndex } ) -Force
     $a | Add-Member -NotePropertyName Ips6 -NotePropertyValue @($addrs6 | Where-Object { $_.InterfaceIndex -eq $a.ifIndex } ) -Force
     $nl = $nlmtu | Where-Object { $_.InterfaceIndex -eq $a.ifIndex } | Select-Object -First 1
     $a | Add-Member -NotePropertyName NlMtu -NotePropertyValue $(if ($nl) { $nl.NlMtu } else { 0 }) -Force
-    $a | Add-Member -NotePropertyName Gateway -NotePropertyValue (@($gws | Where-Object { $_.InterfaceIndex -eq $a.ifIndex }) | Sort-Object { [int]$_.RouteMetric + [int]$_.InterfaceMetric } | Select-Object -First 1) -Force
+    $a | Add-Member -NotePropertyName InterfaceMetric -NotePropertyValue $nl.InterfaceMetric -Force
+    # 必须过滤掉 NextHop 为空 / 0.0.0.0 的 on-link 默认路由：这类路由的跃点
+    # 常常比真实默认网关更低，排在第一位会把真实网关顶掉，最终 Gateway 为空、
+    # route_metric 停在 999999，主网卡判定随之失真。
+    $a | Add-Member -NotePropertyName Gateway -NotePropertyValue (@($gws | Where-Object { $_.InterfaceIndex -eq $a.ifIndex -and $_.NextHop -and $_.NextHop -ne '0.0.0.0' }) | Sort-Object { [int]$_.RouteMetric + [int]$_.InterfaceMetric } | Select-Object -First 1) -Force
     $a | Add-Member -NotePropertyName Dns -NotePropertyValue @($dns | Where-Object { $_.InterfaceIndex -eq $a.ifIndex }) -Force
 }
 $adapters
@@ -348,8 +352,12 @@ def collect_adapters() -> list[AdapterInfo]:
         if isinstance(gw_obj, dict) and gw_obj.get("NextHop") not in (None, "0.0.0.0", ""):
             gateway = str(gw_obj.get("NextHop"))
             try:
-                route_metric = int(gw_obj.get("RouteMetric") or 0) + int(gw_obj.get("InterfaceMetric") or 0)
-            except (TypeError, ValueError):
+                # 部分系统的 Get-NetRoute 不返回接口跃点数，改从 IP 接口读取。
+                cost = gw_obj.get("InterfaceMetric")
+                if cost is None:
+                    cost = it.get("InterfaceMetric")
+                route_metric = int(gw_obj["RouteMetric"]) + int(cost)
+            except (KeyError, TypeError, ValueError):
                 route_metric = 999999
         dns_v4: list[str] = []
         dns_v6: list[str] = []
@@ -396,23 +404,20 @@ def collect_adapters() -> list[AdapterInfo]:
                 route_metric=route_metric,
             )
         )
-    # 已连接的物理网卡优先，其次按默认路由跃点数与 ifIndex
-    out.sort(key=lambda a: (not a.up, a.is_virtual, a.route_metric, a.if_index))
+    # 低代价的默认路由优先，物理网卡仅在同代价下优先。
+    out.sort(key=lambda a: (not a.up, not a.gateway, a.route_metric, a.is_virtual, a.if_index))
     return out
 
 
 def primary_adapter(adapters: list[AdapterInfo] | None = None) -> AdapterInfo | None:
-    """挑选“当前正在承载上网流量”的网卡：已连接 + 有默认网关 + 路由跃点数最低（物理优先）。"""
+    """挑选“当前正在承载上网流量”的网卡：已连接 + 有默认网关 + 总跃点数最低（同分时物理优先）。"""
     adapters = adapters if adapters is not None else collect_adapters()
     candidates = [a for a in adapters if a.up and a.gateway]
     if not candidates:
         candidates = [a for a in adapters if a.up and a.ipv4]
     if not candidates:
         return None
-    physical = [a for a in candidates if not a.is_virtual]
-    pool = physical or candidates
-    pool.sort(key=lambda a: (a.route_metric, a.if_index))
-    return pool[0]
+    return min(candidates, key=lambda a: (a.route_metric, a.is_virtual, a.if_index))
 
 
 # --------------------------------------------------------------------------- #
@@ -446,6 +451,61 @@ def atomic_write(path: str, text: str, *, encoding: str = "utf-8") -> None:
         raise
 
 
+#: HOSTS 写入的原子替换重试节奏（秒）。首次立即尝试，失败后两次短暂退避。
+#: 间隔刻意压得很短：DNS Client 的读句柄通常只是"抢占一瞬间"，
+#: 但也不能在这里长时间阻塞 UI 线程。
+HOSTS_WRITE_RETRY_DELAYS = (0.0, 0.05, 0.15)
+
+
+def write_hosts_file(path: str, text: str, *, encoding: str = "utf-8") -> None:
+    """写 HOSTS：先按严格原子语义替换，被读取锁挡住时回退为原地覆写。
+
+    为什么 HOSTS 需要一条独立通道，而不是放宽 atomic_write：
+        settings.json / 备份清单依赖"替换失败就整份留下旧文件"的语义，
+        一旦回退成截断覆盖，磁盘满或断电会留下半截 JSON。
+        而 HOSTS 的现场正好相反——Windows 11 上 DNS Client（dnscache）
+        与安全软件常年持读句柄，os.replace(tmp, hosts) 稳定返回
+        WinError 5，整条原子路径几乎不可用，清理与回滚都会红着脸失败。
+        两者的取舍不同，所以分成两个函数，而不是给 atomic_write 加开关。
+
+    安全边界（任何一条被破坏都会把"修 hosts"变成"写坏任意系统文件"）：
+        * 符号链接一律拒绝：否则一次写入会被重定向到链接目标；
+        * 编码先在内存里完成（raw）：保证 open(path, "wb") 之后不会再因
+          编码异常抛错，留下被截断一半的文件；
+        * 原地覆写只在"目标已存在且是常规文件"时启用。目标不存在时不得
+          新建——那等于把 atomic_write 的失败伪装成成功，还会绕过
+          hosts.restore_default 的"临时文件落盘 + rename"创建前校验；
+        * 没有管理员权限时 open(path, "wb") 同样抛 PermissionError，
+          不会被吞成"写入成功"。
+    """
+    if os.path.islink(path):
+        raise ValueError(f"拒绝写入符号链接目标: {path}")
+    # 先编码：这一步抛异常时文件还没被打开，原文件完好无损。
+    raw = text.encode(encoding, errors="surrogateescape")
+
+    last_exc: PermissionError | None = None
+    for delay in HOSTS_WRITE_RETRY_DELAYS:
+        if delay:
+            time.sleep(delay)
+        try:
+            atomic_write(path, text, encoding=encoding)
+            return
+        except PermissionError as exc:
+            last_exc = exc
+
+    # 走到这里说明每一次原子替换都被拒绝。只有"锁而不是权限"的情形才允许
+    # 回退：WinError 5（拒绝访问）/32（共享冲突）/None（非 Windows 或包装过的
+    # PermissionError）。若是 EPERM 之类明确的无权限，回退也只会再抛一次。
+    if (getattr(last_exc, "winerror", None) in (None, 5, 32)
+            and os.path.isfile(path) and not os.path.islink(path)):
+        with open(path, "wb") as fh:
+            fh.write(raw)
+            fh.flush()
+            os.fsync(fh.fileno())
+        return
+    raise last_exc
+
+
 def flush_dns_cache() -> tuple[int, str]:
     return run_cmd(["ipconfig", "/flushdns"], timeout=15)
 
@@ -474,6 +534,7 @@ __all__ = [
     "CREATE_NO_WINDOW",
     "IS_WINDOWS",
     "HOSTS_PATH",
+    "HOSTS_WRITE_RETRY_DELAYS",
     "AdapterInfo",
     "app_data_dir",
     "atomic_write",
@@ -492,4 +553,5 @@ __all__ = [
     "run_ps",
     "run_ps_json",
     "windows_build",
+    "write_hosts_file",
 ]

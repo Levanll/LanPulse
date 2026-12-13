@@ -80,6 +80,8 @@ class IpConfigCheck:
 
         ip = primary.primary_ipv4
         prefix = primary.prefix_len
+        # 主网卡是 VPN/虚拟网卡时，renew_dhcp 在修复层会被跳过；检测项同样不挂它。
+        can_renew = not getattr(primary, "is_virtual", False)
         metrics.append(Metric("metric.current_adapter", primary.name, primary.description))
         metrics.append(Metric("metric.acquire_mode",
                               t("value.dhcp_auto") if primary.dhcp else t("value.static_manual"),
@@ -90,13 +92,15 @@ class IpConfigCheck:
             severity = Severity.CRITICAL
             problems.append(t("check.ip.problem.no_ipv4", name=primary.name))
             advice.append(t("check.ip.advice.regain"))
-            actions.append("adapter.renew_dhcp")
+            if can_renew:
+                actions.append("adapter.renew_dhcp")
             metrics.append(Metric("metric.ipv4", t("common.none"), ok=False))
         elif ip.startswith(APIPA_PREFIX):
             severity = Severity.CRITICAL
             problems.append(t("check.ip.problem.apipa", ip=ip))
             advice.append(t("check.ip.advice.apipa"))
-            actions.append("adapter.renew_dhcp")
+            if can_renew:
+                actions.append("adapter.renew_dhcp")
             metrics.append(Metric("metric.ipv4", f"{ip}/{prefix}",
                                   t("check.ip.note.apipa"), ok=False))
         else:
@@ -120,7 +124,9 @@ class IpConfigCheck:
             net = host_network(ip, prefix)
             metrics.append(Metric("metric.gateway", primary.gateway, primary.name,
                                   ok=True))
-            if net is not None:
+            # /32 是点对点接口（VPN / PPPoE）：地址自己就是一个主机网段，
+            # 网段里必然不含网关 IP。这不是配置错误，不该报「网关不同网段」。
+            if net is not None and prefix != 32:
                 gw_is_local = _contains(net, primary.gateway)
                 metrics.append(Metric("metric.gateway_same_subnet",
                                       t("status.yes") if gw_is_local else t("status.no"),

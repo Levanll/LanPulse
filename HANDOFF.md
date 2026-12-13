@@ -7,8 +7,10 @@
 >
 > 运行时加固已在本地验证。清单请求拒绝跳转，下载页限定为本项目 releases/latest。扫描按检测项边界协作取消，已在执行的系统调用需等返回或超时。主线程接收报告后才更新应用状态。设置持久化失败保留原件，关闭联网选项遇到写入失败时仍在本次运行生效。
 >
-> 当前新增覆盖均为本地隔离验证。下方闭环数量为历史记录，新实现尚待实机复验。发布前请单独检查安装、卸载、UAC、旧备份迁移与高风险动作。
-> 当前源码：LanPulse v1.3.3。线上版本以 [GitHub 最新正式版](https://github.com/Levanll/LanPulse/releases/latest) 为准。
+> 2026-12-13 实机复核：v1.4.0 诊断准确度与修复回滚已在本机（管理员 + 无 VPN 及带 VPN 单项）完成实机闭环复验。实机 14 项全检中 13 项产出实测结论（`mtu` 实测 `1492 == 1492`、`firewall` 准确检出全关、`bufferbloat` 因测速源不可达安全报 `skip`）；`8` 个可自动验证的修复动作（`dns.set_public` / `dns.flush_cache` / `proxy.reset` / `firewall.ensure_enabled` / `tcp.autotuning` / `netbios.disable_public` / `mtu.optimize` / `hosts.clean_bad_lines`）全部通过「构造→修复→校验→回滚→复原」零差异闭环。发布前仍请单独检查安装、卸载、UAC、旧备份迁移与高风险动作。
+> v1.4.0 诊断专项（含 `hosts` 写入 `WinError 5` 读锁回退修复）：主网卡优先选择总跃点数最低的活动默认路由，同分优先物理网卡，且过滤 `0.0.0.0` on-link 路由；MTU 仅在 1280 至 1500 范围内收敛后报告，区分大包超时与无 ICMP；DNS 的公网结果不相交不单独触发告警，首选回环时跳过对照；负载测试合计最多读取 24 MiB，要求至少两个与下载重叠的时延样本；HOSTS 写入使用 `pw.write_hosts_file()`（先重试原子替换，被系统读锁 `WinError 5/32` 拦截时才对已存在常规非符号链接文件回退原地覆写）。
+> v1.4.0 独立复审修复（9 项）：虚拟/隧道主网卡的动作在 `plan()` 阶段优雅跳过，不再因一项备份失败中止整批；默认路由采集排除 on-link `0.0.0.0`；DNS 报文解析校验响应标志并支持标签+压缩指针混合名称，UDP 只采信目标源地址且受总 deadline 约束；`dns_slow` 在链路 INFO/上游异常/缺测三档下给出不同置信度与动作，且不吞掉被屏蔽的解析结果；MTU 大包超时单独文案、netsh 解析支持 9014 巨帧；网页分层计时修掉 0ms 假失败、超预算仍发包、全站证书失败漏报与慢层文案/动作不一致；负载线程重连封顶 8 次并有备用 ping 目标；TCP 启发式指标不再写错对象、网关禁 ICMP 时丢包率中性；`/32` 点对点接口不再误报网关不同网段。
+> 当前发布基线：LanPulse v1.3.3。线上版本以 [GitHub 最新正式版](https://github.com/Levanll/LanPulse/releases/latest) 为准。
 > 最新提交：以 `git log -1` 为准（不在此写死哈希——写死的值每提交一次就落后，本文件已因此过时过两次）
 > 仓库：https://github.com/Levanll/LanPulse
 >
@@ -29,7 +31,7 @@
 
 技术栈：Python 3.12 + PySide6 6.8 + PyInstaller 6.22（onedir）+ Inno Setup 6.7.3。
 
-**规模**：14 项检测 / 6 个场景 / 10 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1407 条双语文案 / 235 项测试。
+**规模**：14 项检测 / 6 个场景 / 10 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1417 条双语文案 / 290 项测试。
 
 ---
 
@@ -43,7 +45,7 @@ cd D:\Documents\deepseek-harness\default-workspace\lanpulse
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（235 项，约 1.6 秒）
+# 全量测试（290 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -109,11 +111,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 1407 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 1417 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     235 项
+├── tests/                     290 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -225,7 +227,7 @@ checks（测量） → rootcause（解释） → repair（动作） → backup�
 | 15 个修复动作 | 已实现，**8 个**做过真实闭环 |
 | 备份回滚 | 已实现，含 ADS 路径修复 |
 | 跨区域自适应 | 12 套剖面，设置页显示识别依据 |
-| 中英双语 | 1407 条，key 集合完全一致 |
+| 中英双语 | 1417 条，key 集合完全一致 |
 | 报告导出 | HTML / JSON / TXT |
 | CI + Release 工作流 | 四道门禁已强制，失败即阻断发布 |
 | GitHub 发布 | v1.1.0 / v1.2.0 / v1.2.1 / v1.2.2 / v1.3.0 / v1.3.1 / v1.3.2 均已发布 |
@@ -324,7 +326,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 235 项，约 1.7 秒 |
+| 单元 | `pytest tests -q` | 290 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |

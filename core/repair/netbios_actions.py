@@ -17,7 +17,7 @@ from typing import Any
 
 from .. import platform_win as pw
 from ..models import ActionState, ActionResult, ChangePreview
-from .base import BaseAction, register_action, require_primary
+from .base import BaseAction, register_action, require_primary, virtual_primary_blocked
 
 NETBT_ROOT = r"SYSTEM\CurrentControlSet\Services\NetBT\Parameters\Interfaces"
 # 写注册表用 HKLM 缩写形式；读用 winreg 常量。
@@ -70,6 +70,10 @@ class NetbiosDisablePublicAction(BaseAction):
     """在公网网卡上禁用 NetBIOS over TCP/IP。"""
 
     action_id = "netbios.disable_public"
+
+    def available(self, ctx: Any) -> tuple[bool, str]:
+        # NetBIOS 是网卡级配置；往 VPN / 虚拟机网卡上写会破坏其名字解析配置。
+        return virtual_primary_blocked(ctx)
 
     def preview(self, ctx: Any) -> ChangePreview:
         primary = require_primary(ctx)

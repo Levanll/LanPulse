@@ -114,25 +114,52 @@ def _rule_dns_slow(results: dict[str, CheckResult]) -> RootCause | None:
     r = results.get("dns_resolve")
     if r is None or r.severity not in (Severity.WARN, Severity.CRITICAL):
         return None
-    # 只有 DNS 慢，而链路本身正常时，才是真正的 DNS 问题
-    link_ok = _sev(results.get("connectivity")) is Severity.OK
-    gateway_ok = _sev(results.get("gateway")) is Severity.OK
+    # 同时被屏蔽/劫持的解析结果不能当成"慢"来解释：那会把劫持问题吞进
+    # explained，用户看到的是"DNS 慢"而不是"DNS 被改了"。
+    if r.evidence.get("hijacked"):
+        return None
+    # 无应答、被屏蔽或个别失败不能直接解释为慢解析。
+    if "avg_ms" in r.evidence:
+        avg = r.evidence["avg_ms"]
+        if avg is None or avg <= r.evidence.get("thresholds", {}).get("normal", 150):
+            return None
+    # 只有 DNS 慢，而链路本身正常时，才是真正的 DNS 问题。
+    # INFO 也要算"正常"：家用路由器普遍禁 ICMP，网关 ping 不通只给 INFO，
+    # 那是环境限制而不是链路异常，据此把置信度降到 MEDIUM 属于误报。
+    link_sev = _sev(results.get("connectivity"))
+    gw_sev = _sev(results.get("gateway"))
+    link_ok = link_sev in (Severity.OK, Severity.INFO)
+    gateway_ok = gw_sev in (Severity.OK, Severity.INFO)
+    upstream_bad = (link_sev in (Severity.WARN, Severity.CRITICAL)
+                    or gw_sev in (Severity.WARN, Severity.CRITICAL))
     evidence = [r.summary]
     if r.detail:
         evidence.append(r.detail.splitlines()[0])
+    if link_ok and gateway_ok:
+        confidence = Confidence.HIGH
+        excluded = ["链路与网关均正常，可排除物理链路问题"]
+        # 链路正常时，换公共 DNS 是有效且低风险的手段。
+        action_ids = ["dns.flush_cache", "dns.set_public"]
+    elif upstream_bad:
+        confidence = Confidence.MEDIUM
+        excluded = ["链路或网关同时存在异常，DNS 慢可能是其结果而非原因"]
+        # 上游断网/丢包时不诱导用户改系统 DNS：那既解决不了问题，
+        # 又会把用户的 DNS 配置改成与内网环境不符的公共地址。
+        action_ids = []
+    else:
+        confidence = Confidence.MEDIUM
+        excluded = ["链路或网关未完成检测，暂无法排除上游链路影响"]
+        action_ids = ["dns.flush_cache"]
     return RootCause(
         rule_id="dns_slow",
         title_key="rootcause.dns_slow.title",
         impact_key="rootcause.dns_slow.impact",
         advice_key="rootcause.dns_slow.advice",
-        confidence=Confidence.HIGH if (link_ok and gateway_ok) else Confidence.MEDIUM,
+        confidence=confidence,
         evidence=evidence,
-        excluded=(
-            ["链路与网关均正常，可排除物理链路问题"] if (link_ok and gateway_ok)
-            else ["链路或网关同时存在异常，DNS 慢可能是其结果而非原因"]
-        ),
-        action_ids=["dns.flush_cache", "dns.set_public"],
-        check_ids=["dns_resolve", "dns_server"],
+        excluded=excluded,
+        action_ids=action_ids,
+        check_ids=["dns_resolve"],
         weight=90,
     )
 
@@ -140,7 +167,7 @@ def _rule_dns_slow(results: dict[str, CheckResult]) -> RootCause | None:
 # ---- 规则 2：HOSTS 劫持 ----------------------------------------------------
 def _rule_hosts_hijack(results: dict[str, CheckResult]) -> RootCause | None:
     r = results.get("hosts")
-    if r is None or r.severity is not Severity.CRITICAL:
+    if r is None or r.severity is not Severity.CRITICAL or not r.evidence.get("hijacked"):
         return None
     return RootCause(
         rule_id="hosts_hijack",
@@ -168,9 +195,9 @@ def _rule_dns_hijack(results: dict[str, CheckResult]) -> RootCause | None:
         advice_key="rootcause.dns_hijack.advice",
         confidence=Confidence.HIGH if r.severity is Severity.CRITICAL else Confidence.MEDIUM,
         evidence=[r.summary] + (r.detail.splitlines()[:3] if r.detail else []),
-        excluded=["本机 HOSTS 已检查，排除本地静态映射导致的差异"],
-        action_ids=["dns.set_public", "dns.flush_cache"],
-        check_ids=["dns_hijack", "hosts"],
+        excluded=(["HOSTS 检测未发现异常"] if _sev(results.get("hosts")) is Severity.OK else []),
+        action_ids=list(r.action_ids),
+        check_ids=["dns_hijack"],
         weight=95,
     )
 
@@ -178,7 +205,8 @@ def _rule_dns_hijack(results: dict[str, CheckResult]) -> RootCause | None:
 # ---- 规则 4：网关丢包 / 高延迟 ---------------------------------------------
 def _rule_gateway_poor(results: dict[str, CheckResult]) -> RootCause | None:
     r = results.get("gateway")
-    if r is None or r.severity not in (Severity.WARN, Severity.CRITICAL):
+    if (r is None or r.severity not in (Severity.WARN, Severity.CRITICAL)
+            or not r.evidence.get("poor_link")):
         return None
     return RootCause(
         rule_id="gateway_poor",
@@ -189,7 +217,7 @@ def _rule_gateway_poor(results: dict[str, CheckResult]) -> RootCause | None:
         evidence=[r.summary] + (r.advice[:2] if r.advice else []),
         excluded=["问题发生在到网关这一段，与 DNS、外网、代理无关"],
         action_ids=[],
-        check_ids=["gateway", "adapter"],
+        check_ids=["gateway"],
         weight=88,
     )
 
@@ -198,16 +226,17 @@ def _rule_gateway_poor(results: dict[str, CheckResult]) -> RootCause | None:
 def _rule_dhcp_failed(results: dict[str, CheckResult]) -> RootCause | None:
     ip = results.get("ip")
     adapter = results.get("adapter")
-    hit = False
+    affected: list[str] = []
     evidence: list[str] = []
     for r in (ip, adapter):
         if r is None:
             continue
         for m in r.metrics:
-            if "169.254" in str(m.value):
-                hit = True
+            if m.name == "metric.ipv4" and str(m.value).startswith("169.254."):
+                if r.check_id not in affected:
+                    affected.append(r.check_id)
                 evidence.append(f"{m.name}: {m.value}")
-    if not hit:
+    if not affected:
         return None
     return RootCause(
         rule_id="dhcp_failed",
@@ -218,7 +247,7 @@ def _rule_dhcp_failed(results: dict[str, CheckResult]) -> RootCause | None:
         evidence=evidence[:3],
         excluded=["这不是 DNS 或 MTU 问题：地址本身就是无效的"],
         action_ids=["adapter.renew_dhcp"],
-        check_ids=["ip", "adapter"],
+        check_ids=affected,
         weight=98,       # 完全上不了网，优先级极高
     )
 
@@ -236,7 +265,10 @@ def _rule_mtu_mismatch(results: dict[str, CheckResult]) -> RootCause | None:
         confidence=Confidence.MEDIUM,
         evidence=[r.summary],
         excluded=["小包能通、大包被丢是 MTU 问题的典型特征，与 DNS 无关"],
-        action_ids=r.action_ids or ["mtu.optimize"],
+        # 绝不在检测项刻意不给动作时强塞 mtu.optimize：MtuCheck 只有在
+        # "配置值读自主网卡且网卡可改"时才挂这个动作，强塞会生成一条备份
+        # 必然失败（虚拟网卡 / 读不到原值）的修复项，甚至整批中止。
+        action_ids=list(r.action_ids),
         check_ids=["mtu"],
         weight=80,
     )
@@ -293,7 +325,7 @@ def _rule_bufferbloat(results: dict[str, CheckResult]) -> RootCause | None:
         confidence=Confidence.HIGH,
         evidence=[r.summary] + (r.metrics[:2] and [f"{m.name}: {m.value}" for m in r.metrics[:2]] or []),
         excluded=["空闲时延迟正常、有负载时才飙高，是缓冲膨胀的典型特征"],
-        action_ids=["tcp.autotuning"],
+        action_ids=[],
         check_ids=["bufferbloat"],
         weight=75,
     )
@@ -387,7 +419,8 @@ def analyze(results: list[CheckResult]) -> Analysis:
         if rc is None:
             continue
         causes.append(rc)
-        explained.update(rc.check_ids)
+        explained.update(k for k in rc.check_ids if k in idx and
+                         idx[k].severity in (Severity.WARN, Severity.CRITICAL))
 
     # 按权重排序；同权重时高置信度优先
     causes.sort(key=lambda c: (c.weight, Confidence.RANK.get(c.confidence, 0)),
@@ -402,25 +435,9 @@ def analyze(results: list[CheckResult]) -> Analysis:
 
 
 def health_score(results: list[CheckResult], *, exempt: set[str] | None = None) -> int:
-    """0-100 健康分。扣分制，缺口（SKIP）不扣分。
-
-    借鉴参考项目的扣分规则，但改为按严重度分级扣分而非固定值，
-    避免"3 个警告"和"3 个错误"得分相同。
-    环境相关检测项（IPv6/缓冲膨胀等）可豁免，因为它们常因环境不可用而非故障。
-    """
-    exempt = exempt or set()
-    score = 100
-    for r in results:
-        if r.check_id in exempt:
-            continue
-        if r.severity is Severity.CRITICAL:
-            score -= 30
-        elif r.severity is Severity.WARN:
-            score -= 15
-        elif r.severity is Severity.INFO:
-            score -= 3
-        # OK / SKIP 不扣分：SKIP 是环境缺测，不该记过
-    return max(0, min(100, score))
+    """与 UI 和报告共用 DiagnosticReport.score，允许调用方显式豁免某项。"""
+    graded = [r for r in results if not exempt or r.check_id not in exempt]
+    return DiagnosticReport(results=graded).score
 
 
 def grade(score: int) -> str:

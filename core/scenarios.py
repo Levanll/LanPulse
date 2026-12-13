@@ -67,7 +67,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         desc_key="scenario.web.desc",
         # 网页打不开：DNS 解析、HOSTS 劫持、代理、网页分层计时
         checks=("web_timing", "dns_resolve", "hosts", "proxy",
-                "dns_server", "connectivity"),
+                "dns_server", "connectivity", "gateway"),
         focus=("web_timing", "hosts", "dns_resolve"),
         icon="🌐",
     ),

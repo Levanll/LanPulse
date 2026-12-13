@@ -20,6 +20,7 @@ from .base import (
     read_dns_config,
     register_action,
     require_primary,
+    virtual_primary_blocked,
 )
 
 # 默认方案：阿里 + 腾讯。国内可达性最好，且两家互为备份（单家故障时仍有解析）。
@@ -166,6 +167,11 @@ class DnsSetPublicAction(BaseAction):
     def __init__(self, servers: Sequence[str] | None = None) -> None:
         self.servers = _validate_servers(list(servers) if servers else list(DEFAULT_PUBLIC_DNS))
 
+    def available(self, ctx: Any) -> tuple[bool, str]:
+        # 主网卡是 VPN/虚拟网卡时不改它的 DNS：plan() 提前跳过这一项，
+        # 而不是让 backup() 抛异常把整批修复（含 dns.flush_cache）一起中止。
+        return virtual_primary_blocked(ctx)
+
     def preview(self, ctx: Any) -> ChangePreview:
         primary = require_primary(ctx)
         current, was_dhcp = _dns_snapshot(ctx, primary.name)
@@ -243,6 +249,9 @@ class DnsRestoreDhcpAction(BaseAction):
     """
 
     action_id = "dns.restore_dhcp"
+
+    def available(self, ctx: Any) -> tuple[bool, str]:
+        return virtual_primary_blocked(ctx)
 
     def preview(self, ctx: Any) -> ChangePreview:
         primary = require_primary(ctx)

@@ -68,6 +68,7 @@ class GatewayCheck:
             )
 
         # ---- 默认路由缺失 ----
+        poor_link = False
         if not routes and not (primary and primary.gateway):
             severity = Severity.CRITICAL
             problems.append(t("check.gateway.problem.no_route"))
@@ -111,18 +112,27 @@ class GatewayCheck:
                     t("check.gateway.note.loss", loss=stats.loss_pct),
                     ok=None if (not stats.ok or rtt is None) else rtt < GW_RTT_SLOW_MS)
                 metrics.append(latency)
-                metrics.append(Metric("metric.gateway_loss", f"{stats.loss_pct}%",
-                                      ok=stats.loss_pct == 0))
+                # 路由器禁 ICMP 时 loss 必然 100%，但那是"测不到"而不是"丢包"。
+                # 标成 False 会让界面出现刺眼的红色 100%，与「不代表链路坏」的
+                # 结论直接冲突，所以这种情况下 ok 用中性 None。
+                metrics.append(Metric(
+                    "metric.gateway_loss", f"{stats.loss_pct}%",
+                    ok=None if not stats.ok else (stats.loss_pct == 0)))
+                poor_link = stats.ok and (
+                    stats.loss_pct >= 50 or (rtt is not None and rtt > GW_RTT_SLOW_MS)
+                )
                 if stats.ok and stats.loss_pct >= 50:
                     severity = _worse(severity, Severity.WARN)
                     problems.append(t("check.gateway.note.loss", loss=stats.loss_pct))
-                    advice.append(t("check.gateway.advice.gw_slow"))
+                    _add_advice(advice, t("check.gateway.advice.gw_slow"))
                 elif stats.ok and stats.loss_pct > 0:
                     severity = _worse(severity, Severity.INFO)
                 if stats.ok and rtt is not None and rtt > GW_RTT_SLOW_MS:
                     severity = _worse(severity, Severity.WARN)
                     problems.append(t("check.gateway.problem.gw_slow", ms=f"{rtt:.0f}"))
-                    advice.append(t("check.gateway.advice.gw_slow"))
+                    # 丢包与高延迟命中的是同一条建议：重复添加只会让界面出现
+                    # 两行一模一样的文案。
+                    _add_advice(advice, t("check.gateway.advice.gw_slow"))
                 elif stats.ok and rtt is not None and rtt > GW_RTT_GOOD_MS:
                     severity = _worse(severity, Severity.INFO)
                     problems.append(t("check.gateway.problem.gw_mid", ms=f"{rtt:.0f}"))
@@ -156,6 +166,7 @@ class GatewayCheck:
             evidence={
                 "default_routes": routes,
                 "gateway": evidence_gw,
+                "poor_link": poor_link,
                 "route_print_rc": rc,
                 "route_print": out[:4000],
             },
@@ -191,6 +202,16 @@ def parse_default_routes(text: str) -> list[dict]:
 
 def _worse(current: Severity, candidate: Severity) -> Severity:
     return candidate if candidate.rank > current.rank else current
+
+
+def _add_advice(advice: list[str], text: str) -> None:
+    """按内容去重地追加建议。
+
+    高丢包与高延迟命中的是同一条建议，两条分支都直接 append 会让界面
+    显示两行完全相同的文字。
+    """
+    if text and text not in advice:
+        advice.append(text)
 
 
 def _ok_summary(gateway: str, count: int) -> tuple[str, dict]:

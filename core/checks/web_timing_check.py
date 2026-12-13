@@ -12,11 +12,10 @@
   * 只用标准库（socket + ssl + http.client），不引入 requests。
   * 只发 HEAD 或极小 GET，不下载页面正文——检测不该消耗用户流量。
   * 证书检查：有效期、域名匹配、链是否可信。
-  * 重定向链：记录跳转次数与最终地址（过多跳转本身就是问题）。
+  * 记录首个响应中的重定向目标，不跟随跳转。
 """
 from __future__ import annotations
 
-import http.client
 import socket
 import ssl
 import time
@@ -24,6 +23,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
 from ..context import DiagnosticContext
+from ..i18n import t as translate
 from ..models import CheckResult, Metric, Severity
 
 #: 每个目标的总预算（秒）
@@ -67,19 +67,30 @@ class LayerTiming:
 
     @property
     def ok(self) -> bool:
-        return not self.error and 0 < self.status < 500
+        # status >= 100 才算拿到过合法状态行；4xx 是站点侧回应，属于"能访问"，
+        # 只有 5xx / 无状态码才算这一层失败。
+        return not self.error and 100 <= self.status < 500
 
 
-def _resolve_timed(host: str, port: int) -> tuple[float | None, str]:
-    """测量 DNS 解析耗时，返回 (毫秒, IP)。"""
-    start = time.perf_counter()
-    try:
-        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
-    except socket.gaierror as exc:
-        return None, f"解析失败: {exc}"
-    elapsed = (time.perf_counter() - start) * 1000.0
-    ip = infos[0][4][0] if infos else ""
-    return elapsed, ip
+def _connect(addresses: list, deadline: float) -> tuple[socket.socket, str]:
+    """按系统解析顺序尝试 IPv4/IPv6，保留实际连上的地址。"""
+    error: OSError = OSError("无可用地址")
+    for index, (family, kind, proto, _, address) in enumerate(addresses):
+        remaining = deadline - time.perf_counter()
+        if remaining <= 0:
+            raise TimeoutError("连接超时")
+        try:
+            sock = socket.socket(family, kind, proto)
+            try:
+                sock.settimeout(remaining / (len(addresses) - index))
+                sock.connect(address)
+                return sock, address[0]
+            except OSError:
+                sock.close()
+                raise
+        except OSError as exc:
+            error = exc
+    raise error
 
 
 def _probe(url: str, timeout: float = PER_TARGET_TIMEOUT) -> LayerTiming:
@@ -95,28 +106,38 @@ def _probe(url: str, timeout: float = PER_TARGET_TIMEOUT) -> LayerTiming:
     deadline = time.perf_counter() + timeout
 
     # ---- 1. DNS ----
-    dns_ms, ip = _resolve_timed(host, port)
-    t.dns_ms = dns_ms
-    if dns_ms is None:
-        t.error = f"DNS 解析失败：{ip}"
+    start = time.perf_counter()
+    try:
+        addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
+        if not addresses:
+            raise OSError("无可用地址")
+    except OSError as exc:
+        t.error = f"DNS 解析失败：{exc}"
         return t
-    t.via = ip
+    t.dns_ms = (time.perf_counter() - start) * 1000.0
 
     # ---- 2. TCP ----
     try:
         start = time.perf_counter()
-        sock = socket.create_connection((host, port), timeout=max(0.5, deadline - time.perf_counter()))
+        sock, t.via = _connect(addresses, deadline)
         t.tcp_ms = (time.perf_counter() - start) * 1000.0
     except OSError as exc:
         t.error = f"TCP 连接失败：{exc}"
         return t
 
+    stage = "TLS" if parsed.scheme == "https" else "HTTP"
     try:
         # ---- 3. TLS ----
         if parsed.scheme == "https":
             ctx = ssl.create_default_context()
             start = time.perf_counter()
             try:
+                # 预算用完就直接判超时：用 max(0.001, ...) 会在已经超预算后
+                # 继续发起握手与请求，整轮体检被拖长，且耗时数据不再可信。
+                remaining = deadline - time.perf_counter()
+                if remaining <= 0:
+                    raise TimeoutError("请求超时")
+                sock.settimeout(remaining)
                 sock = ctx.wrap_socket(sock, server_hostname=host)
                 t.tls_ms = (time.perf_counter() - start) * 1000.0
             except ssl.SSLCertVerificationError as exc:
@@ -160,21 +181,38 @@ def _probe(url: str, timeout: float = PER_TARGET_TIMEOUT) -> LayerTiming:
             "Connection: close\r\n\r\n"
         )
         start = time.perf_counter()
+        stage = "HTTP"
+        remaining = deadline - time.perf_counter()
+        if remaining <= 0:
+            raise TimeoutError("请求超时")
+        sock.settimeout(remaining)
         sock.sendall(request.encode("ascii", errors="replace"))
+        remaining = deadline - time.perf_counter()
+        if remaining <= 0:
+            raise TimeoutError("请求超时")
+        sock.settimeout(remaining)
         raw = sock.recv(2048)
         t.ttfb_ms = (time.perf_counter() - start) * 1000.0
 
         text = raw.decode("iso-8859-1", errors="replace")
-        first_line = text.split("\r\n", 1)[0]
+        # 空响应时 text 为 ""，用 splitlines()[0] 会 IndexError 崩掉整个检测项。
+        first_line = text.splitlines()[0] if text else ""
         parts = first_line.split()
-        if len(parts) >= 2 and parts[1].isdigit():
-            t.status = int(parts[1])
+        if len(parts) < 2 or not parts[0].startswith("HTTP/") or not (
+                len(parts[1]) == 3 and parts[1].isascii() and parts[1].isdigit()):
+            t.error = "HTTP 响应为空或状态行无效"
+            return t
+        t.status = int(parts[1])
+        if not t.ok:
+            t.error = f"HTTP {t.status}"
         # 记录重定向目标（不跟随，避免额外请求拖长检测）
         for line in text.split("\r\n"):
             if line.lower().startswith("location:"):
                 t.final_url = line.split(":", 1)[1].strip()
                 t.redirects.append(t.final_url)
                 break
+    except OSError as exc:
+        t.error = f"{stage} 通信失败：{exc}"
     finally:
         try:
             sock.close()
@@ -195,6 +233,18 @@ def _grade(ms: float | None, good: float, slow: float) -> str:
     return "metric.grade_poor"
 
 
+def _ms(value: float | None) -> str:
+    """把可选耗时格式化成给人看的文本；缺测显示「—」而不是「0ms」。
+
+    0.0ms 与"没测到"必须区分开：前者是极快的真实测量，后者是没有数据。
+    """
+    return f"{value:.0f}ms" if value is not None else "—"
+
+
+def _worse(current: Severity, candidate: Severity) -> Severity:
+    return candidate if candidate.rank > current.rank else current
+
+
 class WebTimingCheck:
     check_id = "web_timing"
     title = "check.web_timing.title"
@@ -205,16 +255,13 @@ class WebTimingCheck:
             return CheckResult(
                 check_id=self.check_id, title=self.title, category=self.category,
                 severity=Severity.SKIP,
-                summary="已关闭联网探测，跳过网页分层计时",
+                summary=translate("check.web_timing.summary_skipped"),
                 summary_key="check.web_timing.summary_skipped",
             )
 
         # 目标取自区域剖面：中国用百度，欧美用 Google
         profile = ctx.profile
         targets = [f"https://{d}/" for d in profile.resolve_domains[:2]]
-        # 再加一个 region 首域名，保证至少 2 个目标
-        if len(targets) < 2 and profile.resolve_domains:
-            targets.append(f"https://{profile.resolve_domains[0]}/")
 
         timings: list[LayerTiming] = []
         for url in targets:
@@ -234,23 +281,26 @@ class WebTimingCheck:
                 ))
                 continue
             metrics.append(Metric(
-                "metric.web_dns", f"{t.dns_ms:.0f}ms",
-                f"{host} · {_grade(t.dns_ms, 60, 150)}", ok=True,
+                "metric.web_dns", _ms(t.dns_ms),
+                f"{host} · {translate(_grade(t.dns_ms, profile.resolve_excellent_ms, profile.resolve_normal_ms))}",
+                ok=t.dns_ms is not None and t.dns_ms <= profile.resolve_normal_ms,
             ))
             metrics.append(Metric(
-                "metric.web_tcp", f"{t.tcp_ms:.0f}ms" if t.tcp_ms else "—",
+                "metric.web_tcp", _ms(t.tcp_ms),
                 _grade(t.tcp_ms, TCP_GOOD_MS, TCP_SLOW_MS),
-                ok=bool(t.tcp_ms and t.tcp_ms < TCP_SLOW_MS),
+                # 必须用 is not None：0.0ms 是"握手极快"的真实测量值，
+                # 真值判断会把它显示成「—」并标成失败。
+                ok=t.tcp_ms is not None and t.tcp_ms < TCP_SLOW_MS,
             ))
             if t.tls_ms is not None:
                 metrics.append(Metric(
-                    "metric.web_tls", f"{t.tls_ms:.0f}ms",
+                    "metric.web_tls", _ms(t.tls_ms),
                     _grade(t.tls_ms, TLS_GOOD_MS, TLS_SLOW_MS),
                     ok=t.tls_ms < TLS_SLOW_MS,
                 ))
             if t.ttfb_ms is not None:
                 metrics.append(Metric(
-                    "metric.web_ttfb", f"{t.ttfb_ms:.0f}ms",
+                    "metric.web_ttfb", _ms(t.ttfb_ms),
                     _grade(t.ttfb_ms, TTFB_GOOD_MS, TTFB_SLOW_MS),
                     ok=t.ttfb_ms < TTFB_SLOW_MS,
                 ))
@@ -267,43 +317,58 @@ class WebTimingCheck:
         advice: list[str] = []
         detail_lines: list[str] = []
 
+        # 证书校验失败与"网站打不开"是两回事：证书错误时浏览器会拦下页面，
+        # 但 TCP/TLS 握手其实都通了。笼统报「所有测试网页都无法访问」会把用户
+        # 引去排查物理链路，而真正的修法是核对系统时间与证书链。
+        cert_err = [t for t in timings if t.cert_error]
+        if cert_err:
+            severity = _worse(severity, Severity.CRITICAL)
+            problems.append(f"证书校验失败：{cert_err[0].cert_error[:60]}")
+            advice.append("检查系统时间是否正确——时间错误会导致证书校验必然失败")
+
+        # 各慢层必须独立判定：曾用 `if slow_x and severity is Severity.OK` 串联，
+        # 结果是慢 TTFB 一旦成立，慢 DNS 的文案就不再出现，而 action_ids 里
+        # 却照样推荐 dns.set_public——图文自相矛盾。
+        slow_ttfb = [t for t in ok_list if t.ttfb_ms is not None and t.ttfb_ms > TTFB_SLOW_MS]
+        slow_dns = [t for t in ok_list
+                    if t.dns_ms is not None and t.dns_ms > profile.resolve_normal_ms]
+        slow_tcp = [t for t in ok_list if t.tcp_ms is not None and t.tcp_ms > TCP_SLOW_MS]
+        slow_tls = [t for t in ok_list if t.tls_ms is not None and t.tls_ms > TLS_SLOW_MS]
+
         if not ok_list:
-            severity = Severity.CRITICAL
-            problems.append("所有测试网页都无法访问")
-            advice.append("先确认能否 ping 通外网 IP：能通则问题在应用层，不通则检查物理链路")
+            # 已有证书错误时不再补一句"全部无法访问"：两者结论互相打架。
+            if not cert_err:
+                severity = _worse(severity, Severity.CRITICAL)
+                problems.append("所有测试网页都无法访问")
+                advice.append("先确认能否 ping 通外网 IP：能通则问题在应用层，不通则检查物理链路")
         else:
-            # 逐层找断层
-            cert_err = [t for t in timings if t.cert_error]
-            if cert_err:
-                severity = Severity.CRITICAL
-                problems.append(f"证书校验失败：{cert_err[0].cert_error[:60]}")
-                advice.append("检查系统时间是否正确——时间错误会导致证书校验必然失败")
-            slow_ttfb = [t for t in ok_list if t.ttfb_ms and t.ttfb_ms > TTFB_SLOW_MS]
-            slow_dns = [t for t in ok_list if t.dns_ms and t.dns_ms > 150]
-            slow_tls = [t for t in ok_list if t.tls_ms and t.tls_ms > TLS_SLOW_MS]
-            if slow_ttfb and severity is Severity.OK:
-                severity = Severity.WARN
+            if slow_ttfb:
+                severity = _worse(severity, Severity.WARN)
                 problems.append(f"首字节响应慢（{slow_ttfb[0].ttfb_ms:.0f}ms），站点侧或链路拥塞")
                 advice.append("目标站点响应慢，不是本地网络问题；可换个网站对比确认")
-            if slow_dns and severity is Severity.OK:
-                severity = Severity.WARN
+            if slow_dns:
+                severity = _worse(severity, Severity.WARN)
                 problems.append(f"DNS 解析慢（{slow_dns[0].dns_ms:.0f}ms）")
                 advice.append("切换到更快的公共 DNS 可改善")
-            if slow_tls and severity is Severity.OK:
-                severity = Severity.WARN
+            if slow_tcp:
+                severity = _worse(severity, Severity.WARN)
+                problems.append(f"TCP 建连慢（{slow_tcp[0].tcp_ms:.0f}ms），链路或中间设备可能丢包")
+                advice.append("建连慢通常与链路质量或安全软件拦截有关，可与其它网站对比")
+            if slow_tls:
+                severity = _worse(severity, Severity.WARN)
                 problems.append(f"TLS 握手慢（{slow_tls[0].tls_ms:.0f}ms），可能是中间设备干扰")
                 advice.append("TLS 握手慢常见于安全软件扫描流量，可临时关闭对比")
-            if failed and severity is Severity.OK:
-                severity = Severity.WARN
+            if failed:
+                severity = _worse(severity, Severity.WARN)
                 problems.append(f"{len(failed)} 个目标无法访问")
 
         for t in timings:
             host = urlparse(t.url).hostname or t.url
             if t.ok:
                 detail_lines.append(
-                    f"• {host}：DNS {t.dns_ms:.0f} / TCP {t.tcp_ms:.0f}"
-                    + (f" / TLS {t.tls_ms:.0f}" if t.tls_ms is not None else "")
-                    + (f" / TTFB {t.ttfb_ms:.0f}" if t.ttfb_ms is not None else "")
+                    f"• {host}：DNS {_ms(t.dns_ms)} / TCP {_ms(t.tcp_ms)}"
+                    + (f" / TLS {_ms(t.tls_ms)}" if t.tls_ms is not None else "")
+                    + (f" / TTFB {_ms(t.ttfb_ms)}" if t.ttfb_ms is not None else "")
                     + f" ms（HTTP {t.status}）"
                 )
                 if t.redirects:
@@ -315,15 +380,16 @@ class WebTimingCheck:
 
         if severity is Severity.OK:
             best = ok_list[0]
-            summary = (f"网页访问正常：DNS {best.dns_ms:.0f}ms、"
-                       f"TCP {best.tcp_ms:.0f}ms、首字节 {best.ttfb_ms:.0f}ms")
+            summary = (f"网页访问正常：DNS {_ms(best.dns_ms)}、"
+                       f"TCP {_ms(best.tcp_ms)}、首字节 {_ms(best.ttfb_ms)}")
         else:
             summary = "；".join(problems)
 
         actions: list[str] = []
         if any(t.cert_error for t in timings):
             actions.append("dns.flush_cache")
-        if any(t.dns_ms and t.dns_ms > 150 for t in ok_list):
+        # 只有慢 DNS 真的成立时才推荐改 DNS：其它层慢（TTFB/TCP/TLS）改 DNS 无效。
+        if slow_dns:
             actions.append("dns.set_public")
 
         return CheckResult(
@@ -341,10 +407,12 @@ class WebTimingCheck:
                 "timings": [
                     {
                         "url": t.url, "ok": t.ok, "status": t.status,
-                        "dns_ms": round(t.dns_ms, 1) if t.dns_ms else None,
-                        "tcp_ms": round(t.tcp_ms, 1) if t.tcp_ms else None,
-                        "tls_ms": round(t.tls_ms, 1) if t.tls_ms else None,
-                        "ttfb_ms": round(t.ttfb_ms, 1) if t.ttfb_ms else None,
+                        # 用 is not None 而不是真值判断：0.0ms 是合法测量值，
+                        # 真值判断会把它从证据里抹成 None，报告里查不到原始数据。
+                        "dns_ms": round(t.dns_ms, 1) if t.dns_ms is not None else None,
+                        "tcp_ms": round(t.tcp_ms, 1) if t.tcp_ms is not None else None,
+                        "tls_ms": round(t.tls_ms, 1) if t.tls_ms is not None else None,
+                        "ttfb_ms": round(t.ttfb_ms, 1) if t.ttfb_ms is not None else None,
                         "cert_days": t.cert_expire_days,
                         "cert_error": t.cert_error,
                         "error": t.error,

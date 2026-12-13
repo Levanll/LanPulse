@@ -954,10 +954,12 @@ CATALOG: dict[str, str] = {
     "check.mtu.detail.ok": "• 探测目标：{target}\n"
                            "• 共 {n} 次 DF 探测，最大不分片 payload {payload} 字节\n"
                            "• 路径 MTU = payload + {overhead}（IP 头 20 + ICMP 头 8）= {mtu}",
+    "check.mtu.skip.ceiling": "已达到探测上限，无法确定巨帧链路的实际 MTU",
     "check.mtu.skip.budget": "已用满探测时间预算",
+    "check.mtu.skip.large_timeout": "大包探测超时，链路可能静默丢弃分片或大包",
     "check.mtu.skip.no_icmp": "{ip} 无 ICMP 响应",
     "check.mtu.skip.no_target": "所有探测目标均无响应",
-    "check.mtu.skip.too_small": "payload {n} 字节即无法通过（路径 MTU < 1428）",
+    "check.mtu.skip.too_small": "载荷 {n} 字节仍需分片（路径 MTU 小于 1280）",
 
     # ------------------------------------------------------------------ #
     # 检测单元：firewall
@@ -1297,7 +1299,7 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     # 修复动作：mtu
     # ------------------------------------------------------------------ #
-    "err.mtu_required": "mtu.optimize 需要 target_mtu 参数（1200-1500），当前为 None；"
+    "err.mtu_required": "mtu.optimize 需要 target_mtu 参数（1280-1500），当前为 None；"
                         "该参数应由 mtu 检测项的实测结果提供",
     "err.mtu_type": "mtu.optimize 的 target_mtu 必须是整数，收到 {type}: {value}",
     "err.mtu_range": "mtu.optimize 的 target_mtu 必须在 {min}-{max} 之间，收到 {value}；"
@@ -1618,7 +1620,15 @@ CATALOG: dict[str, str] = {
     'check.dns_hijack.title': 'DNS 解析是否被篡改',
     'check.dns_hijack.category': '安全',
     'check.dns_hijack.summary_skipped': '已关闭联网探测',
-    'check.dns_hijack.summary_no_dns': '未配置手动 DNS',
+    'check.dns_hijack.summary_no_dns': '没有可直接对比的 IPv4 DNS 服务器',
+    'check.dns_hijack.summary_unknown': '有效的 DNS 对照结果不足，未作判定',
+    'check.dns_hijack.summary_warn': '{n} 个域名仅返回非公网地址，请核对网络策略',
+    'check.dns_hijack.summary_ok': '已对比 {n} 个域名，未发现异常重定向证据',
+    'check.dns_hijack.unknown': '缺少有效响应，无法对比',
+    'check.dns_hijack.consistent': '解析地址与对照结果有重合',
+    'check.dns_hijack.different': '地址不同，CDN 调度可能导致差异',
+    'check.dns_hijack.suspicious': '仅返回非公网地址，两个对照 DNS 都返回公网地址',
+    'check.dns_hijack.advice': '先检查企业内网、家长控制或本机过滤规则，再决定是否更换 DNS。',
     'check.bufferbloat.title': '下载时延卡顿',
     'check.bufferbloat.category': '体验',
     'check.bufferbloat.summary_skipped': '已关闭联网探测',
@@ -1657,9 +1667,9 @@ CATALOG: dict[str, str] = {
     'rootcause.hosts_hijack.title': 'HOSTS 文件存在可疑记录',
     'rootcause.hosts_hijack.impact': '特定网站会被指向错误地址，可能被屏蔽或劫持',
     'rootcause.hosts_hijack.advice': '清理异常记录，并对电脑做一次杀毒扫描',
-    'rootcause.dns_hijack.title': 'DNS 解析结果被篡改',
-    'rootcause.dns_hijack.impact': '同一域名解析到错误的 IP，导致网站打不开或跳到假站',
-    'rootcause.dns_hijack.advice': '切换到可信公共 DNS，并检查 HOSTS 文件',
+    'rootcause.dns_hijack.title': 'DNS 可能存在过滤或重定向',
+    'rootcause.dns_hijack.impact': '公共域名只解析到非公网地址，可能影响访问，也可能是网络策略所致',
+    'rootcause.dns_hijack.advice': '先检查企业内网、家长控制或本机过滤规则，再决定是否更换 DNS。',
     'rootcause.proxy_residual.title': '代理软件退出后残留了系统代理',
     'rootcause.proxy_residual.impact': '所有网页请求都被发往一个已关闭的端口，表现为完全无法上网',
     'rootcause.proxy_residual.advice': '关闭残留的系统代理设置',

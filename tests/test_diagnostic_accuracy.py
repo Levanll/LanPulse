@@ -1,0 +1,884 @@
+"""诊断准确度回归。仅用内存中的模拟结果与命令输出。"""
+from io import BytesIO
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+import struct
+
+from core import platform_win as pw
+from core.backup import BackupStore
+from core.checks.adapter_check import AdapterCheck
+from core.checks import _netprobe, bufferbloat_check as load, dns_resolve_check as dns
+from core.checks import gateway_check, tcp_check, web_timing_check as web
+from core.checks import dns_hijack_check as hijack, mtu_check as mtu
+from core.checks.dns_server_check import DnsServerCheck
+from core.checks.ip_check import IpConfigCheck
+from core.checks.web_timing_check import LayerTiming
+from core.i18n import t
+from core.models import CheckResult, DiagnosticReport, Severity
+from core.region import PROFILES, get_profile
+from core.repair import base as repair_base
+from core.repair import engine as engine_mod
+from core.repair.engine import RepairEngine, create_manual_backup
+from core.rootcause import analyze, health_score
+from core.rootcause import _rule_dns_slow, _rule_mtu_mismatch
+from core.scenarios import checks_for
+
+
+def result(key, severity=Severity.OK, **kwargs):
+    return CheckResult(check_id=key, title=key, category="test", summary=key,
+                       severity=severity, **kwargs)
+
+
+def test_report_and_rules_score_same_critical_outage():
+    checks = [result(str(i)) for i in range(13)] + [result("connectivity", Severity.CRITICAL)]
+    report = DiagnosticReport(results=checks)
+    assert report.score == health_score(checks) == report.to_dict()["score"] == 55
+    assert health_score([result("skip", Severity.SKIP), result("failed", error="timeout")]) == 0
+
+
+def test_primary_uses_total_cost_then_physical(monkeypatch):
+    def adapter(name, index, route, interface):
+        return dict(Name=name, Status="Up", ifIndex=index, InterfaceMetric=interface,
+                    Gateway=dict(NextHop="192.0.2.1", RouteMetric=route),
+                    Ips=[dict(IPAddress="192.0.2.2", PrefixOrigin=3)],
+                    Ips6=[dict(IPAddress="::1", AddressState=0),
+                          dict(IPAddress="2001:db8::1", AddressState=4)])
+    items = [adapter("LAN", 1, 1, 40), adapter("VPN", 2, 10, 5)]
+    monkeypatch.setattr(pw, "run_ps_json", lambda *a, **kw: items)
+    adapters = pw.collect_adapters()
+    best = pw.primary_adapter(adapters)
+    assert best.name == "VPN" and best.route_metric == 15
+    assert best.dhcp and best.ipv6 == ["2001:db8::1"]
+    items[0]["Gateway"]["InterfaceMetric"] = 14
+    assert pw.primary_adapter(pw.collect_adapters()).name == "LAN"
+
+
+def test_web_scenario_can_diagnose_slow_dns_without_hiding_dns_server():
+    assert {"dns_resolve", "gateway", "connectivity"} <= set(checks_for("web"))
+    checks = [result("dns_resolve", Severity.WARN, evidence={"avg_ms": 290}),
+              result("gateway"), result("connectivity"), result("dns_server", Severity.WARN)]
+    a = analyze(checks)
+    assert a.root_causes[0].rule_id == "dns_slow"
+    assert a.explained == {"dns_resolve"}
+    assert a.unexplained == checks[-1:]
+
+
+def test_unreadable_hosts_is_not_hijacking():
+    hosts = result("hosts", Severity.CRITICAL, evidence={"error": "missing"})
+    other = result("dns_hijack", Severity.WARN)
+    a = analyze([hosts, other])
+    assert [c.rule_id for c in a.root_causes] == ["dns_hijack"]
+    assert a.unexplained == [hosts] and not a.root_causes[0].excluded
+
+
+def test_gateway_route_missing_is_not_link_loss():
+    ctx = SimpleNamespace(primary=None, allow_probe=False, cmd=Mock(return_value=(0, "")))
+    r = gateway_check.GatewayCheck().run(ctx)
+    assert r.severity == Severity.CRITICAL
+    assert analyze([r]).unexplained == [r]
+
+
+def test_gateway_measured_loss_does_not_explain_adapter(monkeypatch):
+    line = "0.0.0.0 0.0.0.0 192.0.2.1 192.0.2.2 25"
+    ctx = SimpleNamespace(primary=None, allow_probe=True, cmd=Mock(return_value=(0, line)))
+    stats = _netprobe.PingStats("192.0.2.1", sent=2, received=1, loss_pct=50, rtt_avg_ms=3)
+    monkeypatch.setattr(_netprobe, "ping", Mock(return_value=stats))
+    r = gateway_check.GatewayCheck().run(ctx)
+    adapter = result("adapter", Severity.WARN)
+    a = analyze([r, adapter])
+    assert [c.rule_id for c in a.root_causes] == ["gateway_poor"]
+    assert a.unexplained == [adapter]
+
+
+def test_dns_total_failure_uses_profile_and_shows_problem(monkeypatch):
+    profile = get_profile("hk")
+    ctx = SimpleNamespace(profile=profile, allow_probe=True)
+    resolve = Mock(side_effect=lambda name, **kw: dns._Probe(name, False, None, []))
+    monkeypatch.setattr(dns, "_resolve", resolve)
+    r = dns.DnsResolveCheck().run(ctx)
+    assert tuple(c.args[0] for c in resolve.call_args_list) == profile.resolve_domains
+    assert r.summary == t("check.dns_resolve.problem.all_fail", n=len(profile.resolve_domains))
+    assert r.severity == Severity.CRITICAL
+    assert not analyze([r, result("connectivity"), result("gateway")]).root_causes
+
+
+def test_tcp_disabled_shows_problem():
+    ctx = SimpleNamespace(cmd=Mock(return_value=(0, "Receive Window Auto-Tuning Level : disabled")))
+    r = tcp_check.TcpParamCheck().run(ctx)
+    assert r.severity == Severity.WARN
+    assert t("check.tcp.problem.autotuning_bad", value="disabled") in r.summary
+
+
+@pytest.mark.parametrize("reply", [TimeoutError, b"", b"HTTP/1.1 200 OK\r\n"])
+def test_web_uses_one_lookup_and_closes_socket(monkeypatch, reply):
+    addresses = [(2, 1, 6, "", (ip, 80)) for ip in ("192.0.2.1", "192.0.2.2")]
+    lookup = Mock(return_value=addresses)
+    monkeypatch.setattr(web.socket, "getaddrinfo", lookup)
+    first, second = Mock(), Mock()
+    first.connect.side_effect = OSError("unreachable")
+    second.recv.side_effect = [reply]
+    monkeypatch.setattr(web.socket, "socket", Mock(side_effect=[first, second]))
+    r = web._probe("http://example.org/")
+    lookup.assert_called_once()
+    first.close.assert_called_once()
+    second.close.assert_called_once()
+    assert r.via == "192.0.2.2"
+    if reply and isinstance(reply, bytes):
+        assert r.ok and not r.error
+    else:
+        assert not r.ok and "HTTP" in r.error
+
+
+def test_load_reopens_short_stream_and_obeys_total_budget(monkeypatch):
+    read = Mock(side_effect=lambda *a, **kw: BytesIO(b"a" * 4096))
+    monkeypatch.setattr(load.urllib.request, "urlopen", read)
+    thread = load._Loader("https://example.org/", 2, 10000)
+    thread.run()
+    assert thread.bytes_read == 10000 and read.call_count == 3
+
+
+def test_load_requires_transfer_during_sample(monkeypatch):
+    trial = SimpleNamespace(is_alive=lambda: True, bytes_read=900000)
+    monkeypatch.setattr(load.time, "sleep", lambda _: None)
+    monkeypatch.setattr(load, "_ping_rtt", lambda *a: 1)
+    assert not load._sample_rtts("192.0.2.1", "example.org", 3, trial)
+    def transfer(*args):
+        trial.bytes_read += 1024
+        return 15
+    monkeypatch.setattr(load, "_ping_rtt", transfer)
+    assert load._sample_rtts("192.0.2.1", "example.org", 3, trial) == [15, 15, 15]
+
+
+def test_reference_servers_are_distinct_for_every_region():
+    for profile in PROFILES.values():
+        for target in ("192.0.2.1", profile.dns_plans[0].servers[0]):
+            refs = hijack._references(profile, target)
+            assert len(refs) == 2
+            assert len({profile.vendor_key(ip) or ip for ip in [target, *refs]}) == 3
+
+
+@pytest.mark.parametrize("local,expected", [
+    ("8.8.4.4", Severity.OK),
+    ("127.0.0.1", Severity.WARN),
+    ("10.0.0.1", Severity.WARN),
+    ("", Severity.SKIP),
+])
+def test_dns_distinguishes_cdn_from_local_redirects(monkeypatch, local, expected):
+    profile = get_profile("hk")
+    ctx = SimpleNamespace(profile=profile, allow_probe=True, primary=pw.AdapterInfo(
+        name="LAN", dns_v4=["192.0.2.1"]))
+
+    def query(server, domain):
+        assert domain in profile.resolve_domains[:2]
+        if server == "192.0.2.1":
+            return ([local] if local else []), None
+        return [server], 5
+
+    monkeypatch.setattr(hijack, "query_dns", query)
+    r = hijack.DnsHijackCheck().run(ctx)
+    assert r.severity == expected
+    assert not r.action_ids
+    assert not analyze([r, result("hosts")]).actions()
+    if expected is Severity.OK:
+        assert all(m.ok is not False for m in r.metrics)
+
+
+def test_mtu_all_221_boundaries_confirmed(monkeypatch):
+    def ping(target, *, payload, **kwargs):
+        ok = payload + 28 <= threshold
+        return _netprobe.PingStats(target, received=1, frag_blocked=not ok)
+    monkeypatch.setattr(_netprobe, "ping", ping)
+    for threshold in range(1279, 1501):
+        value, _, attempts, _ = mtu._probe_path_mtu()
+        assert attempts <= mtu.MAX_PROBES
+        assert value == (threshold if threshold >= 1280 else None)
+
+
+def test_mtu_no_estimate_after_probe_limit(monkeypatch):
+    monkeypatch.setattr(mtu, "MAX_PROBES", 2)
+
+    def ping(target, *, payload, **kwargs):
+        return _netprobe.PingStats(target, received=1, frag_blocked=payload + 28 > 1420)
+    monkeypatch.setattr(_netprobe, "ping", ping)
+    assert mtu._probe_path_mtu()[0] is None
+
+
+def test_timeout_is_not_fragmentation(monkeypatch):
+    def ping(target, *, payload, **kwargs):
+        ok = payload <= 1360
+        return _netprobe.PingStats(target, received=int(ok), timed_out=not ok)
+    monkeypatch.setattr(_netprobe, "ping", ping)
+    ctx = SimpleNamespace(primary=pw.AdapterInfo(name="LAN", mtu=1500),
+                          profile=get_profile("hk"), allow_probe=True)
+    r = mtu.MtuCheck().run(ctx)
+    assert r.evidence["measured_mtu"] is None and not r.action_ids
+    assert r.evidence["target"] == ctx.profile.mtu_target
+
+
+def test_netsh_name_must_match_entire_column():
+    text = "1500  1  345  345  Ethernet 10\n1492  1  123  456  Ethernet 1\n"
+    ctx = SimpleNamespace(cmd=Mock(return_value=(0, text)))
+    assert mtu._mtu_from_netsh(ctx, "Ethernet 1")[0] == 1492
+    assert mtu._mtu_from_netsh(ctx, "Ethernet")[0] == 0
+
+
+def test_dns_insufficient_or_invalid_evidence_cannot_trigger_redirect():
+    assert hijack._classify(["127.0.0.1"], [["8.8.8.8"], []]) == "unknown"
+    assert hijack._classify(["invalid"], [["8.8.8.8"], ["1.1.1.1"]]) == "unknown"
+    assert hijack._classify(["10.0.0.1"], [["8.8.8.8"], ["10.0.0.1"]]) != "suspicious"
+    assert hijack._classify(["1.1.1.1"], [["8.8.8.8"], ["1.1.1.1"]]) == "consistent"
+
+
+def test_mtu_deadline_does_not_publish_late_reply(monkeypatch):
+    clock = [0.0]
+
+    def ping(target, **kwargs):
+        clock[0] += mtu.TOTAL_BUDGET + 1
+        return _netprobe.PingStats(target, received=1)
+
+    monkeypatch.setattr(mtu.time, "perf_counter", lambda: clock[0])
+    monkeypatch.setattr(_netprobe, "ping", ping)
+    assert mtu._probe_path_mtu()[0] is None
+
+
+def test_optional_checks_disabled_do_not_require_a_profile():
+    ctx = SimpleNamespace(allow_probe=False)
+    for check in (load.BufferbloatCheck(), web.WebTimingCheck(), hijack.DnsHijackCheck()):
+        assert check.run(ctx).severity == Severity.SKIP
+
+
+def test_jumbo_adapter_is_not_lowered_to_probe_ceiling(monkeypatch):
+    ctx = SimpleNamespace(primary=pw.AdapterInfo(name="LAN", mtu=9000),
+                          profile=get_profile("cn"), allow_probe=True)
+    monkeypatch.setattr(mtu, "_probe_path_mtu", lambda _: (1500, "192.0.2.1", 9, ""))
+    r = mtu.MtuCheck().run(ctx)
+    assert not r.action_ids and r.evidence["measured_mtu"] is None
+
+
+def test_mtu_lower_bound_matches_ui_and_action():
+    from app.ui.pages.repair import extract_best_mtu
+    from core.repair.mtu_actions import MtuOptimizeAction
+
+    check = result("mtu", evidence={"measured_mtu": 1279})
+    report = DiagnosticReport(results=[check])
+    assert extract_best_mtu(report) is None
+    with pytest.raises(ValueError):
+        MtuOptimizeAction(1279)
+    check.evidence["measured_mtu"] = 1280
+    assert MtuOptimizeAction(extract_best_mtu(report)).target_mtu == 1280
+
+
+def test_bufferbloat_alone_cannot_justify_tcp_changes():
+    assert not analyze([result("bufferbloat", Severity.WARN)]).actions()
+
+
+def test_dns_uses_regional_warning_threshold(monkeypatch):
+    ctx = SimpleNamespace(profile=get_profile("hk"), allow_probe=True)
+    monkeypatch.setattr(dns, "_resolve", lambda name, **kw: dns._Probe(name, True, 145, ["1.1.1.1"]))
+    assert dns.DnsResolveCheck().run(ctx).severity == Severity.WARN
+    ctx.profile = get_profile("cn")
+    assert dns.DnsResolveCheck().run(ctx).severity == Severity.OK
+
+
+# --------------------------------------------------------------------------- #
+# v1.4.0 独立复审：9 项缺陷的行为回归
+#
+# 全部使用内存替身与 tmp_path，不读取真实网卡、不执行任何 netsh / reg /
+# ipconfig 命令，也不发起任何网络请求。
+# --------------------------------------------------------------------------- #
+
+
+def _virtual_primary(**kwargs):
+    """一块被识别为虚拟/隧道的"主网卡"（VPN 场景）。"""
+    fields = dict(name="RelyVPN", interface_guid="{VPN-GUID}", if_index=7,
+                  is_virtual=True)
+    fields.update(kwargs)
+    return pw.AdapterInfo(**fields)
+
+
+def _plan_ctx(primary, *, elevated=True):
+    return SimpleNamespace(primary=primary, adapters=[primary] if primary else [],
+                           elevated=elevated, allow_probe=False, _cache={})
+
+
+# ---- 1. 虚拟/VPN 主网卡联动防护 ------------------------------------------- #
+def test_virtual_primary_helper_only_blocks_when_adapter_present():
+    """primary 为 None 时必须放行：缺网卡是现场事实，由 backup() 显式报错。"""
+    assert repair_base.virtual_primary_blocked(_plan_ctx(None)) == (True, "")
+    ok, reason = repair_base.virtual_primary_blocked(_plan_ctx(_virtual_primary()))
+    assert ok is False and "虚拟" in reason and "RelyVPN" in reason
+
+
+def test_mtu_check_never_offers_optimize_for_virtual_or_unreadable_mtu(monkeypatch):
+    """虚拟主网卡、或 MTU 值来自 netsh 兜底（primary.mtu==0）时都不挂 mtu.optimize。
+
+    两种情况下 MtuOptimizeAction.backup() 都必然失败（前者被 require_primary
+    拒绝，后者拿不到可回滚的原值），挂上它只会让整批修复在备份阶段中止。
+    """
+    monkeypatch.setattr(mtu, "_probe_path_mtu", lambda _: (1400, "1.1.1.1", 9, ""))
+
+    virtual_ctx = SimpleNamespace(primary=_virtual_primary(mtu=1500),
+                                  profile=get_profile("cn"), allow_probe=True)
+    r_virtual = mtu.MtuCheck().run(virtual_ctx)
+    assert r_virtual.severity == Severity.WARN
+    assert not r_virtual.action_ids
+
+    netsh_ctx = SimpleNamespace(primary=pw.AdapterInfo(name="LAN", mtu=0),
+                                profile=get_profile("cn"), allow_probe=True,
+                                cmd=Mock(return_value=(0, "1500  1  0  0  LAN\n")))
+    r_netsh = mtu.MtuCheck().run(netsh_ctx)
+    assert r_netsh.evidence["configured_mtu"] == 1500
+    assert not r_netsh.action_ids
+
+    physical = SimpleNamespace(primary=pw.AdapterInfo(name="LAN", mtu=1500),
+                               profile=get_profile("cn"), allow_probe=True)
+    assert mtu.MtuCheck().run(physical).action_ids == ["mtu.optimize"]
+
+
+def test_checks_do_not_offer_primary_mutations_for_virtual_adapter():
+    """dns_server / ip / adapter 三个检测项都不为虚拟主网卡挂系统修改动作。"""
+    virtual = _virtual_primary(dns_v4=[], ipv4=[], gateway="")
+
+    dns_ctx = SimpleNamespace(primary=virtual, adapters=[virtual], allow_probe=False,
+                              cmd=Mock(return_value=(1, "")))
+    r_dns = DnsServerCheck().run(dns_ctx)
+    assert r_dns.severity == Severity.CRITICAL and not r_dns.action_ids
+
+    ip_ctx = SimpleNamespace(primary=virtual, adapters=[virtual], allow_probe=False)
+    r_ip = IpConfigCheck().run(ip_ctx)
+    assert r_ip.severity == Severity.CRITICAL and not r_ip.action_ids
+
+    apipa = _virtual_primary(ipv4=["169.254.9.9"], prefix_len=16, dns_v4=[])
+    adapter_ctx = SimpleNamespace(primary=apipa, adapters=[apipa], allow_probe=False)
+    r_adapter = AdapterCheck().run(adapter_ctx)
+    assert r_adapter.severity == Severity.CRITICAL and not r_adapter.action_ids
+
+    physical = pw.AdapterInfo(name="LAN", ipv4=["169.254.9.9"], prefix_len=16)
+    r_physical = AdapterCheck().run(
+        SimpleNamespace(primary=physical, adapters=[physical], allow_probe=False))
+    assert r_physical.action_ids == ["adapter.renew_dhcp"]
+
+
+def test_plan_skips_virtual_primary_actions_and_keeps_the_rest(tmp_path):
+    """plan() 优雅跳过虚拟主网卡动作，同批 dns.flush_cache 仍保留。"""
+    eng = RepairEngine(store=BackupStore(root=str(tmp_path / "bk")), dry_run=True)
+    ctx = _plan_ctx(_virtual_primary())
+
+    plan = eng.plan(["dns.set_public", "dns.restore_dhcp", "dns.flush_cache"], ctx)
+    assert plan.action_ids == ["dns.flush_cache"]
+    assert set(plan.skipped_action_ids) == {"dns.set_public", "dns.restore_dhcp"}
+    assert any("虚拟" in note for note in plan.notes)
+
+    mtu_plan = eng.plan([("mtu.optimize", {"target_mtu": 1400})], ctx)
+    assert "mtu.optimize" in mtu_plan.skipped_action_ids and not mtu_plan.action_ids
+
+    # 没有网卡时探针不得替 backup() 做决定（保持原有硬失败语义）
+    bare = eng.plan(["dns.set_public"], _plan_ctx(None))
+    assert bare.action_ids == ["dns.set_public"]
+
+
+def test_manual_backup_skips_unrollbackable_mtu_item(tmp_path, monkeypatch):
+    """手工备份不为虚拟网卡写 _rollback_mtu 永远拒绝恢复的孤儿 MTU 项。"""
+    class _Spec:
+        parameterized = False
+
+    class _EmptyRegistry:
+        def ids(self):
+            return []
+
+        def spec(self, action_id):
+            return _Spec()
+
+        def get(self, action_id):
+            raise AssertionError("不应为虚拟主网卡构造任何动作")
+
+    monkeypatch.setattr(engine_mod, "REGISTRY", _EmptyRegistry())
+    store = BackupStore(root=str(tmp_path / "bk"))
+
+    virtual_session = create_manual_backup(store, _plan_ctx(_virtual_primary(mtu=1500)))
+    loaded = store.load(virtual_session.session_id)
+    assert [i for i in loaded.items if i.kind == "mtu"] == []
+
+    physical_session = create_manual_backup(
+        store, _plan_ctx(pw.AdapterInfo(name="LAN", interface_guid="{LAN}", mtu=1500)))
+    physical = store.load(physical_session.session_id)
+    assert [i.payload["mtu"] for i in physical.items if i.kind == "mtu"] == [1500]
+
+
+# ---- 2. 默认路由采集排除 on-link 0.0.0.0 -------------------------------- #
+def test_collect_adapters_keeps_real_gateway_over_on_link_route(monkeypatch):
+    """真实网关必须保留：低跃点的 on-link 0.0.0.0 路由不得把它顶掉。"""
+    items = [dict(Name="LAN", Status="Up", ifIndex=1, InterfaceMetric=25,
+                  Gateway=dict(NextHop="192.0.2.1", RouteMetric=0,
+                               InterfaceMetric=25),
+                  Ips=[dict(IPAddress="192.0.2.42", PrefixOrigin=0)],
+                  Ips6=[], NlMtu=1500, MtuSize=1500)]
+    monkeypatch.setattr(pw, "run_ps_json", lambda *a, **kw: items)
+    adapter = pw.collect_adapters()[0]
+    assert adapter.gateway == "192.0.2.1" and adapter.route_metric == 25
+    assert pw.primary_adapter([adapter]) is adapter
+
+    # 采集脚本自身必须过滤掉 NextHop 为空 / 0.0.0.0 的默认路由，
+    # 否则 PowerShell 侧就会把 on-link 路由选成"网关"。
+    script = pw._ADAPTER_PS
+    gateway_clause = next(line for line in script.splitlines() if "NotePropertyName Gateway" in line)
+    assert "$_.NextHop -and $_.NextHop -ne '0.0.0.0'" in gateway_clause
+
+    # Python 侧解析路径同样不接受 0.0.0.0 作为网关
+    on_link = [dict(Name="LAN", Status="Up", ifIndex=1,
+                    Gateway=dict(NextHop="0.0.0.0", RouteMetric=0, InterfaceMetric=5),
+                    Ips=[dict(IPAddress="192.0.2.42")], Ips6=[])]
+    monkeypatch.setattr(pw, "run_ps_json", lambda *a, **kw: on_link)
+    parsed = pw.collect_adapters()[0]
+    assert parsed.gateway == "" and parsed.route_metric == 999999
+
+
+# ---- 3. DNS 劫持检测：报文解析、UDP 校验、回环首选 DNS ------------------- #
+def _dns_packet(txid, *, flags=0x8180, answer_name=b"\x03www\xc0\x0c",
+                rdata=b"\xcb\x00\x71\x05", rtype=1, rclass=1):
+    header = struct.pack(">HHHHHH", txid, flags, 1, 1, 0, 0)
+    question = b"\x03www\x07example\x03com\x00" + struct.pack(">HH", 1, 1)
+    answer = answer_name + struct.pack(">HHIH", rtype, rclass, 60, len(rdata)) + rdata
+    return header + question + answer
+
+
+def test_dns_answers_parse_mixed_labels_and_reject_error_responses():
+    """标签 + 压缩指针混合的 Answer 名称要正确跳过；非 NOERROR 一律不采信。"""
+    assert hijack._parse_answers(_dns_packet(0x1234)) == ["203.0.113.5"]
+
+    # 纯标签的 Answer 名称同样要能解析
+    full = _dns_packet(0x1234, answer_name=b"\x03www\x07example\x03com\x00")
+    assert hijack._parse_answers(full) == ["203.0.113.5"]
+
+    assert hijack._parse_answers(_dns_packet(0x1234, flags=0x8183)) == []  # NXDOMAIN
+    assert hijack._parse_answers(_dns_packet(0x1234, flags=0x0100)) == []  # 不是响应
+    assert hijack._parse_answers(_dns_packet(0x1234, rclass=3)) == []      # 非 IN 类
+
+
+class _FakeSock:
+    def __init__(self, replies):
+        self.replies = list(replies)
+        self.timeouts: list[float] = []
+        self.recv_calls = 0
+
+    def settimeout(self, value):
+        self.timeouts.append(value)
+
+    def sendto(self, data, addr):
+        self.sent = (data, addr)
+
+    def recvfrom(self, size):
+        self.recv_calls += 1
+        if not self.replies:
+            raise TimeoutError("timed out")
+        return self.replies.pop(0)
+
+    def close(self):
+        pass
+
+
+def test_query_dns_ignores_foreign_source_and_obeys_total_deadline(monkeypatch):
+    """只采信被查询服务器的回包，且整体等待不超过 timeout。"""
+    packet = _dns_packet(0x4242)
+    spoof = (packet, ("198.51.100.9", 53))
+    real = (packet, ("192.0.2.53", 53))
+    sock = _FakeSock([spoof, real])
+    monkeypatch.setattr(hijack.socket, "socket", lambda *a, **kw: sock)
+    monkeypatch.setattr(hijack.random, "randint", lambda a, b: 0x4242)
+    ips, elapsed = hijack.query_dns("192.0.2.53", "www.example.com", timeout=2.0)
+    # 伪造源包被忽略，继续等到了真正来自 192.0.2.53 的应答
+    assert ips == ["203.0.113.5"] and elapsed is not None
+    assert sock.recv_calls == 2
+
+    # 预算耗尽后不再等待：不会用新的 settimeout 把总时长无限延长
+    # 收到一个伪造包后已经超时：必须直接收尾，而不是带着新的超时再等一轮。
+    starved = _FakeSock([spoof])
+    monkeypatch.setattr(hijack.socket, "socket", lambda *a, **kw: starved)
+    ticks = iter([0.0, 0.0, 100.0])
+    monkeypatch.setattr(hijack.time, "perf_counter", lambda: next(ticks, 100.0))
+    assert hijack.query_dns("192.0.2.53", "www.example.com", timeout=2.0) == ([], None)
+    assert starved.recv_calls == 1
+    # 每次等待都受剩余预算约束（不会被重置成 timeout 的多倍）
+    assert starved.timeouts and max(starved.timeouts) <= 2.0
+
+
+def test_loopback_primary_dns_skips_instead_of_probing_the_backup(monkeypatch):
+    """首选 DNS 是回环时整体 SKIP，不得偷偷拿备用公网 DNS 去测。"""
+    def _forbid(*args, **kwargs):
+        raise AssertionError("首选 DNS 为回环时不得发起任何查询")
+
+    monkeypatch.setattr(hijack, "query_dns", _forbid)
+    ctx = SimpleNamespace(allow_probe=True, profile=get_profile("hk"),
+                          primary=pw.AdapterInfo(name="LAN",
+                                                 dns_v4=["127.0.0.1", "223.5.5.5"]))
+    r = hijack.DnsHijackCheck().run(ctx)
+    assert r.severity is Severity.SKIP
+    assert r.summary_key == "check.dns_hijack.summary_no_dns"
+
+
+# ---- 4. 屏蔽地址展示与 dns_slow 根因 ------------------------------------- #
+def test_hijacked_summary_shows_the_blocking_address(monkeypatch):
+    """同时解析出正常地址与屏蔽地址时，证据必须展示命中的屏蔽地址。"""
+    monkeypatch.setattr(dns, "_resolve", lambda name, **kw: dns._Probe(
+        name, True, 12.0, ["203.0.113.5", "0.0.0.0"]))
+    ctx = SimpleNamespace(profile=get_profile("hk"), allow_probe=True)
+    r = dns.DnsResolveCheck().run(ctx)
+    assert r.severity is Severity.CRITICAL
+    assert "0.0.0.0" in r.summary and "203.0.113.5" not in r.summary
+
+
+def test_dns_slow_confidence_respects_link_severity_and_actions():
+    """INFO 视为正常；WARN/CRITICAL 上游异常时降级且不推荐改 DNS。"""
+    slow = result("dns_resolve", Severity.WARN, evidence={"avg_ms": 290})
+
+    info_rc = _rule_dns_slow({"dns_resolve": slow,
+                              "connectivity": result("connectivity"),
+                              "gateway": result("gateway", Severity.INFO)})
+    assert info_rc.confidence == "high"
+    assert info_rc.action_ids == ["dns.flush_cache", "dns.set_public"]
+    assert any("链路与网关均正常" in x for x in info_rc.excluded)
+
+    broken = _rule_dns_slow({"dns_resolve": slow,
+                             "connectivity": result("connectivity", Severity.CRITICAL),
+                             "gateway": result("gateway", Severity.OK)})
+    assert broken.confidence == "medium"
+    assert broken.action_ids == []
+    assert any("上游" in x or "结果而非原因" in x for x in broken.excluded)
+
+    skipped = _rule_dns_slow({"dns_resolve": slow,
+                              "connectivity": result("connectivity", Severity.SKIP),
+                              "gateway": result("gateway", Severity.OK)})
+    assert skipped.confidence == "medium"
+    assert skipped.action_ids == ["dns.flush_cache"]
+
+
+def test_hijacked_dns_resolve_is_not_swallowed_by_dns_slow():
+    """被屏蔽/劫持的解析结果不能被 dns_slow 解释掉。"""
+    hijacked = result("dns_resolve", Severity.CRITICAL,
+                      evidence={"avg_ms": 400, "hijacked": [{"name": "www.example.com"}]})
+    a = analyze([hijacked, result("connectivity"), result("gateway")])
+    assert "dns_slow" not in [c.rule_id for c in a.root_causes]
+    assert a.unexplained == [hijacked]
+
+
+def test_mtu_root_cause_never_invents_an_action():
+    """MtuCheck 刻意不给动作时，根因不得强行塞入 mtu.optimize。"""
+    no_action = result("mtu", Severity.WARN)
+    assert _rule_mtu_mismatch({"mtu": no_action}).action_ids == []
+
+    with_action = result("mtu", Severity.WARN, action_ids=["mtu.optimize"])
+    assert _rule_mtu_mismatch({"mtu": with_action}).action_ids == ["mtu.optimize"]
+
+
+# ---- 5. MTU 探测文案与解析边界 ------------------------------------------- #
+def test_mtu_large_packet_timeout_is_not_reported_as_no_icmp(monkeypatch):
+    """小包通、大包超时是链路静默丢包的线索，不能报成"目标不回 ICMP"。"""
+    def ping(target, *, payload, **kwargs):
+        if payload <= mtu.REACH_PAYLOAD:
+            return _netprobe.PingStats(target, sent=1, received=1, loss_pct=0)
+        return _netprobe.PingStats(target, sent=1, received=0, loss_pct=100,
+                                   timed_out=True)
+
+    monkeypatch.setattr(_netprobe, "ping", ping)
+    ctx = SimpleNamespace(primary=pw.AdapterInfo(name="LAN", mtu=1500),
+                          profile=get_profile("cn"), allow_probe=True)
+    r = mtu.MtuCheck().run(ctx)
+    assert r.evidence["measured_mtu"] is None
+    assert r.evidence["skip_reason"] == t("check.mtu.skip.large_timeout")
+    assert t("check.mtu.skip.no_icmp", ip=r.evidence["target"]) not in r.summary
+
+
+def test_netsh_mtu_parsing_accepts_jumbo_and_rejects_dirty_columns():
+    """9014 巨帧合法；前四列非数字的行必须整体丢弃。"""
+    text = ("   9014  1  345  345  Ethernet 10\n"
+            "   1500  x  1  2  Ethernet 2\n"
+            "   4294967295  1  0  0  Loopback Pseudo-Interface 1\n")
+    ctx = SimpleNamespace(cmd=Mock(return_value=(0, text)))
+    assert mtu._mtu_from_netsh(ctx, "Ethernet 10")[0] == 9014
+    assert mtu._mtu_from_netsh(ctx, "Ethernet 2")[0] == 0
+    assert mtu._mtu_from_netsh(ctx, "Loopback Pseudo-Interface 1")[0] == 0
+
+
+# ---- 6. 网页分层计时 ------------------------------------------------------ #
+def test_web_timing_zero_ms_tcp_is_a_valid_measurement(monkeypatch):
+    """0.0ms 是极快的真实握手，必须显示 0ms、ok=True 并保留在 evidence 里。"""
+    timing = LayerTiming(url="https://www.example.com/", dns_ms=8.0, tcp_ms=0.0,
+                         tls_ms=6.0, ttfb_ms=20.0, status=200)
+    monkeypatch.setattr(web, "_probe", lambda url: timing)
+    ctx = SimpleNamespace(profile=get_profile("hk"), allow_probe=True)
+    r = web.WebTimingCheck().run(ctx)
+
+    tcp = next(m for m in r.metrics if m.name == "metric.web_tcp")
+    assert tcp.value == "0ms" and tcp.ok is True
+    assert r.evidence["timings"][0]["tcp_ms"] == 0.0
+    assert r.severity is Severity.OK
+
+
+def test_web_probe_stops_instead_of_sending_after_budget_is_gone(monkeypatch):
+    """预算耗尽后不再握手/发请求，直接按超时收尾。"""
+    addresses = [(2, 1, 6, "", ("192.0.2.1", 443))]
+    monkeypatch.setattr(web.socket, "getaddrinfo",
+                        Mock(return_value=addresses))
+    sock = Mock()
+    monkeypatch.setattr(web, "_connect", lambda addrs, deadline: (sock, "192.0.2.1"))
+    ticks = iter([0.0, 0.0, 0.1, 0.1, 0.2, 100.0])
+
+    def clock():
+        # 前几次给出正常的递增时间，之后固定返回"远超预算"的时刻：
+        # 这样无论源码里还剩几次取时，都必然落到超时分支。
+        return next(ticks, 100.0)
+
+    monkeypatch.setattr(web.time, "perf_counter", clock)
+
+    timing = web._probe("https://www.example.com/", timeout=8.0)
+    sock.sendall.assert_not_called()
+    assert not timing.ok and "超时" in timing.error
+
+
+def test_web_certificate_failure_is_reported_as_certificate_problem(monkeypatch):
+    """全部目标证书失败时报证书错误与校时建议，而不是笼统的"打不开"。"""
+    def probe(url):
+        return LayerTiming(url=url, status=0, cert_error="certificate has expired",
+                           error="证书校验失败：certificate has expired")
+
+    monkeypatch.setattr(web, "_probe", probe)
+    ctx = SimpleNamespace(profile=get_profile("hk"), allow_probe=True)
+    r = web.WebTimingCheck().run(ctx)
+
+    assert r.severity is Severity.CRITICAL
+    assert "证书校验失败" in r.summary
+    assert "所有测试网页都无法访问" not in r.summary
+    assert any("系统时间" in a for a in r.advice)
+    assert "dns.flush_cache" in r.action_ids
+
+
+def test_web_slow_ttfb_and_slow_dns_are_both_reported_and_consistent(monkeypatch):
+    """慢 TTFB 不得吞掉慢 DNS 文案；推荐改 DNS 只在慢 DNS 成立时出现。"""
+    both = LayerTiming(url="https://www.example.com/", dns_ms=300.0, tcp_ms=20.0,
+                       tls_ms=40.0, ttfb_ms=2600.0, status=200)
+    monkeypatch.setattr(web, "_probe", lambda url: both)
+    ctx = SimpleNamespace(profile=get_profile("hk"), allow_probe=True)
+    r = web.WebTimingCheck().run(ctx)
+
+    assert "首字节响应慢" in r.summary and "DNS 解析慢" in r.summary
+    assert "dns.set_public" in r.action_ids
+
+    only_ttfb = LayerTiming(url="https://www.example.com/", dns_ms=20.0, tcp_ms=20.0,
+                            tls_ms=40.0, ttfb_ms=2600.0, status=200)
+    monkeypatch.setattr(web, "_probe", lambda url: only_ttfb)
+    r2 = web.WebTimingCheck().run(ctx)
+    assert "首字节响应慢" in r2.summary and "DNS 解析慢" not in r2.summary
+    assert "dns.set_public" not in r2.action_ids
+
+
+# ---- 7. 缓冲膨胀：重连上限与备用目标 ------------------------------------- #
+def test_load_caps_reconnects_on_short_error_pages(monkeypatch):
+    """Captive Portal 返回 2KB 错误页时不得在 6 秒内重连上百次。"""
+    read = Mock(side_effect=lambda *a, **kw: BytesIO(b"a" * 100))
+    monkeypatch.setattr(load.urllib.request, "urlopen", read)
+    thread = load._Loader("https://example.org/", 2, 10 ** 9)
+    thread.run()
+    assert read.call_count == load._Loader.MAX_REQUESTS
+    assert thread.bytes_read == 100 * load._Loader.MAX_REQUESTS
+
+
+def test_bufferbloat_falls_back_to_second_ping_target(monkeypatch):
+    """首个目标无应答时改用第二个目标，而不是直接 SKIP。"""
+    profile = get_profile("hk")
+    first, second = (ip for ip, _ in profile.ping_targets[:2])
+
+    def sample(host, domain, count=load.PING_COUNT, loader=None):
+        if loader is not None:
+            return [30.0, 32.0, 31.0]
+        return [] if host == first else [10.0, 12.0]
+
+    class _FakeLoader:
+        def __init__(self, *args, **kwargs):
+            self.bytes_read = load.MIN_LOAD_BYTES
+            self.error = ""
+            self.ready = SimpleNamespace(wait=lambda timeout=None: True)
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+        def join(self, timeout=None):
+            pass
+
+        def is_alive(self):
+            return False
+
+    monkeypatch.setattr(load, "_sample_rtts", sample)
+    monkeypatch.setattr(load, "_Loader", _FakeLoader)
+    ctx = SimpleNamespace(profile=profile, allow_probe=True)
+    r = load.BufferbloatCheck().run(ctx)
+
+    assert r.evidence["target"] == second
+    assert r.evidence["idle_avg_ms"] == 11.0
+    assert r.evidence["grade"] in {"A", "B", "C", "D", "F"}
+
+
+# ---- 8. TCP 启发式与网关指标 --------------------------------------------- #
+def test_scaling_heuristics_updates_its_own_metric_only():
+    """scaling 的 ok 必须写回自己那一项，不能落到后面的 param_count 上。"""
+    text = ("Receive Window Auto-Tuning Level : normal\n"
+            "ECN Capability : disabled\n"
+            "Receive-Side Scaling State : enabled\n"
+            "RFC 1323 Timestamps : disabled\n"
+            "Window Scaling Heuristics : enabled\n")
+    ctx = SimpleNamespace(cmd=Mock(return_value=(0, text)))
+    r = tcp_check.TcpParamCheck().run(ctx)
+
+    scaling = next(m for m in r.metrics if m.name == "metric.scaling_heuristics")
+    count = next(m for m in r.metrics if m.name == "metric.param_count")
+    assert scaling.ok is True
+    assert count.ok is None
+
+
+def test_gateway_icmp_blocked_is_neutral_and_advice_is_deduped(monkeypatch):
+    """禁 ICMP 时丢包率不能标红；高丢包+高延迟不得产生重复建议。"""
+    line = "0.0.0.0 0.0.0.0 192.0.2.1 192.0.2.42 25"
+    ctx = SimpleNamespace(primary=None, allow_probe=True,
+                          cmd=Mock(return_value=(0, line)))
+
+    blocked = _netprobe.PingStats("192.0.2.1", sent=2, received=0, loss_pct=100,
+                                  timed_out=True)
+    monkeypatch.setattr(_netprobe, "ping", Mock(return_value=blocked))
+    r = gateway_check.GatewayCheck().run(ctx)
+    loss = next(m for m in r.metrics if m.name == "metric.gateway_loss")
+    assert loss.value == "100%" and loss.ok is None
+    assert r.severity is Severity.INFO
+
+    poor = _netprobe.PingStats("192.0.2.1", sent=2, received=1, loss_pct=60,
+                               rtt_avg_ms=220.0)
+    monkeypatch.setattr(_netprobe, "ping", Mock(return_value=poor))
+    r2 = gateway_check.GatewayCheck().run(ctx)
+    gw_advice = t("check.gateway.advice.gw_slow")
+    assert r2.advice.count(gw_advice) == 1
+    assert r2.severity is Severity.WARN
+
+
+# ---- 9. /32 点对点接口 ---------------------------------------------------- #
+def test_point_to_point_slash_32_does_not_report_gateway_mismatch():
+    """/32 点对点接口（VPN / PPPoE）必然不含网关 IP，不构成故障。"""
+    primary = pw.AdapterInfo(name="PPPoE", ipv4=["10.20.30.40"], prefix_len=32,
+                             gateway="192.168.1.1", dns_v4=["223.5.5.5"])
+    ctx = SimpleNamespace(primary=primary, adapters=[primary], allow_probe=False)
+    r = IpConfigCheck().run(ctx)
+
+    assert r.severity is Severity.OK
+    assert not any(m.name == "metric.gateway_same_subnet" for m in r.metrics)
+    assert not r.action_ids
+
+    # 非 /32 时同网段校验照旧生效（避免这条修复把真正的错配也放过）
+    misconfigured = pw.AdapterInfo(name="LAN", ipv4=["10.20.30.40"], prefix_len=24,
+                                   gateway="192.168.1.1", dns_v4=["223.5.5.5"])
+    r2 = IpConfigCheck().run(
+        SimpleNamespace(primary=misconfigured, adapters=[misconfigured],
+                        allow_probe=False))
+    assert r2.severity is Severity.WARN
+
+
+# --------------------------------------------------------------------------- #
+# 实机闭环（Windows 11）暴露的 HOSTS 写入缺陷：os.replace 被读锁挡住
+#
+# DNS Client（dnscache）与安全软件常年对 hosts 持读句柄，os.replace(tmp, hosts)
+# 稳定返回 PermissionError（WinError 5），清理与回滚都写不进去。修法是给 HOSTS
+# 一条专用通道（pw.write_hosts_file）：先重试原子替换，再回退原地覆写；
+# atomic_write 的严格原子语义必须原样保持不变。以下两项只碰 tmp_path。
+# --------------------------------------------------------------------------- #
+
+
+def _winerror5() -> PermissionError:
+    exc = PermissionError("Access is denied")
+    exc.winerror = 5
+    return exc
+
+
+def test_hosts_clean_and_rollback_succeed_when_os_replace_returns_winerror5(
+        tmp_path, monkeypatch):
+    """os.replace 恒被拒绝时，清理与回滚仍要写进去，而 atomic_write 不许放宽。"""
+    import os
+
+    from core.repair.engine import RepairPlan
+
+    hosts = tmp_path / "hosts"
+    original = ("# 内网别名\r\n"
+                "192.168.1.10 nas.lan\r\n"
+                "0.0.0.0 example.com\r\n"
+                "127.0.0.1 localhost\r\n").encode("utf-8")
+    hosts.write_bytes(original)
+    expected = ("# 内网别名\r\n"
+                "192.168.1.10 nas.lan\r\n"
+                "127.0.0.1 localhost\r\n").encode("utf-8")
+
+    monkeypatch.setattr(pw, "HOSTS_PATH", str(hosts))
+    monkeypatch.setattr(pw, "is_elevated", lambda: True)
+    monkeypatch.setattr(pw.time, "sleep", lambda _seconds: None)
+
+    backup_root = tmp_path / "backups"
+    backup_prefix = os.path.normcase(os.path.abspath(str(backup_root))) + os.sep
+    real_replace = pw.os.replace
+
+    def denied(src, dst, *args, **kwargs):
+        # 备份目录里的清单与快照仍走严格原子路径：实机上被读锁挡住的是系统
+        # 目录下的 hosts，不是用户数据目录，所以只拦 hosts 与其它普通文件。
+        target = os.path.normcase(os.path.abspath(str(dst)))
+        if target.startswith(backup_prefix):
+            return real_replace(src, dst, *args, **kwargs)
+        raise _winerror5()
+
+    monkeypatch.setattr(pw.os, "replace", denied)
+
+    # 1) 严格原子语义不许跟着放宽：非 HOSTS 文件仍然整体失败且不改写目标
+    other = tmp_path / "other.txt"
+    other.write_text("keep", encoding="utf-8")
+    with pytest.raises(PermissionError):
+        pw.atomic_write(str(other), "x")
+    assert other.read_text(encoding="utf-8") == "keep"
+    # 目标不存在时同样不得被"顺手创建"
+    with pytest.raises(PermissionError):
+        pw.atomic_write(str(tmp_path / "absent.txt"), "x")
+    assert not (tmp_path / "absent.txt").exists()
+
+    # 2) 清理：备份 + apply + verify 必须全部成功
+    store = BackupStore(root=str(backup_root))
+    engine = RepairEngine(store=store)
+    report = engine.execute(RepairPlan(action_ids=["hosts.clean_bad_lines"]), None)
+    assert not report.aborted and report.ok_count == 1, report.abort_reason
+    assert hosts.read_bytes() == expected
+
+    # 3) 回滚：把 hosts 还原成原始字节
+    restored = engine.rollback(report.session_id, None)
+    assert restored.fail_count == 0 and restored.ok_count == 1
+    assert hosts.read_bytes() == original
+
+    # 4) 任何一次失败的原子替换都不得留下临时文件
+    assert list(tmp_path.rglob("*.tmp")) == []
+
+
+def test_write_hosts_file_rejects_symlink_and_missing_fallback(tmp_path, monkeypatch):
+    """目标不存在时不得回退成原地新建；符号链接目标一律拒绝。"""
+    target = tmp_path / "hosts"
+    monkeypatch.setattr(pw.time, "sleep", lambda _seconds: None)
+
+    def denied(*args, **kwargs):
+        raise _winerror5()
+
+    monkeypatch.setattr(pw.os, "replace", denied)
+
+    # 目标不存在：即便 WinError 5 也不能"顺手创建"，否则等于把失败伪装成成功
+    with pytest.raises(PermissionError):
+        pw.write_hosts_file(str(target), "127.0.0.1 localhost\n")
+    assert not target.exists()
+    assert list(tmp_path.rglob("*.tmp")) == []
+
+    # 符号链接：连重试都不该发生，直接拒绝写入
+    monkeypatch.setattr(pw.os.path, "islink", lambda _path: True)
+    with pytest.raises(ValueError):
+        pw.write_hosts_file(str(target), "x")

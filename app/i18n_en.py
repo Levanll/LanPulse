@@ -1062,10 +1062,13 @@ CATALOG: dict[str, str] = {
     "check.mtu.detail.ok": "• Probe target: {target}\n"
                            "• {n} DF probes, largest non-fragmentable payload {payload} bytes\n"
                            "• Path MTU = payload + {overhead} (20 IP + 8 ICMP) = {mtu}",
+    "check.mtu.skip.ceiling": "Probe ceiling reached on a jumbo-frame interface",
     "check.mtu.skip.budget": "The probe time budget was used up",
+    "check.mtu.skip.large_timeout": "Large-packet probes timed out; the path may silently "
+                                    "drop oversized packets",
     "check.mtu.skip.no_icmp": "{ip} did not answer ICMP",
     "check.mtu.skip.no_target": "None of the probe targets responded",
-    "check.mtu.skip.too_small": "A payload of {n} bytes already fails (path MTU < 1428)",
+    "check.mtu.skip.too_small": "A {n}-byte payload requires fragmentation (path MTU below 1280)",
 
     # ------------------------------------------------------------------ #
     # Check: firewall
@@ -1469,7 +1472,7 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     # Repair action: mtu
     # ------------------------------------------------------------------ #
-    "err.mtu_required": "mtu.optimize requires the target_mtu parameter (1200-1500), currently "
+    "err.mtu_required": "mtu.optimize requires the target_mtu parameter (1280-1500), currently "
                         "None; it must come from the measured result of the MTU check",
     "err.mtu_type": "mtu.optimize target_mtu must be an integer, got {type}: {value}",
     "err.mtu_range": "mtu.optimize target_mtu must be between {min} and {max}, got {value}; values "
@@ -1833,7 +1836,15 @@ CATALOG: dict[str, str] = {
     'check.dns_hijack.title': 'DNS tampering check',
     'check.dns_hijack.category': 'Security',
     'check.dns_hijack.summary_skipped': 'Network probing disabled',
-    'check.dns_hijack.summary_no_dns': 'No manual DNS configured',
+    'check.dns_hijack.summary_no_dns': 'No IPv4 DNS server available for comparison',
+    'check.dns_hijack.summary_unknown': 'Insufficient DNS responses for comparison',
+    'check.dns_hijack.summary_warn': '{n} domains returned only non-public addresses. Check your network policy.',
+    'check.dns_hijack.summary_ok': 'Compared {n} domains. No evidence of abnormal DNS redirection.',
+    'check.dns_hijack.unknown': 'Insufficient responses for comparison',
+    'check.dns_hijack.consistent': 'At least one address matches the reference responses',
+    'check.dns_hijack.different': 'Addresses differ. CDN routing can explain this.',
+    'check.dns_hijack.suspicious': 'Only non-public addresses returned while both references returned public addresses',
+    'check.dns_hijack.advice': 'Check internal routing, parental controls and local filters before changing DNS.',
     'check.bufferbloat.title': 'Lag under download load',
     'check.bufferbloat.category': 'Experience',
     'check.bufferbloat.summary_skipped': 'Network probing disabled',
@@ -1872,9 +1883,9 @@ CATALOG: dict[str, str] = {
     'rootcause.hosts_hijack.title': 'Suspicious entries in the HOSTS file',
     'rootcause.hosts_hijack.impact': 'Specific sites resolve to the wrong address and may be blocked or hijacked',
     'rootcause.hosts_hijack.advice': 'Clean the entries and run a full antivirus scan',
-    'rootcause.dns_hijack.title': 'DNS responses are being tampered with',
-    'rootcause.dns_hijack.impact': 'A domain resolves to the wrong IP, so sites fail or lead to fake pages',
-    'rootcause.dns_hijack.advice': 'Switch to a trusted public DNS and review the HOSTS file',
+    'rootcause.dns_hijack.title': 'Possible DNS filtering or redirection',
+    'rootcause.dns_hijack.impact': 'Public domains resolve only to non-public addresses. This may be intentional network policy.',
+    'rootcause.dns_hijack.advice': 'Check internal routing, parental controls and local filters before changing DNS.',
     'rootcause.proxy_residual.title': 'A dead system proxy was left behind',
     'rootcause.proxy_residual.impact': 'Every web request goes to a closed port, which looks like a total outage',
     'rootcause.proxy_residual.advice': 'Clear the leftover system proxy setting',

@@ -136,7 +136,7 @@ Users do not know which technical check they need. So the entry point is the sym
 |---|---|---|
 | ⏱ Slow internet | Pages crawl, downloads drag, video buffers | DNS lookup / MTU / reachability / stack — 7 checks |
 | ⚡ Frequent drops | Drops out now and then; a router restart fixes it | Adapter / IP / gateway / proxy — 6 checks |
-| 🌐 Sites won't open | Some or all sites fail while chat apps work | Layered web / HOSTS / proxy — 6 checks |
+| 🌐 Sites won't open | Some or all sites fail while chat apps work | Layered web / HOSTS / proxy / gateway — 7 checks |
 | 🎮 Gaming lag | Bandwidth fine, latency not | Bufferbloat / MTU / gateway — 5 checks |
 | 🛡 Check for tampering | Sites look altered or redirect to ads | HOSTS / DNS tampering / firewall — 6 checks |
 | ◎ Full checkup | Everything | 14 checks |
@@ -177,8 +177,8 @@ Anomalies not covered by any rule are listed separately, never force-fitted to a
 | Windows Firewall | Domain / private / public profile states |
 | Internet reachability & latency | ICMP plus TCP 443 handshakes, graded against regional thresholds |
 | **Web page load speed** | DNS / TCP / TLS / first-byte timed separately, plus certificate checks |
-| **DNS tampering** | Same domain queried against two public resolvers and compared |
-| **Latency under load** | Idle vs. loaded latency, graded A-F (bufferbloat) |
+| **DNS tampering** | Two regional reference providers. Different public CDN addresses alone trigger no warning. |
+| **Latency under load** | Idle and loaded latency with a 24 MiB read limit. Insufficient overlapping samples skip grading. |
 
 Every unit is wrapped by `run_check()`, which handles timing and isolation. A crashing unit becomes a `SKIP` result with the original exception recorded in the report — **it never fails the whole scan**.
 

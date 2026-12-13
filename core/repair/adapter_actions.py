@@ -19,6 +19,7 @@ from .base import (
     BaseAction,
     register_action,
     require_primary,
+    virtual_primary_blocked,
 )
 from .tcp_actions import TCPIP_PARAMS, WINSOCK_PARAMS
 
@@ -42,6 +43,11 @@ class AdapterRenewDhcpAction(BaseAction):
     release_timeout = 30.0
     renew_timeout = 60.0
     settle_seconds = 1.0
+
+    def available(self, ctx: Any) -> tuple[bool, str]:
+        # 对 VPN/虚拟网卡做 release/renew 会直接掐断用户正在用的隧道，
+        # 而且这类网卡的租约不由本地 DHCP 决定，续租没有意义。
+        return virtual_primary_blocked(ctx)
 
     def preview(self, ctx: Any) -> ChangePreview:
         primary = require_primary(ctx)

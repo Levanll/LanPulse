@@ -99,9 +99,12 @@ class TcpParamCheck:
         metrics.append(Metric("metric.timestamps", timestamps or t("common.unknown"),
                               t("check.tcp.note.timestamps"), ok=None))
         if scaling is not None:
-            metrics.append(Metric("metric.scaling_heuristics", scaling,
-                                  t("check.tcp.note.scaling"),
-                                  ok=scaling.strip().lower() == "disabled"))
+            # 保存引用：后面要根据取值再修正这一项的 ok，
+            # 不能靠 metrics[-1] 反查（那会写到紧随其后的 param_count 上）。
+            scaling_metric = Metric("metric.scaling_heuristics", scaling,
+                                    t("check.tcp.note.scaling"),
+                                    ok=scaling.strip().lower() == "disabled")
+            metrics.append(scaling_metric)
         metrics.append(Metric("metric.param_count", str(len(params)),
                               t("check.tcp.note.param_count")))
 
@@ -126,7 +129,7 @@ class TcpParamCheck:
         # 属于给用户制造困惑的死建议，故此处只记录数值、不挂 action。
         if scaling is not None:
             value_l = scaling.strip().lower()
-            metrics[-1].ok = value_l in ("disabled", "enabled")
+            scaling_metric.ok = value_l in ("disabled", "enabled")
             if value_l == "enabled":
                 advice.append(t("check.tcp.advice.heuristics"))
 
@@ -143,7 +146,7 @@ class TcpParamCheck:
                              for key, value in heur.items()]
 
         ok_key, ok_args = _ok_summary(autotuning, scaling)
-        summary_text = t(ok_key, **ok_args)
+        summary_text = t("sep.summary").join(problems) if problems else t(ok_key, **ok_args)
         return CheckResult(
             check_id=self.check_id,
             title=self.title,

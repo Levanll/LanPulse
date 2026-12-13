@@ -197,7 +197,8 @@ def _rollback_hosts(store, session, item, result: ActionResult) -> str:
         return "已撤销本次创建的默认 HOSTS 文件"
     backup_path, raw = _verified_snapshot(store, session, item, "files")
     text = raw.decode("utf-8", errors="surrogateescape")
-    pw.atomic_write(source_path, text)
+    # 与修复侧同一条 HOSTS 写入通道：回滚同样会遇到 WinError 5 读锁。
+    pw.write_hosts_file(source_path, text)
     result.detail.append(f"已从 {backup_path} 恢复 HOSTS（sha256 校验通过）")
     return f"已恢复 HOSTS 原文（{len(raw)} 字节）"
 

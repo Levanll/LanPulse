@@ -4,8 +4,8 @@
 一旦传大文件或开 TLS 大包就被静默丢弃，表现为「网页能开一半、下载卡死、SSH 卡住」。
 
 这里用 ping 的 DF（不分片）标志做二分探测，实测路径上能通过的最大 payload，
-再加上 28 字节 IP+ICMP 头得到路径 MTU。全部探测有硬预算：单次 ≤1 秒、总共 ≤8 秒、
-最多 8 次试探；对方禁 ICMP 或没有外网时直接跳过实测，只报告配置值，
+再加上 28 字节 IP+ICMP 头得到路径 MTU。全部探测有硬预算：单次等待回复最多 0.9 秒、总共 8 秒、
+最多 10 次试探；对方禁 ICMP 或没有外网时直接跳过实测，只报告配置值，
 绝不因为「测不出来」就判定网络有问题。
 """
 from __future__ import annotations
@@ -20,17 +20,17 @@ from . import _netprobe
 # 以太网标准 MTU 1500 → ICMP payload 1472（减去 20 字节 IP 头 + 8 字节 ICMP 头）。
 IP_ICMP_OVERHEAD = 28
 # PPPoE / 部分 VPN 的实际 MTU 常见 1492 / 1480 / 1420，都在这个探测区间内。
-PROBE_MIN_PAYLOAD = 1400
+PROBE_MIN_PAYLOAD = 1280 - IP_ICMP_OVERHEAD
 PROBE_MAX_PAYLOAD = 1472
 # 确认目标是否回 ICMP 用的小包：远小于任何链路 MTU，只要目标可达必能通过。
 REACH_PAYLOAD = 64
-MAX_PROBES = 8
+MAX_PROBES = 10
 TOTAL_BUDGET = 8.0
 # 实测值比配置值小 20 字节以上才算「有黑洞风险」；更小的差异落在 MSS 协商能兜住的范围内。
-# 注意 ICMP 有约 1% 的随机丢包，探测本身会保留重试来避免把抖动误判成 MTU 上限。
+# 超时不等于需要分片。没有明确边界时不提供修改建议。
 PMTU_GAP_THRESHOLD = 20
 
-# 探测目标：先国内（通常可达），再国际（用来暴露真实 PMTU 差异）。
+# 保留独立调用的默认目标，体检使用当前区域剖面。
 PROBE_TARGETS = ("223.5.5.5", "8.8.8.8")
 
 
@@ -71,11 +71,20 @@ class MtuCheck:
             )
 
         # ---- 实测 ----
-        measured, target, attempts, skip_reason = _probe_path_mtu()
+        profile = ctx.profile
+        # 空串会变成"往空目标发包"，_probe_path_mtu 会把它当成一个必然失败的
+        # 目标白白耗掉一次可达性确认；先剔掉再按顺序去重取前两个。
+        targets = tuple(dict.fromkeys(
+            ip for ip in (profile.mtu_target, *(ip for ip, _ in profile.ping_targets)) if ip
+        ))[:2]
+        measured, target, attempts, skip_reason = _probe_path_mtu(targets)
+        # 1500 是探测上限。巨帧接口通过此上限，只能证明至少为 1500。
+        if measured == PROBE_MAX_PAYLOAD + IP_ICMP_OVERHEAD and configured > measured:
+            measured, skip_reason = None, t("check.mtu.skip.ceiling")
         metrics.append(Metric("metric.measured_mtu",
                               str(measured) if measured else t("status.not_measured"),
                               t("check.mtu.note.probe_target", target=target or t("common.none")),
-                              ok=bool(measured)))
+                              ok=True if measured else None))
         metrics.append(Metric("metric.probe_target", target or t("common.none"),
                               t("check.mtu.note.target_unused")))
         metrics.append(Metric("metric.probe_attempts", str(attempts),
@@ -111,7 +120,12 @@ class MtuCheck:
                 problems.append(t("check.mtu.problem.cfg_gt_pmtu",
                                   cfg=configured, pmtu=measured, gap=gap))
                 advice.append(t("check.mtu.advice.optimize"))
-                actions.append("mtu.optimize")
+                # 只有"配置值确实读自主网卡、且主网卡不是虚拟/隧道网卡"时才能
+                # 建议改 MTU：primary.mtu 为 0（值来自 netsh 兜底）时动作拿不到
+                # 可回滚的原值，虚拟网卡的 MTU 由隧道协议决定且回滚层拒绝恢复。
+                # 这两种情况下挂 mtu.optimize 只会得到一条注定失败的修复项。
+                if primary is not None and not primary.is_virtual and primary.mtu:
+                    actions.append("mtu.optimize")
             elif gap <= -PMTU_GAP_THRESHOLD:
                 severity = Severity.INFO
                 problems.append(t("check.mtu.problem.cfg_lt_pmtu",
@@ -158,82 +172,84 @@ class MtuCheck:
         )
 
 
-def _probe_path_mtu() -> tuple[int | None, str, int, str]:
-    """用 DF ping 二分探测路径 MTU。
-
-    返回 (实测 MTU 或 None, 目标地址, 探测次数, 跳过原因)。
-    预算控制：单次超时 1 秒、总时长 8 秒、最多 8 次探测。
-
-    流程：先用一个小包（REACH_PAYLOAD）确认目标回 ICMP 并确定探测目标，再在
-    [1400, 1473) 上二分。小包探测同时承担「目标不可达」的判定，不额外浪费次数。
-    """
-    started = time.perf_counter()
+def _probe_path_mtu(targets: tuple[str, ...] = PROBE_TARGETS) -> tuple[int | None, str, int, str]:
+    """最多两次可达性确认，加上覆盖 221 个候选 MTU 的八次二分。"""
+    deadline = time.perf_counter() + TOTAL_BUDGET
     attempts = 0
-    target = ""
-    last_error = ""
+    #: 最近一次无结论的探测属于哪种情况。区分它是必要的：小包已通、大包超时
+    #: 说明链路在静默丢弃大包（PMTU 黑洞的典型特征），而"目标压根不回 ICMP"
+    #: 只是环境限制。两者混成一句「无 ICMP 响应」会把前者的线索抹掉。
+    last_reason = "no_icmp"
 
-    for candidate in PROBE_TARGETS:
-        if time.perf_counter() - started > TOTAL_BUDGET:
-            last_error = t("check.mtu.skip.budget")
-            break
+    def probe(ip: str, payload: int) -> bool | None:
+        nonlocal attempts, last_reason
+        remaining = deadline - time.perf_counter()
+        if remaining <= 0 or attempts >= MAX_PROBES:
+            last_reason = "budget"
+            return None
         attempts += 1
-        if _df_probe(candidate, REACH_PAYLOAD, deadline=started + TOTAL_BUDGET).received > 0:
-            target = candidate
+        stats = _netprobe.ping(ip, count=1, wait_ms=900, payload=payload,
+                               df=True, timeout=min(2.0, remaining))
+        if time.perf_counter() >= deadline:
+            last_reason = "budget"
+            return None
+        if stats.frag_blocked:
+            return False  # Windows 可能把分片差错报文也算作已接收
+        if stats.ok and not stats.unreachable:
+            return True
+        last_reason = "large_timeout" if stats.timed_out else "no_icmp"
+        return None
+
+    for target in targets:
+        if probe(target, REACH_PAYLOAD):
             break
-        last_error = t("check.mtu.skip.no_icmp", ip=candidate)
+    else:
+        return None, "", attempts, t("check.mtu.skip.no_target")
 
-    if not target:
-        return None, "", attempts, last_error or t("check.mtu.skip.no_target")
-
-    # ---- 二分：上界取 1473，使标准以太网的 1472 也落在收敛区间内 ----
     low, high = PROBE_MIN_PAYLOAD - 1, PROBE_MAX_PAYLOAD + 1
-    best: int | None = None
-    deadline = started + TOTAL_BUDGET
-
-    while high - low > 1 and attempts < MAX_PROBES and time.perf_counter() < deadline:
+    while high - low > 1:
         mid = (low + high) // 2
-        attempts += 1
-        if _df_probe(target, mid, deadline=deadline).received > 0:
-            best = mid
+        passed = probe(target, mid)
+        if passed is None:
+            return None, target, attempts, _skip_reason(last_reason, attempts, deadline, target)
+        if passed:
             low = mid
         else:
             high = mid
-
-    if best is None:
+    if low < PROBE_MIN_PAYLOAD:
         return None, target, attempts, t("check.mtu.skip.too_small", n=PROBE_MIN_PAYLOAD)
-    return best + IP_ICMP_OVERHEAD, target, attempts, ""
+    return low + IP_ICMP_OVERHEAD, target, attempts, ""
 
 
-def _df_probe(target: str, payload: int,
-              *, deadline: float | None = None) -> _netprobe.PingStats:
-    """带 DF 标志的单次 ping。
+def _skip_reason(last_reason: str, attempts: int, deadline: float, target: str) -> str:
+    """把「这次探测为什么没有结论」翻译成给人看的原因。
 
-    「需要分片」是明确的否定结论，直接返回；而单包丢失既可能是包太大，也可能是链路抖动。
-    对这种没有任何回复的情况重试一次，避免把随机丢包误判成路径 MTU 上限——
-    误判会把结论压低 20~40 字节，直接影响「是否建议修改 MTU」这个动作。
-    重试要占用额外时间，因此仅在时间预算还够时进行。
+    预算耗尽优先于具体现象：已经没时间了，就不该再说"目标不回 ICMP"，
+    那会让用户以为是对方禁 ping，而实际是本地探测预算用完了。
     """
-    stats = _netprobe.ping(target, count=1, wait_ms=900, payload=payload, df=True, timeout=2.0)
-    if stats.received == 0 and not stats.frag_blocked:
-        if deadline is not None and deadline - time.perf_counter() < 2.4:
-            return stats
-        retry = _netprobe.ping(target, count=1, wait_ms=900, payload=payload,
-                               df=True, timeout=2.0)
-        if retry.received > 0 or retry.frag_blocked:
-            return retry
-    return stats
+    if last_reason == "budget" or attempts >= MAX_PROBES or time.perf_counter() >= deadline:
+        return t("check.mtu.skip.budget")
+    if last_reason == "large_timeout":
+        return t("check.mtu.skip.large_timeout")
+    return t("check.mtu.skip.no_icmp", ip=target)
 
 
 def _mtu_from_netsh(ctx: DiagnosticContext, iface: str) -> tuple[int, str]:
-    """网卡 MTU 读取失败的兜底：解析 `netsh interface ipv4 show subinterfaces`。"""
-    rc, out = ctx.cmd(("netsh", "interface", "ipv4", "show", "subinterfaces"), timeout=15)
-    if rc != 0 or not out:
+    """列顺序为 MTU、状态、接收字节、发送字节、接口全名。"""
+    if not iface:
         return 0, t("value.not_read")
-    for line in out.splitlines():
-        if iface and iface in line:
-            for token in line.split():
-                if token.isdigit() and 500 <= int(token) <= 9000:
-                    return int(token), t("value.netsh_subifaces")
+    rc, out = ctx.cmd(("netsh", "interface", "ipv4", "show", "subinterfaces"), timeout=15)
+    if rc == 0:
+        for line in out.splitlines():
+            fields = line.strip().split(None, 4)
+            if len(fields) != 5 or fields[-1].casefold() != iface.casefold():
+                continue
+            # 前四列是纯数字列（MTU / 状态 / 收发字节）。只校验第一列会把
+            # 「1500 x 1 2 网卡名」这类脏行也当成合法数据。
+            # 上限放宽到 65535：9014 巨帧网卡是真实存在的配置。
+            if (all(f.isdecimal() for f in fields[:4])
+                    and 500 <= int(fields[0]) <= 65535):
+                return int(fields[0]), t("value.netsh_subifaces")
     return 0, t("value.not_read")
 
 

@@ -56,7 +56,7 @@ def extract_best_mtu(report: Any) -> int | None:
         evidence = getattr(r, "evidence", None) or {}
         for key in ("measured_mtu", "best_mtu", "probed_mtu", "path_mtu"):
             val = evidence.get(key)
-            if isinstance(val, int) and not isinstance(val, bool) and 1200 <= val <= 1500:
+            if isinstance(val, int) and not isinstance(val, bool) and 1280 <= val <= 1500:
                 return val
     return None
 

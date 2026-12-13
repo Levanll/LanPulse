@@ -157,7 +157,9 @@ class HostsCleanBadLinesAction(BaseAction):
                 f"行号映射可能不一致，已中止写入（原文件未被修改）"
             )
 
-        pw.atomic_write(pw.HOSTS_PATH, new_text)
+        # HOSTS 专用写入通道：DNS Client / 安全软件持读句柄时 os.replace 会
+        # 返回 WinError 5，write_hosts_file 内部先重试、再回退原地覆写。
+        pw.write_hosts_file(pw.HOSTS_PATH, new_text)
         result.finished_at = pw.now()
         result.message = f"已删除 {len(drop)} 条异常记录，其余内容原样保留"
         for entry in analysis.suspicious[:10]:
@@ -271,7 +273,7 @@ class HostsRestoreDefaultAction(BaseAction):
             if hashlib.sha256(raw).hexdigest() != self._original_hash:
                 raise RuntimeError("备份后 HOSTS 已改变，拒绝覆盖")
             before = _parse(raw.decode("utf-8", errors="surrogateescape"))
-            pw.atomic_write(pw.HOSTS_PATH, DEFAULT_HOSTS_TEXT)
+            pw.write_hosts_file(pw.HOSTS_PATH, DEFAULT_HOSTS_TEXT)
         result.finished_at = pw.now()
         result.message = f"HOSTS 已恢复为系统默认模板（清除 {len(before.entries)} 条映射）"
         result.detail.append("已写入 Windows 默认模板（CRLF 行尾，UTF-8 无 BOM）")
@@ -331,7 +333,7 @@ def save_hosts_text(store: Any, new_text: str):
     store.save(session)
 
     before = _parse(_read_hosts())
-    pw.atomic_write(pw.HOSTS_PATH, new_text)
+    pw.write_hosts_file(pw.HOSTS_PATH, new_text)
     result = ActionResult(
         action_id="hosts.save_text",
         state=_State.APPLIED,

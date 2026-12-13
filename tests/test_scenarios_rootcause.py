@@ -21,11 +21,11 @@ from core.scenarios import SCENARIOS, all_scenarios, checks_for, get_scenario  #
 
 def _r(check_id: str, sev: Severity, summary: str = "x",
        metrics: list[Metric] | None = None,
-       action_ids: list[str] | None = None) -> CheckResult:
+       action_ids: list[str] | None = None, evidence: dict | None = None) -> CheckResult:
     return CheckResult(
         check_id=check_id, title=f"check.{check_id}.title",
         category="c", severity=sev, summary=summary,
-        metrics=metrics or [], action_ids=action_ids or [],
+        metrics=metrics or [], action_ids=action_ids or [], evidence=evidence or {},
     )
 
 
@@ -85,7 +85,7 @@ class TestRootCause:
         assert rc.confidence == "high"
 
     def test_hosts_hijack_detected(self):
-        a = analyze([_r("hosts", Severity.CRITICAL, "2 条劫持记录")])
+        a = analyze([_r("hosts", Severity.CRITICAL, "2 条劫持记录", evidence={"hijacked": [{}, {}]})])
         assert [x.rule_id for x in a.root_causes] == ["hosts_hijack"]
         assert a.root_causes[0].action_ids == ["hosts.clean_bad_lines"]
 
@@ -138,7 +138,7 @@ class TestRootCause:
     def test_rule_ordering_by_weight(self):
         """安全问题（HOSTS 劫持）应排在体验问题（缓冲膨胀）之前。"""
         results = [
-            _r("hosts", Severity.CRITICAL, "劫持"),
+            _r("hosts", Severity.CRITICAL, "劫持", evidence={"hijacked": [{}]}),
             _r("bufferbloat", Severity.WARN, "F 级"),
         ]
         ids = [rc.rule_id for rc in analyze(results).root_causes]
@@ -146,7 +146,7 @@ class TestRootCause:
 
     def test_analysis_actions_deduped(self):
         results = [
-            _r("hosts", Severity.CRITICAL, "劫持"),
+            _r("hosts", Severity.CRITICAL, "劫持", evidence={"hijacked": [{}]}),
             _r("dns_hijack", Severity.CRITICAL, "污染"),
         ]
         acts = analyze(results).actions()

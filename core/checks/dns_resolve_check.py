@@ -22,21 +22,16 @@ from ..context import DiagnosticContext
 from ..i18n import t
 from ..i18n_args import resolve_args as _resolve_args
 from ..models import CheckResult, Metric, Severity
+from ..region import RegionProfile
 from . import _netprobe
 
-# 探测域名：全部为国内可直连的大站，覆盖不同 CDN 与省份调度，容错性最好。
+# 旧调用方引用的默认域名，实际检测由区域剖面决定。
 PROBE_DOMAINS = ("www.baidu.com", "www.qq.com", "www.taobao.com", "www.bilibili.com")
 
 # 单域名超时 2 秒 / 整轮 8 秒：再慢也已经超过「用户能感知」的阈值，
 # 继续等下去只会拖长体检总时长而不改变结论。
 PER_DOMAIN_TIMEOUT = 2.0
 TOTAL_BUDGET = 8.0
-
-# RTT 分级（同一次查询，含本地缓存命中）。本地 DNS 缓存命中通常 <5ms，
-# 走路由器转发 5~30ms，出省出口 30~80ms；超过 150ms 用户开始能感觉到「网页慢半拍」。
-EXCELLENT_MS = 60.0
-NORMAL_MS = 150.0
-SLOW_MS = 400.0
 
 # 解析结果指向这些地址时，浏览器一定打不开站点：典型 HOSTS 屏蔽或 DNS 劫持特征。
 BLOCKING_TARGETS = {"0.0.0.0", "127.0.0.1", "::1", "::", "255.255.255.255"}
@@ -86,9 +81,10 @@ class DnsResolveCheck:
                 summary_key="check.dns_resolve.summary_skipped",
             )
 
+        profile = ctx.profile
         started = time.perf_counter()
         probes: list[_Probe] = []
-        for name in PROBE_DOMAINS:
+        for name in profile.resolve_domains:
             remaining = TOTAL_BUDGET - (time.perf_counter() - started)
             if remaining <= 0.2:
                 break
@@ -131,7 +127,7 @@ class DnsResolveCheck:
                                   ok=p.ok))
         if avg is not None:
             metrics.append(Metric("metric.avg_resolve_ms", t("value.ms", n=f"{avg:.0f}"),
-                                  _grade_text(avg), ok=avg < NORMAL_MS))
+                                  t(_grade_key(avg, profile)), ok=avg <= profile.resolve_normal_ms))
             metrics.append(Metric("metric.min_max_ms",
                                   f"{min(times):.0f}ms / {max(times):.0f}ms"))
 
@@ -144,17 +140,17 @@ class DnsResolveCheck:
             actions.append("dns.flush_cache")
         else:
             # ---- 慢 ----
-            if avg is not None and avg > SLOW_MS:
+            if avg is not None and avg > profile.resolve_slow_ms:
                 severity = _worse(severity, Severity.CRITICAL)
                 problems.append(
                     t("check.dns_resolve.problem.avg_very_slow", ms=f"{avg:.0f}"))
                 advice.append(t("check.dns_resolve.advice.switch_public"))
                 actions.append("dns.set_public")
-            elif avg is not None and avg > NORMAL_MS:
+            elif avg is not None and avg > profile.resolve_normal_ms:
                 severity = _worse(severity, Severity.WARN)
                 problems.append(t("check.dns_resolve.problem.avg_slow",
-                                  ms=f"{avg:.0f}", limit=f"{NORMAL_MS:.0f}"))
-                advice.append(t("check.dns_resolve.advice.try_ali_tencent"))
+                                  ms=f"{avg:.0f}", limit=f"{profile.resolve_normal_ms:.0f}"))
+                advice.append(t("check.dns_resolve.advice.switch_public"))
                 actions.append("dns.set_public")
             # ---- 部分失败 ----
             if failed and len(failed) < len(probes):
@@ -166,7 +162,12 @@ class DnsResolveCheck:
             if bad:
                 severity = _worse(severity, Severity.CRITICAL if len(bad) >= HIJACK_CRITICAL_COUNT
                                   else Severity.WARN)
-                names = t("sep.list").join(f"{p.name}→{p.addresses[0]}" for p in bad[:4])
+                # 展示的必须是"命中的那个屏蔽地址"，不能盲取第一个：
+                # 一个域名可能同时解析出正常地址与 0.0.0.0，取首位会显示成
+                # 「www.example.com→203.0.113.5」这种自相矛盾的证据。
+                names = t("sep.list").join(
+                    f"{p.name}→{next((a for a in p.addresses if a in BLOCKING_TARGETS), p.addresses[0])}"
+                    for p in bad[:4])
                 problems.append(t("check.dns_resolve.problem.hijacked",
                                   n=len(bad), names=names))
                 advice.append(t("check.dns_resolve.advice.check_hosts"))
@@ -187,8 +188,8 @@ class DnsResolveCheck:
             else:
                 detail_lines.append(t("check.dns_resolve.detail.fail",
                                       name=p.name, err=p.error))
-        ok_key, ok_args = _ok_summary(avg, ok)
-        summary_text = t(ok_key, **_resolve_args(ok_args))
+        ok_key, ok_args = _ok_summary(avg, ok, profile)
+        summary_text = t("sep.summary").join(problems) if problems else t(ok_key, **_resolve_args(ok_args))
         return CheckResult(
             check_id=self.check_id,
             title=self.title,
@@ -204,8 +205,9 @@ class DnsResolveCheck:
             evidence={
                 "probes": [p.to_dict() for p in probes],
                 "avg_ms": avg,
-                "thresholds": {"excellent": EXCELLENT_MS, "normal": NORMAL_MS,
-                               "slow": SLOW_MS, "per_domain_timeout": PER_DOMAIN_TIMEOUT,
+                "thresholds": {"excellent": profile.resolve_excellent_ms,
+                               "normal": profile.resolve_normal_ms,
+                               "slow": profile.resolve_slow_ms, "per_domain_timeout": PER_DOMAIN_TIMEOUT,
                                "total_budget": TOTAL_BUDGET},
                 "hijacked": [{"name": p.name, "addresses": p.addresses} for p in bad],
             },
@@ -332,21 +334,17 @@ def _rc_text(rc: int) -> str:
     return t(_RC_KEYS.get(rc, "rc.unknown"))
 
 
-def _grade_text(avg: float) -> str:
-    return t(_grade_key(avg))
-
-
-def _grade_key(avg: float) -> str:
+def _grade_key(avg: float, profile: RegionProfile) -> str:
     """返回等级对应的 i18n key（而非译文）。
 
     用于 summary_args：渲染时会按当前语言解析，
     否则英文界面里会残留中文的「优秀/良好」。
     """
-    if avg < EXCELLENT_MS:
+    if avg <= profile.resolve_excellent_ms:
         return "grade.excellent"
-    if avg < NORMAL_MS:
+    if avg <= profile.resolve_normal_ms:
         return "grade.normal"
-    if avg < SLOW_MS:
+    if avg <= profile.resolve_slow_ms:
         return "grade.slow"
     return "grade.very_slow"
 
@@ -363,12 +361,12 @@ def _unique(items: list[str]) -> list[str]:
     return seen
 
 
-def _ok_summary(avg: float | None, ok: list[_Probe]) -> tuple[str, dict]:
+def _ok_summary(avg: float | None, ok: list[_Probe], profile: RegionProfile) -> tuple[str, dict]:
     if avg is None:
         return "check.dns_resolve.summary_ok_noms", {"n": len(ok)}
     # grade 同样传 key，避免英文界面里出现中文等级词
     return ("check.dns_resolve.summary_ok",
-            {"n": len(ok), "ms": f"{avg:.0f}", "grade": _grade_key(avg)})
+            {"n": len(ok), "ms": f"{avg:.0f}", "grade": _grade_key(avg, profile)})
 
 
 __all__ = ["DnsResolveCheck", "PROBE_DOMAINS"]

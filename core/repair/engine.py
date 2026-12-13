@@ -297,7 +297,7 @@ class RepairEngine:
             if missing:
                 if action_id == "mtu.optimize" and "target_mtu" in missing:
                     raise ValueError(
-                        "mtu.optimize 需要 target_mtu 参数（1200-1500），当前为 None；"
+                        "mtu.optimize 需要 target_mtu 参数（1280-1500），当前为 None；"
                         "该参数应由 mtu 检测项的实测结果提供"
                     )
                 raise ValueError(
@@ -662,7 +662,10 @@ def create_manual_backup(store: BackupStore, ctx: Any) -> BackupSession:
     # 手工备份的目的不是改 MTU，而是记录当前值以便将来核对。
     try:
         primary = ctx.primary
-        if primary is not None and primary.mtu:
+        # 虚拟/隧道网卡的 MTU 由隧道协议决定，回滚层（rollback_items_of_kind
+        # 的 mtu 分支）会拒绝把值写回这类网卡。为它记一条 _rollback_mtu
+        # 永远拒绝恢复的条目，只会让用户看到"有备份却还原不了"的孤儿项。
+        if primary is not None and not primary.is_virtual and primary.mtu:
             store.capture_state(
                 session,
                 key=f"mtu:{primary.interface_guid}",

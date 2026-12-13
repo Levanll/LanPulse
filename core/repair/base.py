@@ -276,6 +276,30 @@ def require_primary(ctx: Any) -> pw.AdapterInfo:
     return primary
 
 
+def virtual_primary_blocked(ctx: Any) -> tuple[bool, str]:
+    """当前上网网卡是虚拟/隧道适配器时，返回 (False, 原因)。
+
+    为什么需要它（而不是只靠 require_primary 抛异常）：`execute()` 的规则是
+    「任一动作备份失败即整轮中止」。require_primary 在 backup() 里抛异常确实
+    能挡住修改，但代价是同批其它**与主网卡无关**的动作（例如 dns.flush_cache）
+    一起被中止——用户勾了 5 项，因为 VPN 占了主网卡就一项都不执行。
+
+    所以"作用对象就是主网卡"的动作必须把不可用判定提前到 plan() 的
+    available() 探针里：跳过这一项并说明原因，其余动作照常执行。
+
+    `primary is None` 时必须放行（返回 True）：真正缺网卡的情况由 backup()
+    里的 require_primary 显式报错，那是"现场事实"，不该被探针静默吞成跳过。
+    """
+    primary = getattr(ctx, "primary", None)
+    if primary is not None and getattr(primary, "is_virtual", False):
+        return (
+            False,
+            f"当前上网网卡「{primary.name}」为虚拟/隧道适配器，"
+            "为避免破坏 VPN 或虚拟机配置已跳过",
+        )
+    return True, ""
+
+
 def adapter_by_guid(guid: str) -> pw.AdapterInfo | None:
     """按 GUID 重新采集并定位网卡。
 
@@ -643,4 +667,5 @@ __all__ = [
     "risk_of",
     "run_or_raise",
     "tcp_value",
+    "virtual_primary_blocked",
 ]
