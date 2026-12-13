@@ -1,7 +1,7 @@
 # 交接文档（HANDOFF）
 
 > 面向：接手继续开发的新会话
-> 2026-12-13 复核。v1.3.3 包含专项修复，以及原计划 v1.4.0 的部分修复、回滚与运行时加固。其余诊断准确度工作留到后续版本。
+> 2026-12-13 复核。v1.4.0 是诊断准确度专项发布，包含报告/根因统一评分、区域感知负载源与安全加固。发布基线已从 v1.3.3 推进到 v1.4.0。
 >
 > 新备份记录动作归属。旧会话无法区分同类动作时不自动单条恢复，缺少 SHA-256 的旧注册表快照拒绝自动导入。NetBIOS 只恢复已明确记录的原值。WinHTTP 保持原样，历史动作 ID `proxy.restore_auto` 只关闭 WinINET 静态代理。DHCP 续租无法保证取回原租约。缺失 HOSTS 仅支持同卷重建与撤销，撤销时保留模板副本，文件有变化则拒绝。
 >
@@ -10,11 +10,12 @@
 > 2026-12-13 实机复核：v1.4.0 诊断准确度与修复回滚已在本机（管理员 + 无 VPN 及带 VPN 单项）完成实机闭环复验。实机 14 项全检中 13 项产出实测结论（`mtu` 实测 `1492 == 1492`、`firewall` 准确检出全关、`bufferbloat` 因测速源不可达安全报 `skip`）；`8` 个可自动验证的修复动作（`dns.set_public` / `dns.flush_cache` / `proxy.reset` / `firewall.ensure_enabled` / `tcp.autotuning` / `netbios.disable_public` / `mtu.optimize` / `hosts.clean_bad_lines`）全部通过「构造→修复→校验→回滚→复原」零差异闭环。发布前仍请单独检查安装、卸载、UAC、旧备份迁移与高风险动作。
 > v1.4.0 诊断专项（含 `hosts` 写入 `WinError 5` 读锁回退修复）：主网卡优先选择总跃点数最低的活动默认路由，同分优先物理网卡，且过滤 `0.0.0.0` on-link 路由；MTU 仅在 1280 至 1500 范围内收敛后报告，区分大包超时与无 ICMP；DNS 的公网结果不相交不单独触发告警，首选回环时跳过对照；负载测试合计最多读取 24 MiB，要求至少两个与下载重叠的时延样本；HOSTS 写入使用 `pw.write_hosts_file()`（先重试原子替换，被系统读锁 `WinError 5/32` 拦截时才对已存在常规非符号链接文件回退原地覆写）。
 > v1.4.0 独立复审修复（9 项）：虚拟/隧道主网卡的动作在 `plan()` 阶段优雅跳过，不再因一项备份失败中止整批；默认路由采集排除 on-link `0.0.0.0`；DNS 报文解析校验响应标志并支持标签+压缩指针混合名称，UDP 只采信目标源地址且受总 deadline 约束；`dns_slow` 在链路 INFO/上游异常/缺测三档下给出不同置信度与动作，且不吞掉被屏蔽的解析结果；MTU 大包超时单独文案、netsh 解析支持 9014 巨帧；网页分层计时修掉 0ms 假失败、超预算仍发包、全站证书失败漏报与慢层文案/动作不一致；负载线程重连封顶 8 次并有备用 ping 目标；TCP 启发式指标不再写错对象、网关禁 ICMP 时丢包率中性；`/32` 点对点接口不再误报网关不同网段。
-> 当前发布基线：LanPulse v1.3.3。线上版本以 [GitHub 最新正式版](https://github.com/Levanll/LanPulse/releases/latest) 为准。
+> 当前发布基线：LanPulse v1.4.0。线上版本以 [GitHub 最新正式版](https://github.com/Levanll/LanPulse/releases/latest) 为准。
 > 最新提交：以 `git log -1` 为准（不在此写死哈希——写死的值每提交一次就落后，本文件已因此过时过两次）
 > 仓库：https://github.com/Levanll/LanPulse
 >
-> **v1.3.2 已发布**：回滚状态上报缺陷修复（四处同源）+ 门禁加固（见第七节）。
+> **v1.4.0 已发布**：诊断准确度专项 + 缓冲膨胀多 CA 区域感知负载源与预算保护（见第七节）。
+> 缓冲膨胀负载源按区域剖面选择（`core/checks/bufferbloat_check.py` 的 `_load_urls(profile)`）：`cn` 剖面用 `CN_LOAD_URLS`（华为云 / 清华 TUNA / 腾讯 dldir1 / Cloudflare），其它剖面用 `LOAD_URLS`（Cloudflare 优先）。全部候选必须是 `https://`，证书校验保持标准验证、不得关闭。单源起速等待 `READY_TIMEOUT = 3.5s`，整个负载阶段总预算 `TOTAL_LOAD_BUDGET = 14.0s`，跨源合计读取上限 24 MiB；全部源失败时返回 `Severity.SKIP`，`evidence` 同时带 `tried_urls` 与 `load_errors`。
 > 工作目录：`D:\Documents\deepseek-harness\default-workspace\lanpulse`
 
 ---
@@ -31,7 +32,7 @@
 
 技术栈：Python 3.12 + PySide6 6.8 + PyInstaller 6.22（onedir）+ Inno Setup 6.7.3。
 
-**规模**：14 项检测 / 6 个场景 / 10 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1417 条双语文案 / 290 项测试。
+**规模**：14 项检测 / 6 个场景 / 10 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1417 条双语文案 / 293 项测试。
 
 ---
 
@@ -45,7 +46,7 @@ cd D:\Documents\deepseek-harness\default-workspace\lanpulse
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（290 项）
+# 全量测试（293 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -115,7 +116,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     290 项
+├── tests/                     293 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -266,9 +267,9 @@ Release 正文采用「先中文 → `---` 分隔 → 再英文」，与仓库 A
 
 ```
 docs/release-notes/
-├── v1.3.3.md           中文
-├── v1.3.3.en.md        英文
-└── v1.3.3.merged.md    合并稿（实际推送到 GitHub 的内容）
+├── v1.4.0.md           中文
+├── v1.4.0.en.md        英文
+└── v1.4.0.merged.md    合并稿（实际推送到 GitHub 的内容）
 ```
 
 改发布说明**不要**去网页上直接编辑，改源稿再重推：
@@ -326,7 +327,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 290 项 |
+| 单元 | `pytest tests -q` | 293 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -339,7 +340,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build_installer.ps1 -Fresh
 
 # 2. 静默安装到临时目录
 $tmp = "$env:TEMP\lp_test"
-Start-Process release\LanPulse-1.3.3-Setup.exe `
+Start-Process release\LanPulse-1.4.0-Setup.exe `
   -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=`"$tmp`"" -Wait
 
 # 3. 启动，确认无崩溃、窗口标题为「LanPulse - 网络体检与一键修复」

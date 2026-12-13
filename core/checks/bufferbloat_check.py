@@ -31,6 +31,12 @@ PING_TIMEOUT = 1.2
 LOAD_SECONDS = 6.0
 #: 沿用原来三个源合计的流量上限，跨源共用预算。
 LOAD_MAX_BYTES = 24 * 1024 * 1024
+#: 单源起速等待上限（秒）。源迟迟不给出首批字节时不能一直占着预算，
+#: 否则一个被墙的域名就能吃掉整个负载阶段。
+READY_TIMEOUT = 3.5
+#: 负载阶段总预算（秒）。跨源共享：任何来源都从这里扣时间，
+#: 用完即停止尝试，绝不能让"换源重试"把体检拖成几十秒。
+TOTAL_LOAD_BUDGET = 14.0
 
 #: 评级阈值（增量毫秒）。参考行业通用的 bufferbloat 分级。
 GRADE_BOUNDS = (
@@ -135,10 +141,36 @@ class _Loader(threading.Thread):
 
 
 # 只读不落盘。优先使用 HTTPS，禁止以无负载的空闲样本评级。
+#
+# 为什么要按区域给不同候选：
+# 国内到 Cloudflare / 境外 CDN 的路径常年抖动（实测经常整段 20-40% 丢包），
+# 单源失败会让整项误报 SKIP。CN 剖面下先用国内多 CA 镜像（华为云用
+# GlobalSign、清华 TUNA 用 Let's Encrypt、腾讯 dldir1 用 DigiCert），
+# 任一条可用即可测出真实排队延迟；Cloudflare 仍留在末位兜底跨境场景。
+#
+# 证书校验一律保持标准 HTTPS 验证：关闭校验等于让中间人决定测量结果。
+CN_LOAD_URLS = (
+    "https://mirrors.huaweicloud.com/ubuntu/dists/noble/universe/binary-amd64/Packages.gz",
+    "https://mirrors.tuna.tsinghua.edu.cn/ubuntu/dists/noble/universe/binary-amd64/Packages.gz",
+    "https://dldir1.qq.com/weixin/Windows/WeChatSetup.exe",
+    "https://speed.cloudflare.com/__down?bytes=20000000",
+)
+
+# 非 CN 区域的默认顺序：Cloudflare anycast 就近，国内镜像反而跨洋。
 LOAD_URLS = (
     "https://speed.cloudflare.com/__down?bytes=20000000",
+    "https://mirrors.huaweicloud.com/ubuntu/dists/noble/universe/binary-amd64/Packages.gz",
     "https://dldir1.qq.com/weixin/Windows/WeChatSetup.exe",
 )
+
+
+def _load_urls(profile) -> tuple[str, ...]:
+    """按区域剖面挑选负载源顺序。
+
+    保持 LOAD_URLS 这个模块常量名不变：外部脚本与非 CN 剖面仍按它取候选，
+    区域差异只通过这一个入口体现。
+    """
+    return CN_LOAD_URLS if getattr(profile, "key", "") == "cn" else LOAD_URLS
 
 #: 负载至少要读到的字节数。低于这个量说明下载没真跑起来，
 #: 此时测得的"低延迟"毫无意义，必须报 SKIP 而不是给评级。
@@ -201,19 +233,29 @@ class BufferbloatCheck:
         used_url = ""
         tried_urls = []
         remaining = LOAD_MAX_BYTES
-        for url in LOAD_URLS:
+        # 预算与逐源错误都只在这里记账：SKIP 时要把"试过谁、为什么失败"
+        # 原样交出去，否则用户只看到"不可用"，无从判断是环境限制还是源失效。
+        load_deadline = time.perf_counter() + TOTAL_LOAD_BUDGET
+        load_errors: dict[str, str] = {}
+        for url in _load_urls(profile):
+            budget_left = load_deadline - time.perf_counter()
+            if budget_left < 1.5:
+                break
             if remaining < MIN_LOAD_BYTES:
                 break
             tried_urls.append(url)
-            trial = _Loader(url, LOAD_SECONDS, remaining)
+            trial = _Loader(url, min(LOAD_SECONDS, budget_left), remaining)
             trial.start()
             samples = []
             try:
-                if trial.ready.wait(timeout=LOAD_SECONDS) and trial.bytes_read >= MIN_LOAD_BYTES:
+                if (trial.ready.wait(timeout=min(READY_TIMEOUT, budget_left))
+                        and trial.bytes_read >= MIN_LOAD_BYTES):
                     samples = _sample_rtts(target, domain, count=3, loader=trial)
             finally:
                 trial.stop()
                 trial.join(timeout=2.5)
+            if trial.error:
+                load_errors[url] = trial.error
             if trial.is_alive():
                 break  # 旧连接未退出时不能启动第二个负载
             remaining -= trial.bytes_read
@@ -235,7 +277,7 @@ class BufferbloatCheck:
                     "这不是网络故障，只是该测试在当前环境不可用——\n"
                     "为避免给出虚假的「A 级」，本项标记为跳过。"
                 ),
-                evidence={"tried_urls": tried_urls},
+                evidence={"tried_urls": tried_urls, "load_errors": load_errors},
             )
 
         loaded_avg = sum(loaded) / len(loaded)
@@ -305,4 +347,8 @@ class BufferbloatCheck:
         )
 
 
-__all__ = ["BufferbloatCheck", "_grade_key", "GRADE_BOUNDS"]
+__all__ = [
+    "BufferbloatCheck", "_grade_key", "GRADE_BOUNDS",
+    "CN_LOAD_URLS", "LOAD_URLS", "_load_urls",
+    "READY_TIMEOUT", "TOTAL_LOAD_BUDGET",
+]

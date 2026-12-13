@@ -1,7 +1,7 @@
 {
-  "version": "1.3.3",
+  "version": "1.4.0",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "修复体检超时与修复页异常，补齐 DNS 和 HOSTS 确认，加强离线模式与备份校验。旧注册表快照可能需要人工核对。",
-  "notes_en": "Fixes scan timeouts and repair UI errors. Adds confirmation for DNS and HOSTS changes, stricter offline behavior and backup checks. Older registry snapshots may need manual review.",
+  "notes_zh": "统一报告与根因的健康评分，主网卡按总跃点数选择并优先物理网卡；修复 DNS/TCP 异常摘要、MTU 1280-1500 精确探测与区域感知 DNS 劫持检测；网页分层计时复用 DNS 与连接回退；缓冲膨胀要求负载与延迟采样重叠并接入多 CA 区域感知 HTTPS 负载源；安全侧拦截虚拟/VPN 主网卡修改与 /32 点对点接口误判，修复 Windows 11 下 HOSTS 写入 WinError 5。",
+  "notes_en": "Unified health scoring across report and root-cause engine, primary adapter chosen by total route cost with physical adapters preferred; fixes DNS/TCP summary accuracy, precise MTU 1280-1500 probing and region-aware DNS hijack detection; web layered timing reuses DNS and connection fallback; bufferbloat now requires overlapping load and latency samples and uses region-aware multi-CA HTTPS sources; safety side blocks virtual/VPN primary-adapter changes and /32 point-to-point false alarms, and fixes HOSTS writes failing with WinError 5 on Windows 11.",
   "mandatory": false
 }

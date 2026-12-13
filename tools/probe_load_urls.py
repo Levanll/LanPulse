@@ -11,18 +11,19 @@ import urllib.error
 import urllib.request
 
 CANDIDATES = [
-    # 国内云厂商镜像（大文件，稳定）
-    "https://mirrors.aliyun.com/ubuntu-releases/24.04/ubuntu-24.04.1-desktop-amd64.iso",
-    "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-releases/24.04/ubuntu-24.04.1-desktop-amd64.iso",
-    "https://mirrors.ustc.edu.cn/ubuntu-releases/24.04/ubuntu-24.04.1-desktop-amd64.iso",
-    "https://mirror.nju.edu.cn/ubuntu-releases/24.04/ubuntu-24.04.1-desktop-amd64.iso",
-    # 电信/联通测速文件
-    "http://speed.cloudflare.com/__down?bytes=10000000",
-    "https://speed.cloudflare.com/__down?bytes=10000000",
-    # 微信安装包 CDN（参考项目也用这个）
+    # 国内云厂商镜像的 Ubuntu 24.04 LTS 索引包。
+    # 为什么不再用 24.04.1 的 ISO 路径：发行点更新会把旧 ISO 从 Releases
+    # 目录撤下（实测返回 404），而 dists/noble 的 Packages.gz 随 LTS 周期
+    # 长期有效；单个约 20MB，持续读取足够制造排队。
+    "https://mirrors.huaweicloud.com/ubuntu/dists/noble/universe/binary-amd64/Packages.gz",
+    "https://mirrors.tuna.tsinghua.edu.cn/ubuntu/dists/noble/universe/binary-amd64/Packages.gz",
+    "https://mirrors.aliyun.com/ubuntu/dists/noble/universe/binary-amd64/Packages.gz",
+    "https://mirrors.cloud.tencent.com/ubuntu/dists/noble/universe/binary-amd64/Packages.gz",
+    # 微信安装包 CDN（参考项目也用这个，证书链为 DigiCert）
     "https://dldir1.qq.com/weixin/Windows/WeChatSetup.exe",
-    # 阿里云 OSS 公开测试对象
-    "https://mirrors.aliyun.com/deepin/releases/23/deepin-desktop-community-23-amd64.iso",
+    # 跨境测速文件。LanPulse 严格要求 HTTPS，不再保留明文 HTTP 回退：
+    # 明文通道允许中间人改写内容，测出来的延迟不代表真实链路。
+    "https://speed.cloudflare.com/__down?bytes=10000000",
 ]
 
 MAX_SECONDS = 4.0
@@ -71,7 +72,7 @@ def main() -> int:
         print("推荐（按速度排序）：")
         for url, speed in good:
             print(f"  {speed:5.1f} MB/s  {url}")
-        print("\n建议把最快的两个写进 LOAD_URLS，并保留一个 http:// 作为回退")
+        print("\n建议把最快的两个写进 LOAD_URLS / CN_LOAD_URLS（全部使用 https://）")
     else:
         print("没有可用的负载源。缓冲膨胀测试应改为 SKIP，而不是给出虚假的 A 级。")
     return 0 if good else 1

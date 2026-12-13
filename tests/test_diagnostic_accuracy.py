@@ -882,3 +882,112 @@ def test_write_hosts_file_rejects_symlink_and_missing_fallback(tmp_path, monkeyp
     monkeypatch.setattr(pw.os.path, "islink", lambda _path: True)
     with pytest.raises(ValueError):
         pw.write_hosts_file(str(target), "x")
+
+# --------------------------------------------------------------------------- #
+# 缓冲膨胀负载源：多 CA 区域感知 + 预算保护
+#
+# 现场缺陷：CN 剖面原先只挂 Cloudflare 与腾讯两条源——前者跨境常被整段
+# 丢包，后者一旦失效就无路可走；两条都失败时整项报 SKIP，而报告只说
+# "无法产生有效下载负载"，看不出是源失效还是本机限制。以下三项只替换
+# _Loader / _sample_rtts / perf_counter，不发起任何真实网络请求。
+# --------------------------------------------------------------------------- #
+
+
+def test_bufferbloat_load_urls_are_region_aware_and_https_only():
+    """CN 剖面先用国内多 CA 镜像；其它区域先走 Cloudflare；全部必须 HTTPS。"""
+    cn = load._load_urls(get_profile("cn"))
+    assert cn == load.CN_LOAD_URLS
+    cloudflare = next(i for i, u in enumerate(cn) if "speed.cloudflare.com" in u)
+    huawei = next(i for i, u in enumerate(cn) if "mirrors.huaweicloud.com" in u)
+    tuna = next(i for i, u in enumerate(cn) if "mirrors.tuna.tsinghua.edu.cn" in u)
+    # 国内镜像必须排在跨境源之前，否则等于把最可能失败的那条放进首选
+    assert huawei < cloudflare and tuna < cloudflare
+
+    for profile in (get_profile("us"), get_profile("hk"), None):
+        urls = load._load_urls(profile)
+        assert urls == load.LOAD_URLS
+        assert "speed.cloudflare.com" in urls[0]
+
+    # 严格 HTTPS：明文候选等于让中间人决定测量结果
+    candidates = load.CN_LOAD_URLS + load.LOAD_URLS
+    assert all(u.startswith("https://") for u in candidates)
+
+
+def _fake_loader(failing=(), on_start=None):
+    """按 URL 决定成败的 _Loader 替身。完全不联网，也不启动线程。"""
+
+    class _Fake:
+        def __init__(self, url, seconds, limit):
+            self.url = url
+            self.seconds = seconds
+            self.limit = limit
+            self.ready = SimpleNamespace(wait=lambda timeout=None: True)
+            self.error = ""
+            self.bytes_read = load.MIN_LOAD_BYTES
+            if url in failing:
+                self.error = "SSLError: certificate verify failed"
+                self.bytes_read = 0
+
+        def start(self):
+            if on_start is not None:
+                on_start()
+
+        def stop(self):
+            pass
+
+        def join(self, timeout=None):
+            pass
+
+        def is_alive(self):
+            return False
+
+    return _Fake
+
+
+def test_bufferbloat_falls_back_after_ssl_error_and_records_skip_errors(monkeypatch):
+    """首源证书失败要平滑回退到第二源；全部失败时 SKIP 必须交代试过谁。"""
+    profile = get_profile("cn")
+    urls = load._load_urls(profile)
+
+    def sample(host, domain, count=load.PING_COUNT, loader=None):
+        return [10.0, 12.0] if loader is None else [30.0, 32.0, 31.0]
+
+    monkeypatch.setattr(load, "_sample_rtts", sample)
+
+    # 1) 首源证书失败 → 回退到第二源并给出评级
+    monkeypatch.setattr(load, "_Loader", _fake_loader(failing=(urls[0],)))
+    r = load.BufferbloatCheck().run(SimpleNamespace(profile=profile, allow_probe=True))
+    assert r.severity is not Severity.SKIP
+    assert r.evidence["load_url"] == urls[1]
+    assert r.evidence["grade"] in {"A", "B", "C", "D", "F"}
+
+    # 2) 全部源都报错 → SKIP，并把 tried_urls / load_errors 一起交出去
+    monkeypatch.setattr(load, "_Loader", _fake_loader(failing=urls))
+    skipped = load.BufferbloatCheck().run(
+        SimpleNamespace(profile=profile, allow_probe=True))
+    assert skipped.severity is Severity.SKIP
+    assert skipped.evidence["tried_urls"]
+    assert set(skipped.evidence["load_errors"]) == set(skipped.evidence["tried_urls"])
+    assert all("SSLError" in msg for msg in skipped.evidence["load_errors"].values())
+
+
+def test_bufferbloat_respects_total_load_budget(monkeypatch):
+    """总预算耗尽后不再尝试后续 URL，并安全降级为 SKIP。"""
+    profile = get_profile("cn")
+    clock = [0.0]
+    monkeypatch.setattr(load.time, "perf_counter", lambda: clock[0])
+    monkeypatch.setattr(load.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(load, "_sample_rtts",
+                        lambda host, domain, count=load.PING_COUNT, loader=None:
+                        [10.0, 12.0])
+
+    def burn():
+        # 单个源就把整个负载阶段预算烧掉：后续源必须直接放弃
+        clock[0] += load.TOTAL_LOAD_BUDGET + 0.1
+
+    monkeypatch.setattr(load, "_Loader", _fake_loader(failing=load._load_urls(profile),
+                                                     on_start=burn))
+    r = load.BufferbloatCheck().run(SimpleNamespace(profile=profile, allow_probe=True))
+
+    assert r.severity is Severity.SKIP
+    assert r.evidence["tried_urls"] == [load.CN_LOAD_URLS[0]]
