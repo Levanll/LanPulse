@@ -421,7 +421,7 @@ Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) fi
 
 ### Reporting a bug
 
-Check [existing issues](https://github.com/Levanll/LanPulse/issues) first. Attaching an **HTML report exported from the app** speeds diagnosis up dramatically — **Export** lives on the Reports & logs page, and the report contains only your network configuration and check results, no personal data.
+Check [existing issues](https://github.com/Levanll/LanPulse/issues) first. Include your LanPulse version, Windows version, and steps to reproduce. In a public issue, share only relevant, redacted check results or log excerpts. Do not upload raw reports or full logs.
 
 ### Credits
 
@@ -442,7 +442,7 @@ Check [existing issues](https://github.com/Levanll/LanPulse/issues) first. Attac
 | Does it phone home? | Two cases. **Checkup**: DNS queries and ICMP/TCP probes. **Update check**: only after you enable it, a GET for a version file (`latest.json`). Neither carries any machine information — no account, no device ID, no usage stats |
 | What does the update check leak? | The request carries only a fixed `User-Agent: LanPulse/<version>`. Any HTTPS request lets the server see your IP; that is transport reality, not data this app collects. Off by default |
 | Does it use the network? | Only diagnostic DNS queries and ICMP/TCP probes, used to time resolution and reachability. They carry no machine information. Verify with a packet capture |
-| Does the report contain personal data? | Only your network configuration (adapter names, IPs, DNS, MTU…) and check results. It includes the hostname — **review before sharing** |
+| What device and network details can the report include? | Reports are generated locally but can include hostnames, IP addresses, adapter names, and gateway details. **Share only relevant, redacted excerpts in public issues** |
 | Where does data live? | All under `%LOCALAPPDATA%\LanPulse\`: `backups\`, `logs\app.log`, `logs\audit.jsonl`, `settings.json` |
 | How do I remove everything? | Delete the program folder, then `%LOCALAPPDATA%\LanPulse\`. **Make sure you no longer need a rollback first** |
 | Can I turn probing off? | Yes. **Settings → Scanning → Allow network probing** disables every check that needs the internet; only local configuration is inspected |

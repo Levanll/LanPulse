@@ -154,7 +154,10 @@ refactor: 重构（不改变行为）
 - Windows 版本（`winver`）
 - LanPulse 版本
 - 是否以管理员运行
-- **在软件内导出的诊断报告**（报告与日志页 → 导出 HTML），它包含完整证据
+- 问题描述和复现步骤
+- 相关检测结果或日志片段（可选，分享前请脱敏）
+
+请勿在公开 Issue 上传原始报告或完整日志。
 
 ---
 
@@ -191,4 +194,5 @@ $env:PYTHONPATH="."
 and what the impact was.
 
 **Reporting bugs:** include your Windows build, LanPulse version, whether it ran
-as administrator, and the exported diagnostic report (Reports & Logs → Export HTML).
+as administrator, and steps to reproduce. In public issues, share only relevant,
+redacted check results or log excerpts. Do not upload raw reports or full logs.
