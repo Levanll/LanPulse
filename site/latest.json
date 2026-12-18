@@ -1,7 +1,7 @@
 {
-  "version": "1.6.9",
+  "version": "1.6.10",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "未识别主网卡时，IPv4 DNS 配置显示无法确认，不再误报没有 DNS 或建议修改配置；已发现的活跃 IPv6 DNS 仍会显示。本机回环 TCP 53 只报告连接结果，不推断 UDP 或 DNS 解析能力，也不据此建议修改 DNS。明确的无效地址仍按原规则提示。",
-  "notes_en": "If no primary adapter is identified, IPv4 DNS configuration is reported as unverified rather than absent, and LanPulse does not recommend changes on that basis. Configured IPv6 DNS on active adapters remains visible. The TCP check on local loopback port 53 reports only the connection result; it does not infer UDP or DNS resolution or recommend changing DNS based on TCP alone. Warnings for explicit invalid addresses remain unchanged.",
+  "notes_zh": "DNS 读取缺失或结果格式异常时，体检现在区分「配置未知」和「确认没有配置」。只有确认主网卡的 IPv4 和 IPv6 DNS 都为空，才保留无配置告警。不会仅因读取结果不全而建议改 DNS；已发现的 IPv6 配置仍会显示，明确无效的 IPv4 地址仍按原规则提示。修复和回滚流程不变。",
+  "notes_en": "Missing or unreadable DNS data no longer means that there are no DNS servers configured. The no-configuration warning is now shown only when both IPv4 and IPv6 DNS are confirmed empty on the primary adapter. Incomplete evidence alone does not trigger a DNS change suggestion. Detected IPv6 configuration remains visible, and explicitly invalid IPv4 addresses are still flagged. Repair and rollback procedures are unchanged.",
   "mandatory": false
 }
