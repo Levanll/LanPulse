@@ -251,7 +251,7 @@ class DnsPage(QWidget):
         if servers:
             for ip in servers:
                 vendor = DNS_VENDORS.get(ip, t("dns.owner.custom"))
-                self.cur_body.addWidget(kv_row(ip, vendor, ok=(ip in DNS_VENDORS)))
+                self.cur_body.addWidget(kv_row(ip, vendor, ok=(ip in DNS_VENDORS), plain_text=True))
         else:
             empty = evidence.get("ipv4_confirmed_empty") is True
             key = ("status.not_configured" if empty
@@ -272,7 +272,7 @@ class DnsPage(QWidget):
                     continue
                 v6.append(raw)
             if v6:
-                self.cur_body.addWidget(kv_row(t("metric.dns_servers_ipv6"), ", ".join(v6)))
+                self.cur_body.addWidget(kv_row(t("metric.dns_servers_ipv6"), ", ".join(v6), plain_text=True))
 
         iface = evidence.get("interface") or evidence.get("interface_alias")
         if isinstance(iface, str) and iface and evidence.get("primary_identified") is not False:

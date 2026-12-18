@@ -110,6 +110,7 @@ class DnsIPv6ConfigTests(unittest.TestCase):
             i18n.set_language("en")
             state = State()
             page = DnsPage(state)
+            scoped_v6 = "fe80::1%<br>synthetic"
             for mode in ("unknown", "empty", "v6", "failed", "no-primary"):
                 evidence = {"interface":"<synthetic adapter>", "servers":[]}
                 severity = Severity.SKIP
@@ -117,7 +118,7 @@ class DnsIPv6ConfigTests(unittest.TestCase):
                     evidence |= {"ipv4_confirmed_empty":True,"ipv6_confirmed_empty":True}
                     severity = Severity.CRITICAL
                 if mode == "v6":
-                    evidence["ipv6_configured"] = [{"interface":"Lab","servers":["2001:db8::53"]}]
+                    evidence["ipv6_configured"] = [{"interface":"Lab","servers":["2001:db8::53", scoped_v6]}]
                 if mode == "no-primary":
                     evidence["primary_identified"] = False
                 result = CheckResult(check_id="dns_server", title="Synthetic DNS", category="DNS",
@@ -137,11 +138,18 @@ class DnsIPv6ConfigTests(unittest.TestCase):
                                      i18n.t("check.dns_server.value_configuration_unknown"))
                     assert (empty in texts) == (mode == "empty")
                     assert (unknown in texts) == (mode != "empty")
-                    assert ("2001:db8::53" in texts) == (mode == "v6")
+                    ipv6_labels = [label for label in labels if scoped_v6 in label.text()]
+                    assert bool(ipv6_labels) == (mode == "v6")
+                    if ipv6_labels:
+                        assert ipv6_labels[0].text() == f"2001:db8::53, {scoped_v6}"
+                        assert ipv6_labels[0].textFormat() == Qt.TextFormat.PlainText
                     raw = [label for label in labels if label.text()=="<synthetic adapter>"]
                     assert bool(raw) == (mode not in {"failed","no-primary"})
                     if raw:
                         assert raw[0].textFormat() == Qt.TextFormat.PlainText
+            state.report_changed.emit(DiagnosticReport(results=[]))
+            assert page.cur_body.count() == 1
+            assert page.cur_body.itemAt(0).widget().text() == i18n.t("page.dns.not_included")
         finally:
             if page is not None:
                 page.close()
