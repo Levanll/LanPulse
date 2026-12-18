@@ -93,7 +93,7 @@ class TestResultRetranslation:
             summary_args={"ip": "1.2.3.4", "prefix": 24, "mode": "value.static"},
         )
 
-    def test_summary_follows_language(self):
+    def test_summary_follows_language(self, monkeypatch):
         from app.ui.i18n_ui import tr_result_summary
 
         orig = i18n.get_language()
@@ -109,6 +109,73 @@ class TestResultRetranslation:
         # 嵌套的 value.* key 必须被翻译，不能露出原始 key
         assert "value.static" not in zh
         assert "value.static" not in en
+        self._check_audit_page_language_switch(monkeypatch)
+
+    def _check_audit_page_language_switch(self, monkeypatch):
+        from PySide6.QtCore import QObject, Qt, Signal
+        from PySide6.QtWidgets import QApplication
+        from app.ui.pages import report as page_module
+        from core.models import DiagnosticReport
+
+        class State(QObject):
+            report_changed = Signal(object)
+            report = DiagnosticReport(host="<synthetic>", elevated=False)
+
+        audit = [
+            {"event": "repair", "target": "synthetic repair", "ok": True},
+            {"event": "rollback", "target": "synthetic rollback", "ok": False},
+            {"event": "backup", "target": "synthetic backup", "ok": None},
+        ]
+        reads = []
+
+        def read(limit):
+            reads.append(limit)
+            return audit
+
+        monkeypatch.setattr(page_module, "read_audit", read)
+        app = QApplication.instance() or QApplication(["report-language-test", "-platform", "offscreen"])
+        orig = i18n.get_language()
+        page = None
+        try:
+            i18n.set_language("zh")
+            state = State()
+            page = page_module.ReportPage(state)
+            page.filter.setCurrentIndex(2)
+            page.table.selectRow(0)
+            assert page.filter.currentText() == i18n.t("report.filter.rollback")
+            assert page.table.rowCount() == 1
+            assert page.table.item(0, 3).text() == i18n.t("report.fail")
+            detail = page.audit_detail.toPlainText()
+            assert "synthetic rollback" in detail
+            for language in ("en", "zh"):
+                i18n.set_language(language)
+                page.retranslate()
+                assert page.filter.currentIndex() == 2 and page.table.rowCount() == 1
+                assert page.filter.currentText() == i18n.t("report.filter.rollback")
+                assert page.table.horizontalHeaderItem(3).text() == i18n.t("report.col_result")
+                assert page.audit_count.text() == i18n.t("report.count", n=1)
+                assert page.table.item(0, 3).text() == i18n.t("report.fail")
+                assert page.table.currentRow() == 0 and page.audit_detail.toPlainText() == detail
+                assert i18n.t("report.summary_unelevated") in page.report_summary.text()
+                assert "<synthetic>" in page.report_summary.text()
+                assert page.report_summary.textFormat() == Qt.TextFormat.PlainText
+            i18n.set_language("en")
+            page.retranslate()
+            for index, event, severity in ((0, "repair", "report.ok"),
+                                           (1, "repair", "report.ok"),
+                                           (3, "backup", None)):
+                page.filter.setCurrentIndex(index)
+                assert page.table.rowCount() == (3 if index == 0 else 1)
+                assert page.table.item(0, 1).text() == event
+                assert page.table.item(0, 3).text() == (i18n.t(severity) if severity else "—")
+            assert not page.audit_detail.toPlainText()
+            assert reads == [300]  # Retranslation must not reread local audit data.
+        finally:
+            if page is not None:
+                page.close()
+                page.deleteLater()
+                app.processEvents()
+            i18n.set_language(orig)
 
     def test_no_placeholder_leaks(self):
         from app.ui.i18n_ui import tr_result_summary

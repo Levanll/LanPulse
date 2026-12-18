@@ -293,6 +293,7 @@ class Card(QFrame):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(16, 13, 16, 13)
         outer.setSpacing(8)
+        self.subtitle_label: QLabel | None = None
 
         if title:
             head = QHBoxLayout()
@@ -308,10 +309,10 @@ class Card(QFrame):
             head.addWidget(self.head_tail)
             outer.addLayout(head)
             if subtitle:
-                sub = QLabel(subtitle)
-                sub.setObjectName("Caption")
-                sub.setWordWrap(True)
-                outer.addWidget(sub)
+                self.subtitle_label = QLabel(subtitle)
+                self.subtitle_label.setObjectName("Caption")
+                self.subtitle_label.setWordWrap(True)
+                outer.addWidget(self.subtitle_label)
         else:
             self.title_label = QLabel("")
             self.head_tail = QWidget()
