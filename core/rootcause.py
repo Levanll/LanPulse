@@ -125,10 +125,21 @@ def _dns_upstream_is_healthy(severities: tuple[Severity, Severity]) -> bool:
     return all(severity in (Severity.OK, Severity.INFO) for severity in severities)
 
 
+def _has_multiple_ipv4_default_route_candidates(results: dict[str, CheckResult]) -> bool:
+    gateway = results.get("gateway")
+    if gateway is None or gateway.failed:
+        return False
+    routes = gateway.evidence.get("default_routes")
+    return isinstance(routes, list) and len(routes) > 1
+
+
 def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
     """Aggregate report suggestions, not manually selected repair actions."""
     results = {result.check_id: result for result in report.results}
-    allow_slow_dns_switch = _dns_upstream_is_healthy(_dns_upstream_severities(results))
+    allow_slow_dns_switch = (
+        _dns_upstream_is_healthy(_dns_upstream_severities(results))
+        and not _has_multiple_ipv4_default_route_candidates(results)
+    )
     seen: dict[str, None] = {}
     for result in report.problems():
         for action in result.action_ids:
@@ -162,7 +173,12 @@ def _rule_dns_slow(results: dict[str, CheckResult]) -> RootCause | None:
     evidence = [r.summary]
     if r.detail:
         evidence.append(r.detail.splitlines()[0])
-    if _dns_upstream_is_healthy(upstream):
+    if _dns_upstream_is_healthy(upstream) and _has_multiple_ipv4_default_route_candidates(results):
+        # 多候选不扣网关分，但也不因此扩大公共 DNS 修复建议的范围。
+        confidence = Confidence.MEDIUM
+        excluded = []
+        action_ids = []
+    elif _dns_upstream_is_healthy(upstream):
         confidence = Confidence.HIGH
         excluded = ["链路与网关均正常，可排除物理链路问题"]
         # 链路正常时，换公共 DNS 是有效且低风险的手段。

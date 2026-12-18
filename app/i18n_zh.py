@@ -493,8 +493,8 @@ CATALOG: dict[str, str] = {
     "metric.profile_firewall": "{profile}防火墙",
     "metric.route_count": "默认路由条数",
     "metric.adapter_gateway": "网卡上报网关",
-    "metric.active_gateway": "生效网关",
-    "metric.multi_gateway": "多默认网关",
+    "metric.active_gateway": "显示跃点数最低的候选网关",
+    "metric.multi_gateway": "IPv4 默认路由候选数",
     "metric.gateway_latency": "网关延迟",
     "metric.gateway_loss": "网关丢包率",
     "metric.file_path": "文件路径",
@@ -729,7 +729,7 @@ CATALOG: dict[str, str] = {
     "check.gateway.problem.gw_icmp": "网关 {gw} 未响应 ping"
                                      "（多数路由器默认禁 ICMP，属正常配置，不代表链路故障）",
     "check.gateway.summary_ok": "默认网关 {gw} 配置正常",
-    "check.gateway.summary_ok_extra": "默认网关 {gw} 配置正常，另有 {n} 条备用默认路由",
+    "check.gateway.summary_ok_extra": "候选网关 {gw} 的显示跃点数最低，另有 {n} 条候选路由；实际出口未验证",
     "check.gateway.summary_ok_nogw": "路由表无可解析的默认网关，但网卡已上报网关",
     "check.gateway.advice.no_route": "检查网卡是否拿到网关；必要时重新获取 IP 地址",
     "check.gateway.advice.high_metric": "默认路由 metric 偏高，"

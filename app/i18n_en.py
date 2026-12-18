@@ -528,8 +528,8 @@ CATALOG: dict[str, str] = {
     "metric.profile_firewall": "{profile} firewall",
     "metric.route_count": "Default routes",
     "metric.adapter_gateway": "Gateway reported by adapter",
-    "metric.active_gateway": "Effective gateway",
-    "metric.multi_gateway": "Multiple default gateways",
+    "metric.active_gateway": "Candidate gateway with lowest displayed metric",
+    "metric.multi_gateway": "IPv4 default-route candidate count",
     "metric.gateway_latency": "Gateway latency",
     "metric.gateway_loss": "Gateway packet loss",
     "metric.file_path": "File path",
@@ -792,8 +792,8 @@ CATALOG: dict[str, str] = {
     "check.gateway.problem.gw_icmp": "Gateway {gw} did not answer ping (most routers block ICMP by "
                                      "default; that is normal and not a link failure)",
     "check.gateway.summary_ok": "Default gateway {gw} is configured correctly",
-    "check.gateway.summary_ok_extra": "Default gateway {gw} is configured correctly, plus {n} "
-                                      "backup default route(s)",
+    "check.gateway.summary_ok_extra": "Candidate gateway {gw} has the lowest displayed metric; {n} other "
+                                      "candidate route(s). Actual egress not verified.",
     "check.gateway.summary_ok_nogw": "The routing table has no parseable default gateway, but the "
                                      "adapter reports one",
     "check.gateway.advice.no_route": "Check whether the adapter received a gateway; reacquire the "
