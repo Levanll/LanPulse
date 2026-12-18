@@ -1,7 +1,7 @@
 {
-  "version": "1.6.14",
+  "version": "1.6.15",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "Windows 防火墙状态缺失、无法识别或互相矛盾时，标为未核实，不再误报全部关闭或建议全局启用。读取 TCP/IP 参数失败时，也不再判定协议栈损坏或建议重置。明确读到的关闭状态和受限的 TCP 自动调节仍会提示；修复执行、备份与回滚不变。",
-  "notes_en": "Missing, unrecognized, or conflicting Windows Firewall states are reported as unverified, not as all profiles disabled. A failed TCP/IP settings read no longer implies stack damage or recommends a reset. Confirmed disabled profiles and explicitly restricted TCP auto-tuning remain visible. Repair execution, backups, and rollback are unchanged.",
+  "notes_zh": "修复、回滚或保存 HOSTS 后，如果设置可能已经变更，上一轮体检会标为历史并保留查看和导出。基于旧报告的修复建议暂停使用，修复页可主动点「重新体检」，沿用当前场景和联网设置。不会自动重扫；演练、未写入的中止和全部跳过不触发此提示。",
+  "notes_en": "When settings may have changed after a repair, rollback, or HOSTS save, the previous checkup is marked historical but remains available to view and export. Suggestions based on it are paused. Use Run another checkup on the repair page to rescan with the current scenario and network settings. Nothing rescans automatically; dry runs, pre-write aborts, and entirely skipped operations do not mark the report historical.",
   "mandatory": false
 }
