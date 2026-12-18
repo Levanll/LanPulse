@@ -523,7 +523,7 @@ CATALOG: dict[str, str] = {
     "metric.interface": "Active adapter",
     "metric.dns_count": "DNS server count",
     "metric.config_mode": "Configuration mode",
-    "metric.loopback_dns": "Local DNS listener",
+    "metric.loopback_dns": "Local loopback TCP port 53",
     "metric.dns_route": "DNS route",
     "metric.dns_owner": "DNS owner",
     "metric.dhcp_issued": "Provided by DHCP",
@@ -835,9 +835,7 @@ CATALOG: dict[str, str] = {
                                        "so only hostnames hard-coded in HOSTS can be resolved",
     "check.dns_server.problem.invalid_addr": "The DNS configuration contains an invalid address "
                                              "{ip}",
-    "check.dns_server.problem.loopback": "DNS points to the local loopback address {ip}, but "
-                                         "nothing is listening on port 53, so lookups fail "
-                                         "immediately",
+    "check.dns_server.problem.loopback": "TCP connection to local {ip}:53 did not succeed; UDP and DNS responses were not verified",
     "check.dns_server.problem.too_many": "{n} DNS servers are configured; too many slows down "
                                          "failover when a lookup fails",
     "check.dns_server.problem.overseas": "All DNS servers are overseas; direct lookups from China "
@@ -847,18 +845,17 @@ CATALOG: dict[str, str] = {
                                             "ask IT for the internal DNS addresses",
     "check.dns_server.advice.invalid_addr": "Set DNS to automatic, or enter a public server "
                                             "(223.5.5.5)",
-    "check.dns_server.advice.loopback": "Leftover entries usually come from uninstalled proxy or "
-                                        "accelerator software; switching to automatic fixes it",
     "check.dns_server.advice.too_many": "Two commonly used DNS servers are enough",
     "check.dns_server.advice.overseas": "If pages feel slow, try Alibaba 223.5.5.5 or Tencent "
                                         "119.29.29.29",
     'metric.dns_servers_ipv4_count': 'IPv4 DNS count',
     'metric.dns_servers_ipv6': 'IPv6 DNS addresses',
     'check.dns_server.note.ipv6_unverified': '{interface}: configured addresses only; reachability not tested',
+    'check.dns_server.summary_no_primary': 'No primary adapter was identified; its IPv4 DNS configuration could not be verified',
     'check.dns_server.summary_ipv6_unverified': 'No IPv4 DNS found; IPv6 DNS is configured but reachability was not tested',
-    'check.dns_server.note.loopback_skipped': 'Probing disabled; listener at local DNS {ip} was not checked',
-    "check.dns_server.note.loopback_on": "a service answers on {ip}:53",
-    "check.dns_server.note.loopback_off": "nothing answers on {ip}:53",
+    "check.dns_server.note.loopback_skipped": "Probes disabled; TCP connection to {ip}:53 was not checked",
+    "check.dns_server.note.loopback_on": "TCP connection to {ip}:53 succeeded; no DNS query was sent",
+    "check.dns_server.note.loopback_off": "TCP connection to {ip}:53 did not succeed; UDP was not checked",
     "check.dns_server.note.overseas": "direct lookups to overseas DNS from China can exceed 100ms",
     "check.dns_server.note.owner_custom": "{n} of them are not well-known public DNS",
     "check.dns_server.note.owner_known": "all are well-known public DNS",

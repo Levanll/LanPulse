@@ -65,9 +65,16 @@ class DnsOfflineTests(unittest.TestCase):
         self.assertIs(result.severity, Severity.WARN)
         self.assertIn("dns.restore_dhcp", result.action_ids)
 
-    def test_enabled_loopback_keeps_existing_diagnosis(self):
-        for listening, expected in ((True, Severity.INFO), (False, Severity.WARN)):
+    def test_loopback_tcp_result_alone_cannot_offer_dns_repair(self):
+        for listening in (True, False):
             with self.subTest(listening=listening):
                 result, probe = self.check(True, ["127.0.0.53"], listening)
                 probe.assert_called_once_with("127.0.0.53")
-                self.assertIs(result.severity, expected)
+                self.assertIs(result.severity, Severity.INFO)
+                self.assertEqual(result.advice, [])
+                self.assertEqual(result.action_ids, [])
+                metric = next(m for m in result.metrics if m.name == "metric.loopback_dns")
+                self.assertIs(metric.ok, True if listening else None)
+        mixed, _ = self.check(True, ["127.0.0.53", "0.0.0.0"], False)
+        self.assertIs(mixed.severity, Severity.WARN)
+        self.assertIn("dns.restore_dhcp", mixed.action_ids)
