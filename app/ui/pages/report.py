@@ -25,6 +25,20 @@ from app.ui.theme import T, mono_font, ui_font
 from app.ui.widgets import Card, Panel
 
 
+_FILTERS = (
+    ("report.filter.all", None),
+    ("report.filter.repair", ("repair", "action")),
+    ("report.filter.rollback", ("rollback",)),
+    ("report.filter.backup", ("backup", "hosts_edit")),
+)
+_COLUMNS = ("report.col_time", "report.col_event", "report.col_target", "report.col_result")
+_EXPORTS = (
+    ("html", "btn.export_html", "report.tip_html"),
+    ("json", "btn.export_json", "report.tip_json"),
+    ("text", "btn.export_text", "report.tip_text"),
+)
+
+
 class ReportPage(QWidget):
     request_export = Signal(str)        # fmt: html / json / text
 
@@ -35,6 +49,8 @@ class ReportPage(QWidget):
         self._build()
         self.state.report_changed.connect(self.on_report)
         self.refresh_audit()
+        if self.state.report is not None:
+            self.on_report(self.state.report)
 
     def _build(self) -> None:
         root = QVBoxLayout(self)
@@ -49,22 +65,21 @@ class ReportPage(QWidget):
         root.addLayout(head)
 
         # ---- 报告导出 ----
-        card = Card(t("report.export_title"), t("report.export_sub"))
+        card = self.export_card = Card(t("report.export_title"), t("report.export_sub"))
         self.report_summary = QLabel(t("dashboard.not_scanned"))
         self.report_summary.setObjectName("Caption")
+        self.report_summary.setTextFormat(Qt.TextFormat.PlainText)
         self.report_summary.setWordWrap(True)
         card.body.addWidget(self.report_summary)
 
         btns = QHBoxLayout()
         btns.setSpacing(9)
-        for fmt, label, tip in (
-            ("html", t("btn.export_html"), t("report.tip_html")),
-            ("json", t("btn.export_json"), t("report.tip_json")),
-            ("text", t("btn.export_text"), t("report.tip_text")),
-        ):
-            b = QPushButton(label)
+        self.export_buttons = {}
+        for fmt, label, tip in _EXPORTS:
+            b = QPushButton(t(label))
+            self.export_buttons[fmt] = b
             b.setObjectName("Ghost")
-            b.setToolTip(tip)
+            b.setToolTip(t(tip))
             b.clicked.connect(lambda _=False, f=fmt: self.request_export.emit(f))
             btns.addWidget(b)
         btns.addStretch(1)
@@ -79,7 +94,7 @@ class ReportPage(QWidget):
         # ---- 审计流水 ----
         audit_card = Panel()
         top = QHBoxLayout()
-        title = QLabel(t("report.audit_title"))
+        title = self.audit_title = QLabel(t("report.audit_title"))
         title.setFont(ui_font(11, QFont.Weight.DemiBold))
         title.setStyleSheet(f"color:{T.TEXT};")
         top.addWidget(title)
@@ -89,7 +104,8 @@ class ReportPage(QWidget):
         top.addStretch(1)
 
         self.filter = QComboBox()
-        self.filter.addItems(["全部事件", "修复执行", "回滚", "备份"])
+        for key, events in _FILTERS:
+            self.filter.addItem(t(key), events)
         self.filter.currentIndexChanged.connect(self._apply_filter)
         top.addWidget(self.filter)
 
@@ -100,7 +116,7 @@ class ReportPage(QWidget):
         audit_card.body.addLayout(top)
 
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["时间", "事件", "操作", "结果"])
+        self.table.setHorizontalHeaderLabels([t(key) for key in _COLUMNS])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -163,27 +179,51 @@ class ReportPage(QWidget):
         ts = time.strftime("%Y-%m-%d %H:%M:%S",
                            time.localtime(report.finished_at or report.started_at))
         self.report_summary.setText(
-            f"最近一次体检：{ts}｜主机 {report.host}｜共 {len(report.results)} 项检测｜"
-            f"健康分 {report.score}｜发现 {problems} 个问题"
-            + ("" if report.elevated else "｜以普通权限运行，部分项目未检测")
+            t("report.summary", time=ts, host=report.host, n=len(report.results),
+              score=report.score, k=problems)
+            + ("" if report.elevated else t("report.summary_unelevated"))
         )
+
+    def retranslate(self) -> None:
+        self.export_card.set_title(t("report.export_title"))
+        if self.export_card.subtitle_label is not None:
+            self.export_card.subtitle_label.setText(t("report.export_sub"))
+        for fmt, label, tip in _EXPORTS:
+            self.export_buttons[fmt].setText(t(label))
+            self.export_buttons[fmt].setToolTip(t(tip))
+        self.feedback_button.setText(t("report.feedback.preview"))
+        self.audit_title.setText(t("report.audit_title"))
+        self.btn_refresh.setText(t("btn.refresh"))
+        for i, (key, _) in enumerate(_FILTERS):
+            self.filter.setItemText(i, t(key))
+        self.table.setHorizontalHeaderLabels([t(key) for key in _COLUMNS])
+        self.audit_count.setText(t("report.count", n=self.table.rowCount()))
+        # Change display text in place: do not reread the audit or reset selection.
+        for row in range(self.table.rowCount()):
+            rec = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+            self.table.item(row, 3).setText(self._result_label(rec.get("ok")))
+        if self.state.report is not None:
+            self.on_report(self.state.report)
+        else:
+            self.report_summary.setText(t("dashboard.not_scanned"))
+
+    @staticmethod
+    def _result_label(ok: object) -> str:
+        return t("report.ok") if ok is True else (t("report.fail") if ok is False else "—")
 
     def refresh_audit(self) -> None:
         self._audit = read_audit(300)
         self._apply_filter()
 
     def _apply_filter(self) -> None:
-        mode = self.filter.currentText()
-        data = self._audit
-        if mode == "修复执行":
-            data = [r for r in data if r.get("event") in ("repair", "action")]
-        elif mode == "回滚":
-            data = [r for r in data if r.get("event") == "rollback"]
-        elif mode == "备份":
-            data = [r for r in data if r.get("event") in ("backup", "hosts_edit")]
+        events = self.filter.currentData()
+        data = self._audit if events is None else [r for r in self._audit if r.get("event") in events]
 
+        # A filter or refresh changes the displayed row identities.
+        self.table.clearSelection()
+        self.audit_detail.clear()
         self.table.setRowCount(len(data))
-        self.audit_count.setText(f"｜{len(data)} 条记录")
+        self.audit_count.setText(t("report.count", n=len(data)))
         for row, rec in enumerate(data):
             it = QTableWidgetItem(str(rec.get("ts_text", ""))[5:])
             it.setFont(mono_font(8))
@@ -198,8 +238,7 @@ class ReportPage(QWidget):
             self.table.setItem(row, 2, QTableWidgetItem(str(desc)[:120]))
 
             ok = rec.get("ok")
-            label = "成功" if ok is True else ("失败" if ok is False else "—")
-            res = QTableWidgetItem(label)
+            res = QTableWidgetItem(self._result_label(ok))
             res.setForeground(QColor(T.ACCENT if ok is True
                                      else (T.DANGER if ok is False else T.TEXT_FAINT)))
             self.table.setItem(row, 3, res)
@@ -208,6 +247,7 @@ class ReportPage(QWidget):
     def _on_audit_select(self) -> None:
         rows = self.table.selectionModel().selectedRows()
         if not rows:
+            self.audit_detail.clear()
             return
         item = self.table.item(rows[0].row(), 0)
         if item is None:
