@@ -831,8 +831,7 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.dns_server.title": "DNS server configuration",
     "check.dns_server.category": "DNS",
-    "check.dns_server.problem.no_dns": "Adapter “{interface}” has no IPv4 DNS server configured, "
-                                       "so only hostnames hard-coded in HOSTS can be resolved",
+    "check.dns_server.problem.no_dns": "Adapter “{interface}” has no IPv4 or IPv6 DNS servers configured",
     "check.dns_server.problem.invalid_addr": "The DNS configuration contains an invalid address "
                                              "{ip}",
     "check.dns_server.problem.loopback": "TCP connection to local {ip}:53 did not succeed; UDP and DNS responses were not verified",
@@ -853,6 +852,10 @@ CATALOG: dict[str, str] = {
     'check.dns_server.note.ipv6_unverified': '{interface}: configured addresses only; reachability not tested',
     'check.dns_server.summary_no_primary': 'No primary adapter was identified; its IPv4 DNS configuration could not be verified',
     'check.dns_server.summary_ipv6_unverified': 'No IPv4 DNS found; IPv6 DNS is configured but reachability was not tested',
+    "check.dns_server.summary_ipv4_unknown_ipv6_configured": "IPv4 DNS configuration is unverified; IPv6 DNS is configured but reachability was not tested",
+    "check.dns_server.summary_ipv6_unknown": "No IPv4 DNS is configured; IPv6 DNS configuration is unverified",
+    "check.dns_server.summary_configuration_unknown": "DNS configuration on the primary adapter is unverified",
+    "check.dns_server.value_configuration_unknown": "Unverified",
     "check.dns_server.note.loopback_skipped": "Probes disabled; TCP connection to {ip}:53 was not checked",
     "check.dns_server.note.loopback_on": "TCP connection to {ip}:53 succeeded; no DNS query was sent",
     "check.dns_server.note.loopback_off": "TCP connection to {ip}:53 did not succeed; UDP was not checked",

@@ -152,6 +152,21 @@ function Get-NetAdapter {
             collect_adapters()
         assert "SYNTHETIC-SNAPSHOT-ERROR" not in str(caught.value)
 
+    # Check the production PowerShell JSON wrapper preserves typed empty DNS
+    # rows versus absent/null properties without printing any real adapter data.
+    synthetic = pw.run_ps_json(r"""
+[pscustomobject]@{
+    Name='synthetic'; Dns=@(
+        [pscustomobject]@{AddressFamily=2; ServerAddresses=[string[]]@()}
+        [pscustomobject]@{AddressFamily=23; ServerAddresses=$null}
+    )
+}
+""", timeout=15, require_output=True)
+    with monkeypatch.context() as patches:
+        patches.setattr(pw, "run_ps_json", lambda *a, **k: synthetic)
+        sample, = collect_adapters()
+        assert sample.dns_v4_confirmed_empty and not sample.dns_v6_confirmed_empty
+
     # Exercise production backup parsing on one real hosted adapter via a
     # read-only command, without logging its alias, IPs, or raw output.
     from core.platform_win import primary_adapter

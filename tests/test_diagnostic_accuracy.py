@@ -369,7 +369,8 @@ def test_mtu_check_never_offers_optimize_for_virtual_or_unreadable_mtu(monkeypat
 
 def test_checks_do_not_offer_primary_mutations_for_virtual_adapter():
     """dns_server / ip / adapter 三个检测项都不为虚拟主网卡挂系统修改动作。"""
-    virtual = _virtual_primary(dns_v4=[], ipv4=[], gateway="")
+    virtual = _virtual_primary(dns_v4=[], ipv4=[], gateway="",
+                               dns_v4_confirmed_empty=True, dns_v6_confirmed_empty=True)
 
     dns_ctx = SimpleNamespace(primary=virtual, adapters=[virtual], allow_probe=False,
                               cmd=Mock(return_value=(1, "")))

@@ -4,7 +4,7 @@
 两者分工明确，避免同一个失败被两处重复报错。
 
 判定口径：
-  * 未识别主网卡 → SKIP；已识别主网卡但无可用 DNS 配置 → CRITICAL；
+  * 配置无法确认 → SKIP；主网卡两类 DNS 均确认为空 → CRITICAL；
   * DNS 指向无效地址 → WARN；回环地址的 TCP 局部检查只作提示；
   * 只配了境外公共 DNS → INFO（国内直连 8.8.8.8 常见 100~300ms，能通但慢）。
 """
@@ -104,13 +104,17 @@ class DnsServerCheck:
         # IPv4 DHCP origin is not DNS source. Disagreeing observers do not confirm it.
         static = (netsh_static.get(interface)
                   if not cim_servers or cim_servers == observed_netsh else None)
-        count_metric = "metric.dns_servers_ipv4_count" if ipv6_configured else "metric.dns_count"
-        metrics.append(Metric(count_metric, str(len(servers)),
-                              t("sep.summary").join(servers) if servers
-                              else t("status.not_configured"),
-                              ok=None if ipv6_configured and not servers
-                              else 0 < len(servers) <= DNS_COUNT_OK_MAX))
-        if servers or not ipv6_configured:
+        # An empty list from absent or malformed input cannot justify a repair.
+        # netsh remains a positive IPv4 fallback, not evidence about IPv6.
+        v4_empty = not servers and getattr(primary, "dns_v4_confirmed_empty", False)
+        v6_empty = not getattr(primary, "dns_v6", ()) and getattr(primary, "dns_v6_confirmed_empty", False)
+        if servers or v4_empty:
+            count_metric = "metric.dns_servers_ipv4_count" if ipv6_configured else "metric.dns_count"
+            metrics.append(Metric(count_metric, str(len(servers)),
+                                  t("sep.summary").join(servers) if servers else t("status.not_configured"),
+                                  ok=None if not servers and (ipv6_configured or not v6_empty)
+                                  else 0 < len(servers) <= DNS_COUNT_OK_MAX))
+        if servers or (v4_empty and v6_empty):
             metrics.append(Metric("metric.config_mode",
                                   t(_dns_mode_key(static, manual_key="value.static_manual"))))
         # 主网卡是 VPN/虚拟网卡时，dns.restore_dhcp 在修复层会被跳过（改了会破坏
@@ -118,14 +122,20 @@ class DnsServerCheck:
         # 注定被跳过的修复项。
         can_fix = not getattr(primary, "is_virtual", False)
 
-        if not servers and ipv6_configured:
+        if not servers and (ipv6_configured or not (v4_empty and v6_empty)):
+            if ipv6_configured:
+                key = ("check.dns_server.summary_ipv6_unverified" if v4_empty
+                       else "check.dns_server.summary_ipv4_unknown_ipv6_configured")
+            else:
+                key = ("check.dns_server.summary_ipv6_unknown" if v4_empty
+                       else "check.dns_server.summary_configuration_unknown")
             return CheckResult(
                 check_id=self.check_id, title=self.title, category=self.category,
-                severity=Severity.SKIP,
-                summary=t("check.dns_server.summary_ipv6_unverified"),
-                summary_key="check.dns_server.summary_ipv6_unverified",
-                metrics=metrics,
-                evidence={"interface": interface, "servers": [], "ipv6_configured": ipv6_configured},
+                severity=Severity.SKIP, summary=t(key), summary_key=key,
+                metrics=metrics, evidence={"interface": interface, "servers": [],
+                                           "ipv6_configured": ipv6_configured,
+                                           "ipv4_confirmed_empty": bool(v4_empty),
+                                           "ipv6_confirmed_empty": bool(v6_empty)},
             )
 
         # ---- 无 DNS ----
@@ -144,7 +154,7 @@ class DnsServerCheck:
         summary_key="" if problems else "check.dns_server.summary_ok",
                 detail="\n".join(
                     t("check.dns_server.detail.iface", name=a.name,
-                      servers=", ".join(a.dns_v4) or t("value.no_dns"))
+                      servers=_display_ipv4(a, servers if a is primary else a.dns_v4))
                     for a in adapters[:10]),
                 metrics=metrics,
                 advice=advice,
@@ -214,7 +224,7 @@ class DnsServerCheck:
                         for ip, owner in labeled]
         detail_lines += [
             t("check.dns_server.detail.iface", name=a.name,
-              servers=", ".join(a.dns_v4) or t("value.no_dns"))
+              servers=_display_ipv4(a, servers if a is primary else a.dns_v4))
             for a in adapters[:8]
         ]
         ok_key, ok_args = _ok_summary(labeled, static)
@@ -241,6 +251,14 @@ class DnsServerCheck:
                 "netsh": {k: v for k, v in netsh_map.items()},
             },
         )
+
+
+def _display_ipv4(adapter: pw.AdapterInfo, servers: list[str]) -> str:
+    if servers:
+        return ", ".join(servers)
+    key = ("value.no_dns" if getattr(adapter, "dns_v4_confirmed_empty", False)
+           else "check.dns_server.value_configuration_unknown")
+    return t(key)
 
 
 def _ipv6_configured(adapters: list[pw.AdapterInfo]) -> list[dict]:
