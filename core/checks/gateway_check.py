@@ -9,7 +9,9 @@
 """
 from __future__ import annotations
 
+import ipaddress
 import re
+from typing import Any
 
 from .. import platform_win as pw
 from ..context import DiagnosticContext
@@ -28,6 +30,84 @@ _ROW_RE = re.compile(
     r"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\S+)\s+(\S+)\s+(\d+)\s*$")
 
 
+# Read only the local active table. Filter after the query so a host simply
+# having no IPv6 default route is distinguishable from collection failure.
+_IPV6_DEFAULT_ROUTES_PS = """
+& {
+  try {
+    $rows = @(Get-NetRoute -PolicyStore ActiveStore -ErrorAction Stop |
+      Where-Object { $_.DestinationPrefix -eq '::/0' } |
+      Select-Object InterfaceIndex, InterfaceAlias, NextHop, RouteMetric)
+    [pscustomobject]@{ observed = $true; rows = $rows }
+  } catch {
+    [pscustomobject]@{ observed = $false; rows = @() }
+  }
+}
+""".strip()
+_IPV6_ROUTE_TIMEOUT = 5.0
+
+
+def _ipv6_route_evidence(data: Any) -> dict:
+    unavailable = {"status": "unavailable", "rows": []}
+    if not isinstance(data, dict) or data.get("observed") is not True:
+        return unavailable
+    raw_rows = data.get("rows")
+    if isinstance(raw_rows, dict):
+        raw_rows = [raw_rows]
+    if not isinstance(raw_rows, list):
+        return unavailable
+    rows = []
+    for raw in raw_rows:
+        if not isinstance(raw, dict):
+            return unavailable
+        index, metric = raw.get("InterfaceIndex"), raw.get("RouteMetric")
+        if type(index) is not int or index <= 0 or type(metric) is not int or metric < 0:
+            return unavailable
+        hop = raw.get("NextHop")
+        if not isinstance(hop, str):
+            return unavailable
+        try:
+            address = ipaddress.IPv6Address(hop)
+        except ValueError:
+            return unavailable
+        alias = raw.get("InterfaceAlias")
+        # Avoid exporting raw IPv6 next-hop addresses, which may describe VPNs.
+        hop_kind = ("on_link" if address.is_unspecified
+                    else "link_local" if address.is_link_local else "gateway")
+        rows.append({
+            "interface_index": index,
+            "interface": alias if isinstance(alias, str) and alias else f"#{index}",
+            "route_metric": metric,
+            "next_hop_kind": hop_kind,
+        })
+    return {"status": "observed", "rows": rows}
+
+
+def _observe_ipv6_default_routes(ctx: DiagnosticContext) -> dict:
+    # Local passive reading is independent of the active network probe switch.
+    try:
+        data = ctx.ps_json("gateway_ipv6_default_routes", _IPV6_DEFAULT_ROUTES_PS,
+                           timeout=_IPV6_ROUTE_TIMEOUT)
+    except (RuntimeError, OSError):
+        data = None
+    return _ipv6_route_evidence(data)
+
+
+def _ipv6_route_metric(observation: dict) -> Metric:
+    rows = observation["rows"]
+    if observation["status"] != "observed":
+        return Metric("metric.ipv6_default_routes", t("status.not_run"),
+                      t("check.gateway.note.ipv6_unavailable"), ok=None)
+    detail = t("sep.list").join(
+        t("check.gateway.note.ipv6_candidate", interface=row["interface"],
+          metric=row["route_metric"], kind=t("check.gateway.ipv6_kind." + row["next_hop_kind"]))
+        for row in rows[:4]
+    )
+    note = t("check.gateway.note.ipv6_observation")
+    return Metric("metric.ipv6_default_routes", str(len(rows)),
+                  f"{note} {detail}" if detail else note, ok=None)
+
+
 class GatewayCheck:
     check_id = "gateway"
     title = "check.gateway.title"
@@ -40,6 +120,7 @@ class GatewayCheck:
         advice: list[str] = []
         severity = Severity.OK
 
+        ipv6_routes = _observe_ipv6_default_routes(ctx)
         rc, out = ctx.cmd(("route", "print", "-4"), timeout=15)
         routes = parse_default_routes(out)
         metrics.append(Metric(
@@ -47,6 +128,7 @@ class GatewayCheck:
             t("check.gateway.note.route_count") if rc == 0
             else t("check.gateway.note.route_count_fail"),
             ok=bool(routes) and rc == 0))
+        metrics.append(_ipv6_route_metric(ipv6_routes))
 
         if primary is not None:
             metrics.append(Metric("metric.adapter_gateway",
@@ -64,7 +146,8 @@ class GatewayCheck:
                 summary_key="check.gateway.summary_skip",
                 detail=t("check.gateway.detail_skip", rc=rc, out=out[:300]),
                 metrics=metrics,
-                evidence={"route_print_rc": rc, "route_print": out[:2000]},
+                evidence={"route_print_rc": rc, "route_print": out[:2000],
+                          "ipv6_default_routes": ipv6_routes},
             )
 
         # ---- 默认路由缺失 ----
@@ -165,6 +248,7 @@ class GatewayCheck:
             action_ids=[],
             evidence={
                 "default_routes": routes,
+                "ipv6_default_routes": ipv6_routes,
                 "gateway": evidence_gw,
                 "poor_link": poor_link,
                 "route_print_rc": rc,

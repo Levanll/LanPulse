@@ -75,7 +75,8 @@ def test_unreadable_hosts_is_not_hijacking():
 
 
 def test_gateway_route_missing_is_not_link_loss():
-    ctx = SimpleNamespace(primary=None, allow_probe=False, cmd=Mock(return_value=(0, "")))
+    ctx = SimpleNamespace(primary=None, allow_probe=False, cmd=Mock(return_value=(0, "")),
+                          ps_json=Mock(return_value={"observed": True, "rows": []}))
     r = gateway_check.GatewayCheck().run(ctx)
     assert r.severity == Severity.CRITICAL
     assert analyze([r]).unexplained == [r]
@@ -83,7 +84,8 @@ def test_gateway_route_missing_is_not_link_loss():
 
 def test_gateway_measured_loss_does_not_explain_adapter(monkeypatch):
     line = "0.0.0.0 0.0.0.0 192.0.2.1 192.0.2.2 25"
-    ctx = SimpleNamespace(primary=None, allow_probe=True, cmd=Mock(return_value=(0, line)))
+    ctx = SimpleNamespace(primary=None, allow_probe=True, cmd=Mock(return_value=(0, line)),
+                          ps_json=Mock(return_value={"observed": True, "rows": []}))
     stats = _netprobe.PingStats("192.0.2.1", sent=2, received=1, loss_pct=50, rtt_avg_ms=3)
     monkeypatch.setattr(_netprobe, "ping", Mock(return_value=stats))
     r = gateway_check.GatewayCheck().run(ctx)
@@ -743,8 +745,8 @@ def test_scaling_heuristics_updates_its_own_metric_only():
 def test_gateway_icmp_blocked_is_neutral_and_advice_is_deduped(monkeypatch):
     """禁 ICMP 时丢包率不能标红；高丢包+高延迟不得产生重复建议。"""
     line = "0.0.0.0 0.0.0.0 192.0.2.1 192.0.2.42 25"
-    ctx = SimpleNamespace(primary=None, allow_probe=True,
-                          cmd=Mock(return_value=(0, line)))
+    ctx = SimpleNamespace(primary=None, allow_probe=True, cmd=Mock(return_value=(0, line)),
+                          ps_json=Mock(return_value={"observed": True, "rows": []}))
 
     blocked = _netprobe.PingStats("192.0.2.1", sent=2, received=0, loss_pct=100,
                                   timed_out=True)
