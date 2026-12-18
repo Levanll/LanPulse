@@ -302,6 +302,28 @@ class TestReportEscape:
         assert "<script>alert(1)</script>" not in html
         assert "&lt;script&gt;" in html
 
+        exporter = ReportExporter(out_dir=str(tmp_path))
+        skipped = CheckResult(check_id="lab-skip", title="Skipped", category="Lab",
+                              severity=Severity.SKIP, error="mock timeout")
+        for tag, results, evaluated, score in [
+            ("none", [], 0, 0),
+            ("failed", [skipped], 0, 0),
+            ("partial", [rep.results[0], skipped], 1, 82),
+            ("full", rep.results, 1, 82),
+        ]:
+            report = DiagnosticReport(results=results)
+            html_out = exporter.export_html(report, str(tmp_path / f"{tag}.html"))
+            text_out = exporter.export_text(report, str(tmp_path / f"{tag}.txt"))
+            json_out = exporter.export_json(report, str(tmp_path / f"{tag}.json"))
+            coverage = f"已评估 {evaluated} 项 · 未评估 {len(results) - evaluated} 项"
+            for path in (html_out, text_out):
+                body = Path(path).read_text(encoding="utf-8")
+                assert coverage in body
+                assert ("暂无健康分" in body) == (not evaluated)
+                assert ("仅基于已评估检查项" in body) == (bool(evaluated) and len(results) > evaluated)
+            assert f'<div class="score">{score if evaluated else "—"}' in Path(html_out).read_text(encoding="utf-8")
+            assert json.loads(Path(json_out).read_text(encoding="utf-8")) == report.to_dict()
+
     def test_html_has_no_external_resources(self, tmp_path, monkeypatch):
         from app.report import ReportExporter
 

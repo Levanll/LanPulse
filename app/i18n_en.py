@@ -374,8 +374,8 @@ CATALOG: dict[str, str] = {
     "report.count": " | {n} record(s)",
     "report.ok": "Succeeded",
     "report.fail": "Failed",
-    "report.summary": "Latest checkup: {time} | host {host} | {n} checks | "
-                      "score {score} | {k} issues found",
+    "report.summary": "Latest checkup: {time} | host {host} | {n} assessed, {un} unavailable | "
+                      "{score_label} | {k} issues found",
     "report.summary_unelevated": " | running without elevation, some checks skipped",
 
     # ------------------------------------------------------------------ #
