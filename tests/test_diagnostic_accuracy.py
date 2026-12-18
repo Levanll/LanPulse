@@ -92,12 +92,142 @@ def test_web_scenario_can_diagnose_slow_dns_without_hiding_dns_server():
     assert a.unexplained == checks[-1:]
 
 
-def test_unreadable_hosts_is_not_hijacking():
+def test_unreadable_hosts_is_not_hijacking(tmp_path, monkeypatch):
     hosts = result("hosts", Severity.CRITICAL, evidence={"error": "missing"})
     other = result("dns_hijack", Severity.WARN)
     a = analyze([hosts, other])
     assert [c.rule_id for c in a.root_causes] == ["dns_hijack"]
     assert a.unexplained == [hosts] and not a.root_causes[0].excluded
+
+    for check in (_assert_hosts_read_failures, _assert_hosts_missing_parent_or_leaf,
+                  _assert_hosts_link_and_reparse_metadata):
+        with monkeypatch.context() as isolated:
+            check(tmp_path, isolated)
+
+
+def _assert_hosts_read_failures(tmp_path, monkeypatch):
+    from core.checks.hosts_check import HostsCheck
+    from core.i18n import get_language, set_language
+
+    monkeypatch.setattr(pw, "HOSTS_PATH", str(tmp_path / "hosts"))
+
+    def win_error(code, exc_type=OSError):
+        exc = exc_type("synthetic error")
+        exc.winerror = code
+        return exc
+
+    class Unreadable:
+        def __init__(self, failure):
+            self.failure = failure
+
+        @property
+        def hosts_text(self):
+            raise self.failure
+
+    previous = get_language()
+    try:
+        for lang in ("en", "zh"):
+            set_language(lang)
+            baseline = [result("other_check")]
+            for failure, missing in (
+                (FileNotFoundError("synthetic absence"), True),
+                (win_error(2), True),
+                (win_error(3, FileNotFoundError), False),
+                (PermissionError("synthetic denied"), False),
+                (win_error(5), False),
+                (win_error(32), False),
+                (OSError("synthetic read failed " * 100), False),
+            ):
+                found = HostsCheck().run(Unreadable(failure))
+                key = ("check.hosts.summary_missing" if missing
+                       else "check.hosts.summary_read_error")
+                assert found.summary_key == key
+                assert found.summary == t(key, err=type(failure).__name__)
+                assert "⟦" not in found.summary + found.detail
+                assert found.severity is (Severity.CRITICAL if missing else Severity.SKIP)
+                assert found.action_ids == (["hosts.restore_default"] if missing else [])
+                assert found.evidence["missing"] is missing
+                assert len(found.evidence["error"]) <= 300
+                assert found.advice == []
+                report = DiagnosticReport(host="fixture", os_name="Windows",
+                                          results=baseline + [found])
+                if not missing:
+                    assert report.score == health_score(baseline)
+                    assert report.problems() == []
+            empty = HostsCheck().run(SimpleNamespace(hosts_text=""))
+            assert empty.severity is Severity.CRITICAL
+            assert empty.action_ids == ["hosts.restore_default"]
+            assert t("check.hosts.problem.zero") in empty.summary
+            observed = HostsCheck().run(SimpleNamespace(hosts_text="127.0.0.1 local.test"))
+            assert observed.severity is Severity.WARN
+            assert observed.action_ids == ["hosts.clean_bad_lines"]
+    finally:
+        set_language(previous)
+
+
+def _assert_hosts_missing_parent_or_leaf(tmp_path, monkeypatch):
+    from core.checks import hosts_check
+
+    class ReadHosts:
+        @property
+        def hosts_text(self):
+            return pw.read_text_file(pw.HOSTS_PATH)
+
+    leaf = tmp_path / "hosts"
+    monkeypatch.setattr(pw, "HOSTS_PATH", str(leaf))
+    confirmed = hosts_check.HostsCheck().run(ReadHosts())
+    assert confirmed.severity is Severity.CRITICAL
+    assert confirmed.action_ids == ["hosts.restore_default"]
+
+    for unverified_path in (tmp_path / "missing" / "hosts", leaf):
+        monkeypatch.setattr(pw, "HOSTS_PATH", str(unverified_path))
+        if unverified_path == leaf:
+            def denied_parent_stat(path, *, follow_symlinks):
+                assert path == str(tmp_path)
+                assert follow_symlinks is False
+                raise PermissionError("synthetic parent metadata denial")
+
+            monkeypatch.setattr(hosts_check, "stat", denied_parent_stat)
+        unverified = hosts_check.HostsCheck().run(ReadHosts())
+        assert unverified.severity is Severity.SKIP
+        assert unverified.action_ids == []
+        assert not unverified.evidence["missing"]
+
+
+def _assert_hosts_link_and_reparse_metadata(tmp_path, monkeypatch):
+    from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_IFDIR, S_IFLNK
+    from core.checks import hosts_check
+
+    leaf = str(tmp_path / "hosts")
+    monkeypatch.setattr(pw, "HOSTS_PATH", leaf)
+
+    class FollowsMissingTarget:
+        @property
+        def hosts_text(self):
+            exc = FileNotFoundError("synthetic open missed the target")
+            exc.winerror = 2
+            raise exc
+
+    for mode in ("present_link", "reparse_parent", "denied_leaf"):
+        paths = []
+
+        def fake_stat(path, *, follow_symlinks):
+            assert follow_symlinks is False
+            paths.append(path)
+            if path == str(tmp_path):
+                attrs = FILE_ATTRIBUTE_REPARSE_POINT if mode == "reparse_parent" else 0
+                return SimpleNamespace(st_mode=S_IFDIR, st_file_attributes=attrs)
+            assert path == leaf and mode != "reparse_parent"
+            if mode == "denied_leaf":
+                raise PermissionError("synthetic leaf metadata denial")
+            return SimpleNamespace(st_mode=S_IFLNK)
+
+        monkeypatch.setattr(hosts_check, "stat", fake_stat)
+        result = hosts_check.HostsCheck().run(FollowsMissingTarget())
+        assert result.severity is Severity.SKIP and result.action_ids == []
+        assert not result.evidence["missing"]
+        assert paths == ([str(tmp_path)] if mode == "reparse_parent"
+                         else [str(tmp_path), leaf])
 
 
 def test_gateway_route_missing_is_not_link_loss():

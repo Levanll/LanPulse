@@ -855,11 +855,9 @@ CATALOG: dict[str, str] = {
     "check.hosts.title": "HOSTS 文件",
     "check.hosts.category": "解析",
     "check.hosts.summary_read_error": "HOSTS 文件无法读取：{err}",
-    "check.hosts.detail_read_error": "路径 {path}\n原因：{err}\n"
-                                     "常见于安全软件锁定或文件权限被改；"
-                                     "域名解析将退化为纯 DNS 查询。",
-    "check.hosts.advice.admin_notepad": "用管理员权限打开记事本检查 "
-                                        "%SystemRoot%\\System32\\drivers\\etc\\hosts",
+    "check.hosts.summary_missing": "未找到 HOSTS 文件",
+    "check.hosts.detail_missing": "路径 {path}\n原因：{err}\n如需重新创建，可使用「恢复默认 HOSTS」。",
+    "check.hosts.detail_read_error": "路径 {path}\n原因：{err}\n无法核实文件内容或状态。",
     "check.hosts.problem.hijacked": "发现 {n} 条大站域名被改写的记录（{names}），"
                                     "会导致对应网站打不开或跳到错误地址",
     "check.hosts.problem.blocked": "做了 {n} 条域名屏蔽"

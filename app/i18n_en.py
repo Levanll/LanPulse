@@ -935,12 +935,9 @@ CATALOG: dict[str, str] = {
     "check.hosts.title": "HOSTS file",
     "check.hosts.category": "Resolution",
     "check.hosts.summary_read_error": "Cannot read the HOSTS file: {err}",
-    "check.hosts.detail_read_error": "Path {path}\nReason: {err}\n"
-                                     "Usually caused by security software locking the file or "
-                                     "changed permissions; name resolution will fall back to "
-                                     "plain DNS lookups.",
-    "check.hosts.advice.admin_notepad": "Open Notepad as administrator and inspect "
-                                        "%SystemRoot%\\System32\\drivers\\etc\\hosts",
+    "check.hosts.summary_missing": "The HOSTS file was not found",
+    "check.hosts.detail_missing": "Path {path}\nReason: {err}\nRestore the default HOSTS file if you want to recreate it.",
+    "check.hosts.detail_read_error": "Path {path}\nReason: {err}\nThe file's contents and state could not be verified.",
     "check.hosts.problem.hijacked": "{n} entries rewrite major-site hostnames ({names}), which "
                                     "makes those sites fail to open or land on the wrong address",
     "check.hosts.problem.blocked": "{n} hostnames are blocked (a common ad-blocker or crack "
