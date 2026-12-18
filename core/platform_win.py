@@ -254,6 +254,9 @@ class AdapterInfo:
     route_metric: int = 999999
     # Configured interface state, distinct from DHCP address-prefix evidence.
     ipv4_dhcp_enabled: bool | None = None
+    # A typed empty provider row is evidence; no/ambiguous provider row is not.
+    dns_v4_confirmed_empty: bool = False
+    dns_v6_confirmed_empty: bool = False
 
     @property
     def up(self) -> bool:
@@ -278,6 +281,8 @@ class AdapterInfo:
             "gateway": self.gateway,
             "dns_v4": self.dns_v4,
             "dns_v6": self.dns_v6,
+            "dns_v4_confirmed_empty": self.dns_v4_confirmed_empty,
+            "dns_v6_confirmed_empty": self.dns_v6_confirmed_empty,
             "dhcp": self.dhcp,
             "ipv4_dhcp_enabled": self.ipv4_dhcp_enabled,
             "mtu": self.mtu,
@@ -389,6 +394,8 @@ def collect_adapters() -> list[AdapterInfo]:
                 route_metric = 999999
         dns_v4: list[str] = []
         dns_v6: list[str] = []
+        v4_rows: list[object] = []
+        v6_rows: list[object] = []
         for d in _as_list(it.get("Dns")):
             if not isinstance(d, dict):
                 continue
@@ -396,8 +403,10 @@ def collect_adapters() -> list[AdapterInfo]:
             servers = [str(s) for s in _as_list(d.get("ServerAddresses")) if s]
             if str(fam) in ("2", "IPv4", "InterNetwork"):
                 dns_v4 = servers
+                v4_rows.append(d.get("ServerAddresses"))
             elif str(fam) in ("23", "IPv6", "InterNetworkV6"):
                 dns_v6 = servers
+                v6_rows.append(d.get("ServerAddresses"))
         # NlMtu 优先；取不到时退回 MtuSize 并记 0，由调用方决定是否可信。
         # 不能把 MtuSize 当作 IP MTU 用——那正是本模块曾经的缺陷。
         nl_mtu = it.get("NlMtu")
@@ -418,6 +427,8 @@ def collect_adapters() -> list[AdapterInfo]:
                 gateway=gateway,
                 dns_v4=dns_v4,
                 dns_v6=dns_v6,
+                dns_v4_confirmed_empty=v4_rows == [[]],
+                dns_v6_confirmed_empty=v6_rows == [[]],
                 # PS 5.1 把 PrefixOrigin.Dhcp 序列化为整数 3，PS 7+ 为字符串 "Dhcp"
                 dhcp=any(
                     str(i.get("PrefixOrigin") or "").strip().lower() in ("3", "dhcp")

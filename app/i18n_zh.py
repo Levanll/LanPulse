@@ -764,8 +764,7 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.dns_server.title": "DNS 服务器配置",
     "check.dns_server.category": "DNS",
-    "check.dns_server.problem.no_dns": "网卡「{interface}」没有配置任何 IPv4 DNS 服务器，"
-                                       "除 HOSTS 里写死的域名外都无法解析",
+    "check.dns_server.problem.no_dns": "网卡「{interface}」未配置 IPv4 或 IPv6 DNS 服务器",
     "check.dns_server.problem.invalid_addr": "DNS 配置里有无效地址 {ip}",
     "check.dns_server.problem.loopback": "本机 {ip}:53 的 TCP 连接未成功，UDP 和 DNS 解析能力未验证",
     "check.dns_server.problem.too_many": "配置了 {n} 个 DNS 服务器，"
@@ -783,6 +782,10 @@ CATALOG: dict[str, str] = {
     'check.dns_server.note.ipv6_unverified': '{interface}：仅显示配置，未测可达性',
     'check.dns_server.summary_no_primary': '未识别主网卡，无法确认其 IPv4 DNS 配置',
     'check.dns_server.summary_ipv6_unverified': '未发现 IPv4 DNS；已发现 IPv6 DNS 配置，尚未验证可达性',
+    "check.dns_server.summary_ipv4_unknown_ipv6_configured": "无法确认 IPv4 DNS；已发现 IPv6 DNS 配置，尚未验证可达性",
+    "check.dns_server.summary_ipv6_unknown": "确认未配置 IPv4 DNS，无法确认 IPv6 DNS 配置",
+    "check.dns_server.summary_configuration_unknown": "无法确认主网卡的 DNS 配置",
+    "check.dns_server.value_configuration_unknown": "未确认",
     "check.dns_server.note.loopback_skipped": "已关闭探测，未检查 {ip}:53 的 TCP 连接",
     "check.dns_server.note.loopback_on": "已连接 {ip}:53 的 TCP 端口；未查询 DNS",
     "check.dns_server.note.loopback_off": "未能连接 {ip}:53 的 TCP 端口；未检查 UDP",
