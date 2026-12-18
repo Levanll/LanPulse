@@ -154,12 +154,12 @@ class DnsServerCheck:
                 advice.append(t("check.dns_server.advice.invalid_addr"))
                 if can_fix:
                     actions.append("dns.restore_dhcp")
-            elif ip.startswith("127."):
+            elif _is_ipv4_loopback(ip):
                 if not ctx.allow_probe:
                     metrics.append(Metric("metric.loopback_dns", t("status.not_run"),
                                           t("check.dns_server.note.loopback_skipped", ip=ip), ok=None))
                     continue
-                listening = _loopback_dns_listening()
+                listening = _loopback_dns_listening(ip)
                 if listening:
                     severity = _worse(severity, Severity.INFO)
                     metrics.append(Metric("metric.loopback_dns", t("status.yes"),
@@ -335,10 +335,21 @@ def _interface_name(head: str) -> str:
     return head.split(":", 1)[0].strip()
 
 
-def _loopback_dns_listening() -> bool:
-    """本机 127.0.0.1:53 是否有服务监听。只做一次 TCP 探测，1 秒超时。"""
+def _is_ipv4_loopback(host: str) -> bool:
+    if not isinstance(host, str):
+        return False
     try:
-        with socket.create_connection(("127.0.0.1", 53), timeout=DNS_PROBE_TIMEOUT):
+        return ipaddress.IPv4Address(host).is_loopback
+    except (TypeError, ValueError):
+        return False
+
+
+def _loopback_dns_listening(host: str) -> bool:
+    """Check the exact configured IPv4 loopback address, never a remote target."""
+    if not _is_ipv4_loopback(host):
+        return False
+    try:
+        with socket.create_connection((host, 53), timeout=DNS_PROBE_TIMEOUT):
             return True
     except OSError:
         return False
