@@ -119,6 +119,7 @@ class TestResultRetranslation:
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QApplication, QMessageBox
         from app.ui.pages import report as page_module
+        from core.models import DiagnosticReport
 
         class State(QObject):
             report_changed = Signal(object)
@@ -130,56 +131,75 @@ class TestResultRetranslation:
         page = page_module.ReportPage(state)
         emitted = []
         page.request_export.connect(emitted.append)
+        original_language = i18n.get_language()
+        fixture = DiagnosticReport(host="synthetic-private.local", elevated=False)
+        cases = (
+            ("en", True, False),
+            ("en", True, True),
+            ("zh", True, True),
+            ("zh", False, True),
+        )
         try:
-            for fmt in ("html", "json", "text"):
-                for action in ("return", "escape", "save"):
-                    errors = []
-                    seen = []
+            for language, has_report, historical in cases:
+                i18n.set_language(language)
+                state.report = fixture if has_report else None
+                state.report_historical = historical
+                for fmt in ("html", "json", "text"):
+                    for action in ("return", "escape", "save"):
+                        errors = []
+                        seen = []
 
-                    def active_box():
-                        return next((box for box in page.findChildren(QMessageBox) if box.isVisible()), None)
+                        def active_box():
+                            return next((box for box in page.findChildren(QMessageBox) if box.isVisible()), None)
 
-                    def act():
-                        box = active_box()
-                        if box is None:
-                            return
+                        def act():
+                            box = active_box()
+                            if box is None:
+                                return
+                            try:
+                                assert box.textFormat() == Qt.TextFormat.PlainText
+                                message = i18n.t("report.export_confirm.message")
+                                if has_report and historical:
+                                    message += "\n\n" + i18n.t("report.export_confirm.historical")
+                                assert box.text() == message
+                                assert "synthetic-private.local" not in box.text()
+                                cancel = box.defaultButton()
+                                assert cancel is box.escapeButton()
+                                assert box.buttonRole(cancel) == QMessageBox.ButtonRole.RejectRole
+                                seen.append(True)
+                                if action == "return":
+                                    QTest.keyClick(box, Qt.Key.Key_Return)
+                                elif action == "escape":
+                                    QTest.keyClick(box, Qt.Key.Key_Escape)
+                                else:
+                                    save = next(b for b in box.buttons() if b is not cancel)
+                                    QTest.mouseClick(save, Qt.MouseButton.LeftButton)
+                                assert not box.isVisible()
+                            except Exception as exc:
+                                errors.append(exc)
+                                box.reject()
+
+                        def stop_waiting():
+                            box = active_box()
+                            if box is not None:
+                                box.reject()
+
+                        fallback = QTimer()
+                        fallback.setSingleShot(True)
+                        fallback.timeout.connect(stop_waiting)
+                        fallback.start(2500)
+                        QTimer.singleShot(0, act)
                         try:
-                            cancel = box.defaultButton()
-                            assert cancel is box.escapeButton()
-                            assert box.buttonRole(cancel) == QMessageBox.ButtonRole.RejectRole
-                            seen.append(True)
-                            if action == "return":
-                                QTest.keyClick(box, Qt.Key.Key_Return)
-                            elif action == "escape":
-                                QTest.keyClick(box, Qt.Key.Key_Escape)
-                            else:
-                                save = next(b for b in box.buttons() if b is not cancel)
-                                QTest.mouseClick(save, Qt.MouseButton.LeftButton)
-                            assert not box.isVisible()
-                        except Exception as exc:
-                            errors.append(exc)
-                            box.reject()
-
-                    def stop_waiting():
-                        box = active_box()
-                        if box is not None:
-                            box.reject()
-
-                    fallback = QTimer()
-                    fallback.setSingleShot(True)
-                    fallback.timeout.connect(stop_waiting)
-                    fallback.start(2500)
-                    QTimer.singleShot(0, act)
-                    try:
-                        page.export_buttons[fmt].click()
-                    finally:
-                        fallback.stop()
-                    if errors:
-                        raise errors[0]
-                    assert seen == [True]
-                    assert emitted == ([fmt] if action == "save" else [])
-                    emitted.clear()
+                            page.export_buttons[fmt].click()
+                        finally:
+                            fallback.stop()
+                        if errors:
+                            raise errors[0]
+                        assert seen == [True]
+                        assert emitted == ([fmt] if action == "save" else [])
+                        emitted.clear()
         finally:
+            i18n.set_language(original_language)
             page.close()
 
     def _check_audit_keyboard_navigation(self, monkeypatch):
