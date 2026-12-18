@@ -442,7 +442,7 @@ def hline() -> Divider:
     return Divider()
 
 
-def kv_row(key: str, value: str, ok: bool | None = None) -> QWidget:
+def kv_row(key: str, value: str, ok: bool | None = None, *, plain_text: bool = False) -> QWidget:
     """键值行：左灰色键名、右等宽值，可选状态色。"""
     w = QWidget()
     lay = QHBoxLayout(w)
@@ -452,6 +452,9 @@ def kv_row(key: str, value: str, ok: bool | None = None) -> QWidget:
     k.setObjectName("Caption")
     k.setFixedWidth(150)
     v = QLabel(value)
+    if plain_text:
+        k.setTextFormat(Qt.TextFormat.PlainText)
+        v.setTextFormat(Qt.TextFormat.PlainText)
     v.setFont(mono_font(9))
     color = T.TEXT
     if ok is True:

@@ -210,6 +210,7 @@ CATALOG: dict[str, str] = {
     "page.dns.subtitle": "域名解析服务决定你访问网站走哪条路，是“网页打不开”的首要排查点",
     "page.dns.current_title": "当前 DNS 配置",
     "page.dns.current_sub": "读取自当前承载上网流量的网卡",
+    "page.dns.ipv4_servers": "IPv4 DNS 服务器",
     "page.dns.current_hint": "体检后显示当前 DNS 服务器",
     "page.dns.section_plans": "选择方案",
     "page.dns.apply_servers": "将把当前上网网卡的 DNS 改为 {servers}。"
@@ -1763,7 +1764,7 @@ CATALOG: dict[str, str] = {
     'backup.rollback_hint': '回滚只会还原备份中记录的项目，不会影响备份之后你对系统做的其它修改。',
     'dns.subtitle': '域名解析服务决定你访问网站走哪条路，是「网页打不开」的首要排查点',
     'dns.current_title': '当前 DNS 配置',
-    'dns.current_desc': '读取自当前承载上网流量的网卡',
+    "dns.current_desc": "显示已读取的网卡 DNS 配置，不代表解析已验证",
     'dns.choose_plan': '选择方案',
     'hosts.no_change': '内容未变化，无需保存。',
     'repair.subtitle': '根据体检结果自动勾选，你可以逐项调整；高危项默认不勾选',

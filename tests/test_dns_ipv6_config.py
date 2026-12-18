@@ -90,6 +90,72 @@ class DnsIPv6ConfigTests(unittest.TestCase):
                 if not empty[0]:
                     self.assertFalse(any(m.name in {"metric.dns_count", "metric.dns_servers_ipv4_count"}
                                          for m in result.metrics))
+        self._check_page_configuration_evidence()
+
+    def _check_page_configuration_evidence(self):
+        from PySide6.QtCore import QObject, Qt, Signal
+        from PySide6.QtWidgets import QApplication, QLabel
+        from app.ui.pages.dns import DnsPage
+        from core import i18n
+        from core.models import CheckResult, DiagnosticReport
+
+        class State(QObject):
+            report_changed = Signal(object)
+            report = None
+
+        app = QApplication.instance() or QApplication(["dns-config-display-test", "-platform", "offscreen"])
+        orig = i18n.get_language()
+        page = None
+        try:
+            i18n.set_language("en")
+            state = State()
+            page = DnsPage(state)
+            scoped_v6 = "fe80::1%<br>synthetic"
+            for mode in ("unknown", "empty", "v6", "failed", "no-primary"):
+                evidence = {"interface":"<synthetic adapter>", "servers":[]}
+                severity = Severity.SKIP
+                if mode in {"empty", "failed"}:
+                    evidence |= {"ipv4_confirmed_empty":True,"ipv6_confirmed_empty":True}
+                    severity = Severity.CRITICAL
+                if mode == "v6":
+                    evidence["ipv6_configured"] = [{"interface":"Lab","servers":["2001:db8::53", scoped_v6]}]
+                if mode == "no-primary":
+                    evidence["primary_identified"] = False
+                result = CheckResult(check_id="dns_server", title="Synthetic DNS", category="DNS",
+                                     summary="Synthetic result", severity=severity, evidence=evidence,
+                                     error="synthetic read failure" if mode=="failed" else "")
+                state.report = DiagnosticReport(results=[result])
+                state.report_changed.emit(state.report)
+                for language in ("en", "zh"):
+                    i18n.set_language(language)
+                    page.retranslate()
+                    labels = [
+                        label for i in range(page.cur_body.count())
+                        for label in page.cur_body.itemAt(i).widget().findChildren(QLabel)
+                    ]
+                    texts = [label.text() for label in labels]
+                    empty,unknown = (i18n.t("status.not_configured"),
+                                     i18n.t("check.dns_server.value_configuration_unknown"))
+                    assert (empty in texts) == (mode == "empty")
+                    assert (unknown in texts) == (mode != "empty")
+                    ipv6_labels = [label for label in labels if scoped_v6 in label.text()]
+                    assert bool(ipv6_labels) == (mode == "v6")
+                    if ipv6_labels:
+                        assert ipv6_labels[0].text() == f"2001:db8::53, {scoped_v6}"
+                        assert ipv6_labels[0].textFormat() == Qt.TextFormat.PlainText
+                    raw = [label for label in labels if label.text()=="<synthetic adapter>"]
+                    assert bool(raw) == (mode not in {"failed","no-primary"})
+                    if raw:
+                        assert raw[0].textFormat() == Qt.TextFormat.PlainText
+            state.report_changed.emit(DiagnosticReport(results=[]))
+            assert page.cur_body.count() == 1
+            assert page.cur_body.itemAt(0).widget().text() == i18n.t("page.dns.not_included")
+        finally:
+            if page is not None:
+                page.close()
+                page.deleteLater()
+                app.processEvents()
+            i18n.set_language(orig)
 
     def test_ipv4_fallback_is_still_used_when_ipv6_is_also_reported(self):
         result = self.run_check(adapter(v6=["2001:db8::53"], dns_v4_confirmed_empty=True),

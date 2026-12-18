@@ -7,6 +7,8 @@
 """
 from __future__ import annotations
 
+import ipaddress
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
@@ -81,11 +83,13 @@ class DnsPage(QWidget):
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.state = state
-        self._current: list[str] = []
+        self._config_report: DiagnosticReport | None = None
         self._selected_plan = "ali_tencent"
         self._plan_cards: dict[str, QWidget] = {}
         self._build()
         self.state.report_changed.connect(self.on_report)
+        if self.state.report is not None:
+            self.on_report(self.state.report)
 
     # ------------------------------------------------------------------ #
     def _build(self) -> None:
@@ -113,7 +117,7 @@ class DnsPage(QWidget):
         # ---------------- 当前配置 ----------------
         self.cur_card = Card(t("dns.current_title"), t("dns.current_desc"))
         self.cur_body = self.cur_card.body
-        self.cur_body.addWidget(self._hint("体检后显示当前 DNS 服务器"))
+        self.cur_body.addWidget(self._hint(t("page.dns.current_hint")))
         lay.addWidget(self.cur_card)
 
         # ---------------- 推荐方案 ----------------
@@ -151,6 +155,7 @@ class DnsPage(QWidget):
 
     def _hint(self, text: str) -> QLabel:
         lbl = QLabel(text)
+        lbl.setTextFormat(Qt.TextFormat.PlainText)
         lbl.setObjectName("Caption")
         lbl.setWordWrap(True)
         return lbl
@@ -205,42 +210,75 @@ class DnsPage(QWidget):
 
     # ------------------------------------------------------------------ #
     def on_report(self, report: DiagnosticReport) -> None:
-        result = next((r for r in report.results if r.check_id == "dns_server"), None)
+        self._config_report = report
+        self._render_configuration()
+
+    def retranslate(self) -> None:
+        self.cur_card.set_title(t("dns.current_title"))
+        if self.cur_card.subtitle_label is not None:
+            self.cur_card.subtitle_label.setText(t("dns.current_desc"))
+        self._render_configuration()
+
+    def _render_configuration(self) -> None:
         while self.cur_body.count():
             item = self.cur_body.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
 
+        report = self._config_report
+        if report is None:
+            self.cur_body.addWidget(self._hint(t("page.dns.current_hint")))
+            return
+        result = next((r for r in report.results if r.check_id == "dns_server"), None)
         if result is None:
-            self.cur_body.addWidget(self._hint("本次体检未包含 DNS 检测项"))
+            self.cur_body.addWidget(self._hint(t("page.dns.not_included")))
             return
 
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(SeverityBadge(result.severity.value))
-        msg = QLabel(tr_result_summary(result))
-        msg.setWordWrap(True)
+        msg = self._hint(tr_result_summary(result))
         msg.setStyleSheet(f"color:{T.TEXT};")
         row.addWidget(msg, 1)
         holder = QWidget()
         holder.setLayout(row)
         self.cur_body.addWidget(holder)
 
-        evidence = result.evidence or {}
-        servers = evidence.get("servers") or []
-        self._current = [str(s) for s in servers if pw.is_valid_ipv4(str(s))]
-        if self._current:
-            for ip in self._current:
-                vendor = DNS_VENDORS.get(ip, "自定义 / 运营商")
-                self.cur_body.addWidget(kv_row(ip, vendor, ok=(ip in DNS_VENDORS)))
+        evidence = {} if result.failed else (result.evidence or {})
+        raw_v4 = evidence.get("servers")
+        servers = [s for s in raw_v4
+                   if isinstance(s, str) and pw.is_valid_ipv4(s)] if isinstance(raw_v4, list) else []
+        if servers:
+            for ip in servers:
+                vendor = DNS_VENDORS.get(ip, t("dns.owner.custom"))
+                self.cur_body.addWidget(kv_row(ip, vendor, ok=(ip in DNS_VENDORS), plain_text=True))
         else:
-            self.cur_body.addWidget(kv_row("DNS 服务器", "未配置或自动获取"))
+            empty = evidence.get("ipv4_confirmed_empty") is True
+            key = ("status.not_configured" if empty
+                   else "check.dns_server.value_configuration_unknown")
+            self.cur_body.addWidget(kv_row(t("page.dns.ipv4_servers"), t(key)))
 
-        iface = evidence.get("interface") or evidence.get("interface_alias") or ""
-        if iface:
-            self.cur_body.addWidget(kv_row("作用网卡", str(iface)))
+        observed_v6 = evidence.get("ipv6_configured")
+        for configured in observed_v6 if isinstance(observed_v6, list) else ():
+            if not isinstance(configured, dict) or not isinstance(configured.get("servers"), list):
+                continue
+            v6 = []
+            for raw in configured["servers"]:
+                if not isinstance(raw, str):
+                    continue
+                try:
+                    ipaddress.IPv6Address(raw)
+                except ValueError:
+                    continue
+                v6.append(raw)
+            if v6:
+                self.cur_body.addWidget(kv_row(t("metric.dns_servers_ipv6"), ", ".join(v6), plain_text=True))
+
+        iface = evidence.get("interface") or evidence.get("interface_alias")
+        if isinstance(iface, str) and iface and evidence.get("primary_identified") is not False:
+            self.cur_body.addWidget(kv_row(t("page.dns.iface"), iface, plain_text=True))
         for advice in tr_result_advice(result)[:3]:
-            self.cur_body.addWidget(self._hint(f"· {advice}"))
+            self.cur_body.addWidget(self._hint(t("page.dns.advice", text=advice)))
 
 
 __all__ = ["DnsPage", "DNS_VENDORS", "DNS_PLANS"]
