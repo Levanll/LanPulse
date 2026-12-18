@@ -138,9 +138,28 @@ def _has_ambiguous_ipv4_default_routes(results: dict[str, CheckResult]) -> bool:
             or gateway.evidence.get("ipv4_default_table_observed") is False)
 
 
+def _verified_dhcp_renew_target(results: dict[str, CheckResult]) -> bool:
+    """Do not use a stale or disagreeing result to recommend an adapter action."""
+    scope = [results[key] for key in ("ip", "adapter") if key in results]
+    if not scope or not any("adapter.renew_dhcp" in r.action_ids for r in scope):
+        return False
+    names: set[str] = set()
+    guids: set[str] = set()
+    for result in scope:
+        primary = result.evidence.get("primary")
+        if result.failed or not isinstance(primary, dict) or not can_suggest_ipv4_renew(primary):
+            return False
+        names.add(primary["name"].strip().casefold())
+        guid = primary.get("interface_guid")
+        if isinstance(guid, str) and guid.strip():
+            guids.add(guid.strip().strip("{}").casefold())
+    return len(names) == 1 and len(guids) <= 1
+
+
 def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
     """Aggregate report suggestions, not manually selected repair actions."""
     results = {result.check_id: result for result in report.results}
+    allow_dhcp_renew = _verified_dhcp_renew_target(results)
     allow_slow_dns_switch = (
         _dns_upstream_is_healthy(_dns_upstream_severities(results))
         and not _has_ambiguous_ipv4_default_routes(results)
@@ -148,8 +167,8 @@ def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
     seen: dict[str, None] = {}
     for result in report.problems():
         for action in result.action_ids:
-            if (action == "adapter.renew_dhcp"
-                    and (result.failed or not can_suggest_ipv4_renew(result.evidence.get("primary")))):
+            if action == "adapter.renew_dhcp" and (
+                    not allow_dhcp_renew or result.check_id not in ("ip", "adapter") or result.failed):
                 continue
             if (result.check_id == "dns_resolve" and action == "dns.set_public"
                     and (not allow_slow_dns_switch or result.failed or result.evidence.get("hijacked"))):
@@ -289,8 +308,8 @@ def _rule_dhcp_failed(results: dict[str, CheckResult]) -> RootCause | None:
                 evidence.append(f"{m.name}: {m.value}")
     if not affected:
         return None
-    can_renew = all(can_suggest_ipv4_renew(r.evidence.get("primary"))
-                    and "adapter.renew_dhcp" in r.action_ids for r in affected)
+    can_renew = (_verified_dhcp_renew_target(results)
+                 and any("adapter.renew_dhcp" in r.action_ids for r in affected))
     return RootCause(
         rule_id="dhcp_failed" if can_renew else "ipv4_link_local",
         title_key="rootcause.dhcp_failed.title",

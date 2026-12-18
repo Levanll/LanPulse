@@ -72,25 +72,32 @@ class TestScenarios:
 # --------------------------------------------------------------------------- #
 class TestRootCause:
     def test_dhcp_failure_detected(self):
+        from core.models import DiagnosticReport
+        from core.rootcause import suggested_repair_actions
+
+        eligible = {"name": "LAN", "status": "Up", "dhcp": True, "is_virtual": False,
+                    "interface_guid": "{00000000-0000-0000-0000-000000000001}"}
         results = [
             _r("ip", Severity.CRITICAL, "拿到 169.254.13.83",
                metrics=[Metric("metric.ipv4", "169.254.13.83")],
-               action_ids=["adapter.renew_dhcp"],
-               evidence={"primary": {"name": "LAN", "status": "Up", "dhcp": True,
-                                     "is_virtual": False}}),
-            _r("adapter", Severity.WARN, "链路异常"),
+               action_ids=["adapter.renew_dhcp"], evidence={"primary": eligible}),
+            _r("adapter", Severity.WARN, "链路异常", evidence={"primary": eligible.copy()}),
         ]
-        a = analyze(results)
-        ids = [rc.rule_id for rc in a.root_causes]
-        assert "dhcp_failed" in ids
-        rc = next(x for x in a.root_causes if x.rule_id == "dhcp_failed")
-        assert rc.action_ids == ["adapter.renew_dhcp"]
-        assert rc.confidence == "high"
-
-        # Legacy reports without mode or adapter identity cannot revive that recommendation.
-        results[0].evidence.pop("primary")
         analysis = analyze(results)
-        assert [(c.rule_id,c.action_ids) for c in analysis.root_causes] == [("ipv4_link_local", [])]
+        cause = next(x for x in analysis.root_causes if x.rule_id == "dhcp_failed")
+        assert cause.action_ids == ["adapter.renew_dhcp"]
+        assert cause.confidence == "high"
+
+        assert suggested_repair_actions(DiagnosticReport(results=results[:1])) == ["adapter.renew_dhcp"]
+        assert suggested_repair_actions(DiagnosticReport(results=results)) == ["adapter.renew_dhcp"]
+
+        # Old or contradictory saved evidence must not revive a renewal recommendation.
+        for other in (None, dict(eligible, dhcp=False), dict(eligible, is_virtual=True),
+                      dict(eligible, name="Different target"), dict(eligible, interface_guid="different-id")):
+            results[1].evidence["primary"] = other
+            analysis = analyze(results)
+            assert [(c.rule_id, c.action_ids) for c in analysis.root_causes] == [("ipv4_link_local", [])]
+            assert suggested_repair_actions(DiagnosticReport(results=results)) == []
 
     def test_hosts_hijack_detected(self):
         a = analyze([_r("hosts", Severity.CRITICAL, "2 条劫持记录", evidence={"hijacked": [{}, {}]})])
