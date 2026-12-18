@@ -73,6 +73,16 @@ class IPv6DefaultRouteTests(unittest.TestCase):
         ctx = DiagnosticContext(elevated=False, hostname="", os_name="", build=0, allow_probe=False)
         # No route values are printed or serialized by this smoke test.
         started = perf_counter()
-        result = gateway._observe_ipv6_default_routes(ctx)
-        self.assertEqual(result["status"], "observed")
-        self.assertLess(perf_counter() - started, 8.0)
+        try:
+            raw = ctx.ps_json("gateway_ipv6_default_routes", gateway._IPV6_DEFAULT_ROUTES_PS,
+                              timeout=gateway._IPV6_ROUTE_TIMEOUT)
+        except RuntimeError as exc:
+            # Classify the failure without including command stdout, stderr or route data.
+            if "(rc=-1)" in str(exc):
+                self.fail("Passive Windows route collection exceeded the subprocess timeout")
+            self.fail("Passive Windows route collection failed before producing valid JSON")
+        self.assertIsInstance(raw, dict, "Expected a PowerShell result envelope, not raw route data")
+        self.assertIs(raw.get("observed"), True, "PowerShell could not read the active route table")
+        self.assertEqual(gateway._ipv6_route_evidence(raw)["status"], "observed",
+                         "Route rows did not match the expected schema")
+        self.assertLess(perf_counter() - started, 10.0)

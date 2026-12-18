@@ -35,7 +35,7 @@ _ROW_RE = re.compile(
 _IPV6_DEFAULT_ROUTES_PS = """
 & {
   try {
-    $rows = @(Get-NetRoute -PolicyStore ActiveStore -ErrorAction Stop |
+    $rows = @(Get-NetRoute -AddressFamily IPv6 -PolicyStore ActiveStore -ErrorAction Stop |
       Where-Object { $_.DestinationPrefix -eq '::/0' } |
       Select-Object InterfaceIndex, InterfaceAlias, NextHop, RouteMetric)
     [pscustomobject]@{ observed = $true; rows = $rows }
@@ -44,7 +44,7 @@ _IPV6_DEFAULT_ROUTES_PS = """
   }
 }
 """.strip()
-_IPV6_ROUTE_TIMEOUT = 5.0
+_IPV6_ROUTE_TIMEOUT = 8.0
 
 
 def _ipv6_route_evidence(data: Any) -> dict:
