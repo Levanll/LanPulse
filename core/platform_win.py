@@ -94,6 +94,10 @@ def run_ps(script: str, *, timeout: float = 30.0, merge_stderr: bool = True) -> 
     )
 
 
+class PowerShellJSONError(RuntimeError):
+    """A failed or unreadable PowerShell snapshot, without raw command output."""
+
+
 def run_ps_json(script: str, *, timeout: float = 30.0) -> Any:
     """执行 PowerShell 并把结果解析为 Python 对象。
 
@@ -106,14 +110,15 @@ def run_ps_json(script: str, *, timeout: float = 30.0) -> Any:
         # Snapshot output can contain adapter names, IPs or other local data.
         # The error may be copied into the report and app log.
         hint = {-1: "执行超时", -2: "无法启动", -3: "未找到 PowerShell"}.get(rc, "读取失败")
-        raise RuntimeError(f"PowerShell 读取 JSON 失败(rc={rc}): {hint}")
+        raise PowerShellJSONError(f"PowerShell 读取 JSON 失败(rc={rc}): {hint}")
     text = out.strip()
     if not text:
         return []
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise RuntimeError(f"PowerShell 输出无法解析为 JSON (line={exc.lineno}, column={exc.colno})") from None
+        raise PowerShellJSONError(
+            f"PowerShell 输出无法解析为 JSON (line={exc.lineno}, column={exc.colno})") from None
     return data
 
 
