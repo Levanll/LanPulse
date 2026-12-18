@@ -1,7 +1,7 @@
 {
-  "version": "1.6.0",
+  "version": "1.6.1",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "网关检查新增 Windows IPv6 默认路由候选：显示接口、下一跳类型和路由跃点数，区分没有候选与无法读取。它只读系统路由表，不验证实际出口或连通性，不改变 IPv4 判断、评分或修复动作。",
-  "notes_en": "The gateway check shows Windows IPv6 default-route candidates, including interface, next-hop type, and route metric. It distinguishes no candidates from an unreadable table. This is a passive observation, not an egress or reachability test, and it does not change IPv4 assessment, scoring, or repair actions.",
+  "notes_zh": "网关检查不再仅因存在多条 IPv4 默认路由而报警或扣分。候选仍可查看，显示跃点数最低的候选不代表实际出口。实测告警保留，不改变选卡、探测目标、修复动作或公共 DNS 建议的适用范围。",
+  "notes_en": "The gateway check no longer warns or deducts points solely because several IPv4 default routes exist. It still shows the candidates: the entry with the lowest displayed metric is not verified egress. Measured warnings remain, and adapter selection, probe targets, repair actions, and when public DNS is recommended are unchanged.",
   "mandatory": false
 }
