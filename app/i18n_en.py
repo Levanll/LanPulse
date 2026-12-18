@@ -840,6 +840,10 @@ CATALOG: dict[str, str] = {
     "check.dns_server.advice.too_many": "Two commonly used DNS servers are enough",
     "check.dns_server.advice.overseas": "If pages feel slow, try Alibaba 223.5.5.5 or Tencent "
                                         "119.29.29.29",
+    'metric.dns_servers_ipv4_count': 'IPv4 DNS count',
+    'metric.dns_servers_ipv6': 'IPv6 DNS addresses',
+    'check.dns_server.note.ipv6_unverified': '{interface}: configured addresses only; reachability not tested',
+    'check.dns_server.summary_ipv6_unverified': 'No IPv4 DNS found; IPv6 DNS is configured but reachability was not tested',
     'check.dns_server.note.loopback_skipped': 'Probing disabled; listener at local DNS {ip} was not checked',
     "check.dns_server.note.loopback_on": "a service answers on {ip}:53",
     "check.dns_server.note.loopback_off": "nothing answers on {ip}:53",

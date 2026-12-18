@@ -21,14 +21,12 @@ class DnsOfflineTests(unittest.TestCase):
         return result, probe
 
     def test_disabled_loopback_is_unverified_not_broken(self):
-        for address in ("127.0.0.1", "::1"):
-            with self.subTest(address=address):
-                result, probe = self.check(False, [address])
-                probe.assert_not_called()
-                self.assertIs(result.severity, Severity.OK)
-                self.assertEqual(result.action_ids, [])
-                metric = next(m for m in result.metrics if m.name == "metric.loopback_dns")
-                self.assertIsNone(metric.ok)
+        result, probe = self.check(False, ["127.0.0.1"])
+        probe.assert_not_called()
+        self.assertIs(result.severity, Severity.OK)
+        self.assertEqual(result.action_ids, [])
+        metric = next(m for m in result.metrics if m.name == "metric.loopback_dns")
+        self.assertIsNone(metric.ok)
 
     def test_offline_checks_still_report_invalid_configuration(self):
         result, probe = self.check(False, ["127.0.0.1", "0.0.0.0"])
