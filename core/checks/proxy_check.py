@@ -13,6 +13,7 @@ import re
 import socket
 import sys
 from dataclasses import dataclass
+from urllib.parse import unquote, urlsplit
 
 from ..context import DiagnosticContext
 from ..i18n import t
@@ -333,6 +334,41 @@ def _port_listening(host: str, port: int) -> bool:
         return False
 
 
+def _local_pac_file_path(url: str) -> str | None:
+    """Recognize absolute Windows drive paths without resolving a host."""
+    if "\\" in url or any(ord(char) < 32 for char in url):
+        return None
+    try:
+        parts = urlsplit(url)
+        if parts.scheme.lower() != "file" or parts.query or parts.fragment:
+            return None
+        if re.search(r"%(?:2f|5c)|%(?![0-9a-f]{2})", parts.path, re.I):
+            return None
+        path = unquote(parts.path, errors="strict")
+    except (ValueError, UnicodeError):
+        return None
+    if re.fullmatch(r"[A-Za-z]:", parts.netloc):
+        # Legacy file://C:/path, accepted only for an exact drive authority.
+        path = "/" + parts.netloc + path
+    elif parts.netloc.lower() not in ("", "localhost"):
+        return None
+    if not re.fullmatch(r"/[A-Za-z]:/[^:\\\x00-\x1f]+", path):
+        return None
+    return path[1:].replace("/", "\\")
+
+
+def _fixed_local_drive(root: str) -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+
+        # Drive type 3 is DRIVE_FIXED. Unknown/network/removable roots are skipped.
+        return ctypes.windll.kernel32.GetDriveTypeW(ctypes.c_wchar_p(root)) == 3
+    except (AttributeError, OSError):
+        return False
+
+
 def _check_pac(url: str, *, allow_probe: bool = True) -> tuple[bool | None, str]:
     """检查 PAC 地址是否可用：file:// 看文件存在，http(s) 看能否建立连接。"""
     # A file check may reach a mapped drive or network share on Windows.
@@ -340,7 +376,9 @@ def _check_pac(url: str, *, allow_probe: bool = True) -> tuple[bool | None, str]
         return None, t("check.proxy.note.pac_probe_disabled")
     low = url.lower()
     if low.startswith("file://"):
-        path = url[7:].lstrip("/").replace("/", "\\")
+        path = _local_pac_file_path(url)
+        if path is None or not _fixed_local_drive(path[:3]):
+            return None, t("check.proxy.note.pac_file_unverified")
         import os
 
         exists = os.path.isfile(path)
