@@ -366,6 +366,7 @@ CATALOG: dict[str, str] = {
     "report.filter.all": "All events",
     "report.filter.repair": "Repairs",
     "report.filter.rollback": "Rollbacks",
+    "report.filter.accessible_description": "Audit event filter",
     "report.filter.backup": "Backups",
     "report.col_time": "Time",
     "report.col_event": "Event",

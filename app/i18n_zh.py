@@ -347,6 +347,7 @@ CATALOG: dict[str, str] = {
     "report.filter.all": "全部事件",
     "report.filter.repair": "修复执行",
     "report.filter.rollback": "回滚",
+    "report.filter.accessible_description": "审计事件筛选",
     "report.filter.backup": "备份",
     "report.col_time": "时间",
     "report.col_event": "事件",

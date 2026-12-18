@@ -114,6 +114,7 @@ class TestResultRetranslation:
 
     def _check_audit_page_language_switch(self, monkeypatch):
         from PySide6.QtCore import QObject, Qt, Signal
+        from PySide6.QtGui import QAccessible
         from PySide6.QtWidgets import QApplication
         from app.ui.pages import report as page_module
         from core.checkup_comparison import CheckupComparison
@@ -142,6 +143,8 @@ class TestResultRetranslation:
             i18n.set_language("zh")
             state = State()
             page = page_module.ReportPage(state)
+            accessible_filter = QAccessible.queryAccessibleInterface(page.filter)
+            assert accessible_filter.text(QAccessible.Text.Description) == "审计事件筛选"
             page.filter.setCurrentIndex(2)
             page.table.selectRow(0)
             assert page.filter.currentText() == i18n.t("report.filter.rollback")
@@ -149,11 +152,13 @@ class TestResultRetranslation:
             assert page.table.item(0, 3).text() == i18n.t("report.fail")
             detail = page.audit_detail.toPlainText()
             assert "synthetic rollback" in detail
-            for language in ("en", "zh"):
+            for language, description in (("en", "Audit event filter"), ("zh", "审计事件筛选")):
                 i18n.set_language(language)
                 page.retranslate()
                 assert page.filter.currentIndex() == 2 and page.table.rowCount() == 1
                 assert page.filter.currentText() == i18n.t("report.filter.rollback")
+                assert accessible_filter.text(QAccessible.Text.Description) == description
+                assert accessible_filter.text(QAccessible.Text.Value) == page.filter.currentText()
                 assert page.table.horizontalHeaderItem(3).text() == i18n.t("report.col_result")
                 assert page.audit_count.text() == i18n.t("report.count", n=1)
                 assert page.table.item(0, 3).text() == i18n.t("report.fail")
