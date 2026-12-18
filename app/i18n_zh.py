@@ -790,7 +790,7 @@ CATALOG: dict[str, str] = {
     "check.dns_resolve.problem.hijacked": "{n} 个域名被解析到无效地址"
                                           "（疑似被 HOSTS 屏蔽或 DNS 劫持）：{names}",
     "check.dns_resolve.advice.flush": "先试「清空 DNS 缓存」；仍失败改用公共 DNS（223.5.5.5）",
-    "check.dns_resolve.advice.switch_public": "切换为公共 DNS 通常可立刻改善",
+    "check.dns_resolve.advice.switch_public": "先确认网络链路和网关正常，再判断是否需要更换 DNS；企业或 VPN 网络请先核对其 DNS 要求。",
     "check.dns_resolve.advice.try_ali_tencent": "可换成阿里 223.5.5.5 / 腾讯 119.29.29.29 对比效果",
     "check.dns_resolve.advice.check_hosts": "检查 HOSTS 文件是否存在屏蔽记录；如无则说明 DNS 被劫持",
     "check.dns_resolve.note.probe_domains": "成功 {ok} / 失败 {fail}",
@@ -1678,7 +1678,7 @@ CATALOG: dict[str, str] = {
     'rootcause.gateway_poor.advice': '无线环境先换 5GHz 或靠近路由器；有线检查网线与网口',
     'rootcause.dns_slow.title': 'DNS 解析速度慢',
     'rootcause.dns_slow.impact': '每次打开新网站都要先等解析，表现为“点开就卡一下”',
-    'rootcause.dns_slow.advice': '清空 DNS 缓存，或切换到更快的公共 DNS',
+    'rootcause.dns_slow.advice': '先检查网络链路和网关，再根据下方建议处理。',
     'rootcause.web_break.title': '网页访问在某一层中断',
     'rootcause.web_break.impact': '分层计时已定位到具体环节，不必逐项排查',
     'rootcause.web_break.advice': '按下方分层数据对应处理',

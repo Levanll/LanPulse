@@ -110,9 +110,38 @@ def _metric_value(r: CheckResult | None, contains: str) -> str:
 
 
 # ---- 规则 1：DNS 解析慢 ----------------------------------------------------
+def _dns_upstream_severities(
+    results: dict[str, CheckResult],
+) -> tuple[Severity, Severity]:
+    def observed(check_id: str) -> Severity:
+        result = results.get(check_id)
+        return Severity.SKIP if result is None or result.failed else result.severity
+
+    return observed("connectivity"), observed("gateway")
+
+
+def _dns_upstream_is_healthy(severities: tuple[Severity, Severity]) -> bool:
+    # INFO includes routers that ignore ICMP without other evidence of failure.
+    return all(severity in (Severity.OK, Severity.INFO) for severity in severities)
+
+
+def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
+    """Aggregate report suggestions, not manually selected repair actions."""
+    results = {result.check_id: result for result in report.results}
+    allow_slow_dns_switch = _dns_upstream_is_healthy(_dns_upstream_severities(results))
+    seen: dict[str, None] = {}
+    for result in report.problems():
+        for action in result.action_ids:
+            if (result.check_id == "dns_resolve" and action == "dns.set_public"
+                    and (not allow_slow_dns_switch or result.failed or result.evidence.get("hijacked"))):
+                continue
+            seen.setdefault(action, None)
+    return list(seen)
+
+
 def _rule_dns_slow(results: dict[str, CheckResult]) -> RootCause | None:
     r = results.get("dns_resolve")
-    if r is None or r.severity not in (Severity.WARN, Severity.CRITICAL):
+    if r is None or r.failed or r.severity not in (Severity.WARN, Severity.CRITICAL):
         return None
     # 同时被屏蔽/劫持的解析结果不能当成"慢"来解释：那会把劫持问题吞进
     # explained，用户看到的是"DNS 慢"而不是"DNS 被改了"。
@@ -126,16 +155,14 @@ def _rule_dns_slow(results: dict[str, CheckResult]) -> RootCause | None:
     # 只有 DNS 慢，而链路本身正常时，才是真正的 DNS 问题。
     # INFO 也要算"正常"：家用路由器普遍禁 ICMP，网关 ping 不通只给 INFO，
     # 那是环境限制而不是链路异常，据此把置信度降到 MEDIUM 属于误报。
-    link_sev = _sev(results.get("connectivity"))
-    gw_sev = _sev(results.get("gateway"))
-    link_ok = link_sev in (Severity.OK, Severity.INFO)
-    gateway_ok = gw_sev in (Severity.OK, Severity.INFO)
+    upstream = _dns_upstream_severities(results)
+    link_sev, gw_sev = upstream
     upstream_bad = (link_sev in (Severity.WARN, Severity.CRITICAL)
                     or gw_sev in (Severity.WARN, Severity.CRITICAL))
     evidence = [r.summary]
     if r.detail:
         evidence.append(r.detail.splitlines()[0])
-    if link_ok and gateway_ok:
+    if _dns_upstream_is_healthy(upstream):
         confidence = Confidence.HIGH
         excluded = ["链路与网关均正常，可排除物理链路问题"]
         # 链路正常时，换公共 DNS 是有效且低风险的手段。
@@ -455,5 +482,5 @@ def grade(score: int) -> str:
 
 __all__ = [
     "Confidence", "RootCause", "Rule", "RULES", "Analysis",
-    "analyze", "health_score", "grade",
+    "analyze", "health_score", "grade", "suggested_repair_actions",
 ]

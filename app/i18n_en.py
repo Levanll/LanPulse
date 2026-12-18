@@ -871,8 +871,8 @@ CATALOG: dict[str, str] = {
                                           "HOSTS blocking or DNS hijacking): {names}",
     "check.dns_resolve.advice.flush": "Try “Flush DNS cache” first; if it still fails, switch to a "
                                       "public DNS (223.5.5.5)",
-    "check.dns_resolve.advice.switch_public": "Switching to a public DNS usually improves this "
-                                              "immediately",
+    "check.dns_resolve.advice.switch_public": "Check the network link and gateway before changing DNS. "
+                                              "On work or VPN networks, check their DNS requirements first.",
     "check.dns_resolve.advice.try_ali_tencent": "Compare with Alibaba 223.5.5.5 / Tencent "
                                                 "119.29.29.29",
     "check.dns_resolve.advice.check_hosts": "Check the HOSTS file for blocking entries; if there "
@@ -1894,7 +1894,7 @@ CATALOG: dict[str, str] = {
     'rootcause.gateway_poor.advice': 'On Wi-Fi try 5 GHz or move closer; on Ethernet check the cable and port',
     'rootcause.dns_slow.title': 'DNS lookups are slow',
     'rootcause.dns_slow.impact': 'Every new site waits on resolution first, which feels like a stall',
-    'rootcause.dns_slow.advice': 'Flush the DNS cache or switch to a faster public DNS',
+    'rootcause.dns_slow.advice': 'Check the network link and gateway first, then follow the suggestions below.',
     'rootcause.web_break.title': 'Web access breaks at a specific layer',
     'rootcause.web_break.impact': 'Layered timing has already pinpointed the stage, so no guesswork is needed',
     'rootcause.web_break.advice': 'Act on the layered figures below',

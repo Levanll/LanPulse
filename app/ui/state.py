@@ -14,6 +14,7 @@ from core.backup import BackupStore, BackupSession
 from core.context import DiagnosticContext
 from core.models import CheckResult, DiagnosticReport
 from core.registry import load_checks, run_all
+from core.rootcause import suggested_repair_actions
 from core.scenarios import checks_for
 
 
@@ -125,15 +126,8 @@ class AppState(QObject):
         return self.report.problems() if self.report else []
 
     def suggested_actions(self) -> list[str]:
-        """按检测结果聚合建议动作，去重并保持出现顺序。"""
-        seen: list[str] = []
-        if not self.report:
-            return seen
-        for r in self.report.problems():
-            for aid in r.action_ids:
-                if aid not in seen:
-                    seen.append(aid)
-        return seen
+        """按检测结果聚合经过条件检查的建议。"""
+        return suggested_repair_actions(self.report) if self.report else []
 
 
 __all__ = ["AppState"]
