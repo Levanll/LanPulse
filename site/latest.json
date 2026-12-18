@@ -1,7 +1,7 @@
 {
-  "version": "1.6.8",
+  "version": "1.6.9",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "Windows 网卡枚举失败、没有返回快照或返回格式异常时，体检显示「检测未完成」，不再误报没有网卡。只有成功读取到明确的空列表，才保留原有的未发现网卡告警。其他 PowerShell 读取和网络修复动作不变。",
-  "notes_en": "If Windows adapter enumeration fails or returns no usable snapshot, LanPulse reports that the check did not complete instead of reporting that the device has no network adapters. The existing no-adapter warning still applies when Windows explicitly returns a valid empty list. Other PowerShell reads and repair actions are unchanged.",
+  "notes_zh": "未识别主网卡时，IPv4 DNS 配置显示无法确认，不再误报没有 DNS 或建议修改配置；已发现的活跃 IPv6 DNS 仍会显示。本机回环 TCP 53 只报告连接结果，不推断 UDP 或 DNS 解析能力，也不据此建议修改 DNS。明确的无效地址仍按原规则提示。",
+  "notes_en": "If no primary adapter is identified, IPv4 DNS configuration is reported as unverified rather than absent, and LanPulse does not recommend changes on that basis. Configured IPv6 DNS on active adapters remains visible. The TCP check on local loopback port 53 reports only the connection result; it does not infer UDP or DNS resolution or recommend changing DNS based on TCP alone. Warnings for explicit invalid addresses remain unchanged.",
   "mandatory": false
 }
