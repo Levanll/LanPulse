@@ -125,12 +125,16 @@ def _dns_upstream_is_healthy(severities: tuple[Severity, Severity]) -> bool:
     return all(severity in (Severity.OK, Severity.INFO) for severity in severities)
 
 
-def _has_multiple_ipv4_default_route_candidates(results: dict[str, CheckResult]) -> bool:
+def _has_ambiguous_ipv4_default_routes(results: dict[str, CheckResult]) -> bool:
     gateway = results.get("gateway")
     if gateway is None or gateway.failed:
         return False
     routes = gateway.evidence.get("default_routes")
-    return isinstance(routes, list) and len(routes) > 1
+    on_link = gateway.evidence.get("ipv4_on_link_count", 0)
+    return (bool(isinstance(routes, list) and len(routes) > 1)
+            or (type(on_link) is int and on_link > 0)
+            or gateway.evidence.get("ipv4_unparsed_default") is True
+            or gateway.evidence.get("ipv4_default_table_observed") is False)
 
 
 def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
@@ -138,7 +142,7 @@ def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
     results = {result.check_id: result for result in report.results}
     allow_slow_dns_switch = (
         _dns_upstream_is_healthy(_dns_upstream_severities(results))
-        and not _has_multiple_ipv4_default_route_candidates(results)
+        and not _has_ambiguous_ipv4_default_routes(results)
     )
     seen: dict[str, None] = {}
     for result in report.problems():
@@ -173,8 +177,8 @@ def _rule_dns_slow(results: dict[str, CheckResult]) -> RootCause | None:
     evidence = [r.summary]
     if r.detail:
         evidence.append(r.detail.splitlines()[0])
-    if _dns_upstream_is_healthy(upstream) and _has_multiple_ipv4_default_route_candidates(results):
-        # 多候选不扣网关分，但也不因此扩大公共 DNS 修复建议的范围。
+    if _dns_upstream_is_healthy(upstream) and _has_ambiguous_ipv4_default_routes(results):
+        # 多个候选、直连或不明条目不能确认实际出口，因此不扩大公共 DNS 建议。
         confidence = Confidence.MEDIUM
         excluded = []
         action_ids = []

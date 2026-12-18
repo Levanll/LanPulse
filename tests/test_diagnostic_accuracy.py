@@ -75,7 +75,8 @@ def test_unreadable_hosts_is_not_hijacking():
 
 
 def test_gateway_route_missing_is_not_link_loss():
-    ctx = SimpleNamespace(primary=None, allow_probe=False, cmd=Mock(return_value=(0, "")),
+    loopback = "127.0.0.0 255.0.0.0 On-link 127.0.0.1 331"
+    ctx = SimpleNamespace(primary=None, allow_probe=False, cmd=Mock(return_value=(0, loopback)),
                           ps_json=Mock(return_value={"observed": True, "rows": []}))
     r = gateway_check.GatewayCheck().run(ctx)
     assert r.severity == Severity.CRITICAL
