@@ -160,6 +160,8 @@ class DnsServerCheck:
                 advice=advice,
                 action_ids=actions,
                 evidence={"servers": [], "interface": interface,
+                          "ipv4_confirmed_empty": bool(v4_empty),
+                          "ipv6_confirmed_empty": bool(v6_empty),
                           "adapters": [a.to_dict() for a in adapters]},
             )
 

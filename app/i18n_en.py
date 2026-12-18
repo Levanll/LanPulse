@@ -215,6 +215,7 @@ CATALOG: dict[str, str] = {
                          "the first place to look when pages won't open",
     "page.dns.current_title": "Current DNS configuration",
     "page.dns.current_sub": "Read from the adapter currently carrying your traffic",
+    "page.dns.ipv4_servers": "IPv4 DNS servers",
     "page.dns.current_hint": "Current DNS servers appear here after a checkup",
     "page.dns.section_plans": "Choose a plan",
     "page.dns.apply_servers": "DNS for the active adapter will be set to {servers}. "
@@ -1966,7 +1967,7 @@ CATALOG: dict[str, str] = {
     'backup.rollback_hint': 'Rollback only restores the items recorded in this backup; later unrelated changes are untouched.',
     'dns.subtitle': 'DNS decides the route to every site you visit — the first thing to check when pages fail to open',
     'dns.current_title': 'Current DNS configuration',
-    'dns.current_desc': 'Read from the adapter currently carrying your traffic',
+    "dns.current_desc": "Shows observed adapter settings; DNS resolution is not verified here",
     'dns.choose_plan': 'Choose a plan',
     'hosts.no_change': 'No changes to save.',
     'repair.subtitle': 'Preselected from the scan; adjust as you like — high-risk items start unchecked',
