@@ -35,6 +35,7 @@ class DiagnosticContext:
     timeout_scale: float = 1.0
 
     _adapters: list[pw.AdapterInfo] | None = None
+    _adapter_read_error: str | None = field(default=None, init=False, repr=False)
     _hosts_text: str | None = None
     _cache: dict[str, Any] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -43,9 +44,20 @@ class DiagnosticContext:
     @property
     def adapters(self) -> list[pw.AdapterInfo]:
         with self._lock:
+            if self._adapter_read_error is not None:
+                raise pw.PowerShellJSONError(self._adapter_read_error)
             if self._adapters is None:
-                self._adapters = pw.collect_adapters()
+                self._adapters = self._read_adapter_snapshot()
             return self._adapters
+
+    def _read_adapter_snapshot(self) -> list[pw.AdapterInfo]:
+        # A shared collection failure is not absence of adapters. Keep only
+        # the already sanitized message, never the exception/traceback object.
+        try:
+            return pw.collect_adapters()
+        except pw.PowerShellJSONError as exc:
+            self._adapter_read_error = str(exc)
+            raise
 
     def refresh_adapters(self) -> list[pw.AdapterInfo]:
         """强制重新采集网卡状态，丢弃缓存。
@@ -60,7 +72,9 @@ class DiagnosticContext:
         1492 —— 既不是用户原值，也不是被修的值，属于凭空写了一笔。
         """
         with self._lock:
-            self._adapters = pw.collect_adapters()
+            self._adapters = None
+            self._adapter_read_error = None
+            self._adapters = self._read_adapter_snapshot()
             return self._adapters
 
     @property
@@ -81,6 +95,7 @@ class DiagnosticContext:
             self._cache.clear()
             self._hosts_text = None
             self._adapters = None
+            self._adapter_read_error = None
 
     def cached(self, key: str, producer: Callable[[], Any]) -> Any:
         with self._lock:

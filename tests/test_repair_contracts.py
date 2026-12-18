@@ -257,7 +257,7 @@ class TestRefreshAdaptersContract:
         assert 'getattr(ctx, "refresh_adapters", None)' in code, \
             "应使用 getattr 探测，只容忍缺少方法这一种情况"
 
-    def test_refresh_failure_propagates(self, tmp_path):
+    def test_refresh_failure_propagates(self, tmp_path, monkeypatch):
         """refresh_adapters() 内部抛异常时，必须向上传播而不是被吞掉。"""
         from core.backup import BackupStore
         from core.repair.engine import RepairEngine, RepairPlan
@@ -275,6 +275,37 @@ class TestRefreshAdaptersContract:
         with pytest.raises(AttributeError):
             # 直接走 execute 的备份前置段：空计划也会先刷新再建会话
             eng.execute(RepairPlan(action_ids=[]), _Ctx())
+
+        from unittest.mock import Mock
+        from core import platform_win as pw
+        from core.context import DiagnosticContext
+
+        recovered = [pw.AdapterInfo(name="synthetic", status="Up")]
+        collect = Mock(side_effect=[
+            pw.PowerShellJSONError("synthetic first failure"),
+            recovered,
+            pw.PowerShellJSONError("synthetic refresh failure"),
+            recovered,
+        ])
+        monkeypatch.setattr(pw, "collect_adapters", collect)
+        ctx = DiagnosticContext(hostname="synthetic", os_name="Windows", build=1,
+                                elevated=False, allow_probe=False)
+        for _ in range(2):
+            with pytest.raises(pw.PowerShellJSONError, match="synthetic first failure"):
+                _ = ctx.adapters
+        assert collect.call_count == 1
+        ctx.invalidate_snapshot()
+        assert ctx.adapters is recovered
+        assert collect.call_count == 2
+
+        with pytest.raises(pw.PowerShellJSONError, match="synthetic refresh failure"):
+            ctx.refresh_adapters()
+        with pytest.raises(pw.PowerShellJSONError, match="synthetic refresh failure"):
+            _ = ctx.adapters
+        assert collect.call_count == 3
+
+        assert ctx.refresh_adapters() is recovered
+        assert ctx.adapters is recovered and collect.call_count == 4
 
     def test_missing_method_is_tolerated(self, tmp_path):
         """没有 refresh_adapters 的轻量 ctx（测试替身）应当被放过。"""
