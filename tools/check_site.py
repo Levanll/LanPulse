@@ -16,6 +16,7 @@ r"""站点自检：部署前挡住页面层面的常见错误。
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -24,7 +25,8 @@ from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -87,6 +89,8 @@ def resolve(page: Path, ref: str) -> Path | None:
 
 REPO = "Levanll/LanPulse"
 RELEASES = f"https://github.com/{REPO}/releases"
+MAX_CHECKSUM_BYTES = 4096
+_SHA256_DIGEST = re.compile(r"sha256:([0-9a-fA-F]{64})")
 
 
 def release_urls(version: str) -> tuple[str, str, dict[str, str]]:
@@ -134,11 +138,58 @@ def release_asset_errors(data: object, version: str) -> list[str]:
         if (asset.get("state") != "uploaded" or type(size) is not int or size <= 0
                 or asset.get("browser_download_url") != url):
             errors.append(f"{name}: not uploaded, empty, or URL mismatch")
+        digest = asset.get("digest")
+        if not isinstance(digest, str) or not _SHA256_DIGEST.fullmatch(digest):
+            errors.append(f"{name}: missing or invalid SHA-256 digest")
+        if name == "SHA256SUMS.txt" and type(size) is int and size > MAX_CHECKSUM_BYTES:
+            errors.append("SHA256SUMS.txt: exceeds verification size limit")
     return errors
 
 
+class _ChecksumRedirects(HTTPRedirectHandler):
+    """Token-free download of one fixed text asset from GitHub's CDN."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        u = urlsplit(newurl)
+        if (u.scheme != "https" or u.netloc not in
+                {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}):
+            raise URLError("Untrusted release checksum redirect")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _fetch_checksum(url: str) -> bytes:
+    request = Request(url, headers={"Accept": "text/plain"})
+    with build_opener(_ChecksumRedirects()).open(request, timeout=15) as response:
+        return response.read(MAX_CHECKSUM_BYTES + 1)
+
+
+def release_checksum_errors(data: dict, version: str, checksum: bytes) -> list[str]:
+    """Compare the exact checksum text with GitHub's uploaded asset digests."""
+    _, _, urls = release_urls(version)
+    matches = {a["name"]: a for a in data["assets"]
+               if isinstance(a, dict) and isinstance(a.get("name"), str) and a["name"] in urls}
+    by_name = {n: a["digest"].split(":", 1)[1].lower() for n, a in matches.items()}
+    size = matches["SHA256SUMS.txt"]["size"]
+    if not 0 < len(checksum) <= MAX_CHECKSUM_BYTES or len(checksum) != size:
+        return ["SHA256SUMS.txt: size mismatch"]
+    if hashlib.sha256(checksum).hexdigest() != by_name.pop("SHA256SUMS.txt"):
+        return ["SHA256SUMS.txt: digest does not match the uploaded checksum file"]
+    try:
+        lines = checksum.decode("ascii").splitlines()
+    except UnicodeDecodeError:
+        return ["SHA256SUMS.txt: expected ASCII checksum lines"]
+    if len(lines) != len(by_name):
+        return ["SHA256SUMS.txt: wrong number of binary checksums"]
+    found = {}
+    for line in lines:
+        m = re.fullmatch(r"([0-9a-fA-F]{64}) [ *]([^ /\\]+)", line)
+        if not m or m[2] not in by_name or m[2] in found:
+            return ["SHA256SUMS.txt: malformed, unknown, or duplicate entry"]
+        found[m[2]] = m[1].lower()
+    return [] if found == by_name else ["SHA256SUMS.txt: checksums differ from the uploaded binaries"]
+
+
 def published_release_errors(version: str) -> list[str]:
-    tag, _, _ = release_urls(version)
+    tag, _, urls = release_urls(version)
     url = f"https://api.github.com/repos/{REPO}/releases/tags/{tag}"
     request = Request(url)
     # The trusted Pages job can use its short-lived repository token rather
@@ -148,7 +199,11 @@ def published_release_errors(version: str) -> list[str]:
         request.add_unredirected_header("Authorization", f"Bearer {token}")
     try:
         with urlopen(request, timeout=15) as response:
-            return release_asset_errors(json.load(response), version)
+            data = json.load(response)
+        errors = release_asset_errors(data, version)
+        if errors:
+            return errors
+        return release_checksum_errors(data, version, _fetch_checksum(urls["SHA256SUMS.txt"]))
     except HTTPError as exc:
         return [f"Could not verify {tag}: HTTP {exc.code}"]
     except (URLError, OSError, ValueError) as exc:
