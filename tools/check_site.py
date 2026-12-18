@@ -17,13 +17,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.error import URLError
-from urllib.request import urlopen
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -139,11 +140,19 @@ def release_asset_errors(data: object, version: str) -> list[str]:
 def published_release_errors(version: str) -> list[str]:
     tag, _, _ = release_urls(version)
     url = f"https://api.github.com/repos/{REPO}/releases/tags/{tag}"
+    request = Request(url)
+    # The trusted Pages job can use its short-lived repository token rather
+    # than the shared anonymous API limit. Never forward it through a redirect.
+    token = os.getenv("LANPULSE_PAGES_GITHUB_TOKEN")
+    if token:
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
     try:
-        with urlopen(url, timeout=15) as response:
+        with urlopen(request, timeout=15) as response:
             return release_asset_errors(json.load(response), version)
+    except HTTPError as exc:
+        return [f"Could not verify {tag}: HTTP {exc.code}"]
     except (URLError, OSError, ValueError) as exc:
-        return [f"Could not verify {tag}: {exc}"]
+        return [f"Could not verify {tag}: {type(exc).__name__}"]
 
 
 def main(argv: list[str] | None = None) -> int:

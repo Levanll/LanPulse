@@ -64,6 +64,8 @@ jobs:
       - name: 校验站点完整性
         # 部署前挡住三类常见问题：页面引用了不存在的资源、
         # 页面里的版本号与 branding 不一致、站点缺少必需文件。
+        env:
+          LANPULSE_PAGES_GITHUB_TOKEN: ${{ github.token }}
         run: python tools/check_site.py --check-release
 
       - name: 配置 Pages
