@@ -4,8 +4,8 @@
 所以全关只给 WARN 而不是 CRITICAL——它不会导致上不了网，排障优先级也不同。
 
 非管理员运行时 `netsh advfirewall show allprofiles` 多数情况下仍能读，但受组策略
-或安全软件影响可能返回「拒绝访问」。这种情况必须落到 SKIP 并说明需要管理员权限，
-不能编一个「防火墙正常」的结论。
+或系统访问限制影响可能返回「拒绝访问」。明确拒绝和其他读取失败均应落到 SKIP，
+但只有明确的拒绝信息能说明命令报告了访问限制。
 """
 from __future__ import annotations
 
@@ -29,8 +29,17 @@ _STATE_RE = re.compile(rf"^\s*(?:State|状态){_SEP}(\S.*?)\s*$", re.I)
 _POLICY_RE = re.compile(rf"^\s*(?:Firewall Policy|防火墙策略){_SEP}(.+?)\s*$", re.I)
 _ON_STATES = {"on", "enable", "enabled", "打开", "启用"}
 _OFF_STATES = {"off", "disable", "disabled", "关闭", "禁用"}
-_DENIED_HINTS = ("access is denied", "拒绝访问", "requires elevation", "权限不足",
-                 "insufficient", "error:", "错误:")
+_ACCESS_DENIED_RE = re.compile(
+    r"(?:error\s*[:：]\s*|错误\s*[:：]\s*)?"
+    r"(?:access (?:is )?denied|"
+    r"(?:the )?requested operation requires elevation(?:\s*\(run as administrator\))?|"
+    r"拒绝访问|访问被拒绝?|权限不足|请求的操作需要提升(?:\s*[(（]作为管理员运行[)）])?)"
+    r"[.!。！]?",
+    re.I,
+)
+
+
+_ERROR_LINE_RE = re.compile(r"^\s*(?:error|错误)\s*[:：]", re.I | re.MULTILINE)
 
 
 def _observed_state(value: str) -> bool | None:
@@ -50,30 +59,32 @@ class FirewallCheck:
     def run(self, ctx: DiagnosticContext) -> CheckResult:
         rc, out = ctx.cmd(("netsh", "advfirewall", "show", "allprofiles"), timeout=20)
         metrics: list[Metric] = []
-        lower = out.lower()
+        # Command wrappers use -1 for timeout and -2 for a launch failure.
+        # A generic nonzero code, empty text or generic Error: is not access evidence.
+        if rc == -1:
+            failure = "check.firewall.summary_timeout"
+        elif rc == -2:
+            failure = "check.firewall.summary_unavailable"
+        elif any(_ACCESS_DENIED_RE.fullmatch(line.strip()) for line in out.splitlines()):
+            failure = "check.firewall.summary_denied"
+        elif rc != 0 or _ERROR_LINE_RE.search(out):
+            failure = "check.firewall.summary_failed"
+        elif not out.strip():
+            failure = "check.firewall.summary_empty"
+        else:
+            failure = None
 
-        denied = (rc != 0 or not out.strip()
-                  or any(hint in lower for hint in _DENIED_HINTS))
-        if denied:
-            reason = (t("check.firewall.reason.denied")
-                      if any(h in lower for h in _DENIED_HINTS)
-                      else t("check.firewall.reason.rc", rc=rc))
-            hint = (t("check.firewall.hint.user") if not ctx.elevated
-                    else t("check.firewall.hint.admin"))
+        if failure is not None:
             return CheckResult(
                 check_id=self.check_id,
                 title=self.title,
                 category=self.category,
                 severity=Severity.SKIP,
-                summary=t("check.firewall.summary_denied"),
-            summary_key="check.firewall.summary_denied",
-                detail=t("check.firewall.detail_denied", reason=reason, hint=hint,
-                         out=out[:300] or t("common.empty")),
-                metrics=[Metric("metric.return_code", str(rc)),
-                         Metric("metric.is_admin",
-                                t("status.yes") if ctx.elevated else t("status.no"),
-                                ok=ctx.elevated)],
-                advice=[t("check.firewall.advice.denied")],
+                summary=t(failure),
+                summary_key=failure,
+                detail=t("check.firewall.detail_failed", rc=rc,
+                         out=out[:300] if out.strip() else t("common.empty")),
+                metrics=[Metric("metric.return_code", str(rc))],
                 evidence={"returncode": rc, "elevated": ctx.elevated, "output": out[:1500]},
             )
 
@@ -85,7 +96,7 @@ class FirewallCheck:
                 category=self.category,
                 severity=Severity.SKIP,
                 summary=t("check.firewall.summary_unparsed"),
-            summary_key="check.firewall.summary_unparsed",
+                summary_key="check.firewall.summary_unparsed",
                 detail=t("check.firewall.detail_unparsed", out=out[:300]),
                 metrics=[Metric("metric.return_code", str(rc))],
                 evidence={"returncode": rc, "output": out[:1500]},
@@ -117,7 +128,7 @@ class FirewallCheck:
                 category=self.category,
                 severity=Severity.SKIP,
                 summary=t("check.firewall.summary_no_state"),
-            summary_key="check.firewall.summary_no_state",
+                summary_key="check.firewall.summary_no_state",
                 detail=t("check.firewall.detail_no_state", out=out[:300]),
                 metrics=[Metric("metric.return_code", str(rc))],
                 evidence={"returncode": rc, "profiles": profiles, "output": out[:1500]},
