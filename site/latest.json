@@ -1,7 +1,7 @@
 {
-  "version": "1.6.18",
+  "version": "1.6.19",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "侧栏导航、设置和关闭更新提示的按钮现在向辅助技术提供当前界面语言的文字标签，原有视觉标签保持不变。主要、次要和危险操作按钮获得键盘焦点时，会显示清晰的焦点边框；键盘操作方式不变。",
-  "notes_en": "Sidebar navigation, Settings, and the dismiss-update button now provide text labels in the current interface language to assistive technology. Their visible labels are unchanged. Primary, secondary, and destructive-action buttons now show a distinct border when they receive keyboard focus. Keyboard behavior is unchanged.",
+  "notes_zh": "Windows 防火墙读取失败时，LanPulse 会区分命令超时、无法启动、明确的访问拒绝，以及其他无法核实状态的情况。HOSTS 文件无法读取或路径状态不明确时，检测会跳过，不扣健康分，也不会建议恢复默认；读取失败的情况下，只有确认文件缺失才可能建议恢复；正常读取后的检查规则不变。这两项改动不会新增联网探测或更改系统设置。",
+  "notes_en": "When a Windows Firewall read fails, LanPulse distinguishes command timeouts, launch failures, explicit access denial, and other unverified results. If the HOSTS file cannot be read or its path status is unclear, the check is skipped without lowering the health score or suggesting a reset. When a read fails, only a confirmed missing file can prompt a restore suggestion; checks on readable files are unchanged. Neither change adds network probes or changes system settings.",
   "mandatory": false
 }
