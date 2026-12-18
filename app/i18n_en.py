@@ -1157,7 +1157,7 @@ CATALOG: dict[str, str] = {
     "check.connectivity.advice.wifi": "On Wi-Fi switch to 5GHz or move closer to the router; on "
                                       "wired check the cable quality",
     "check.connectivity.advice.proxy_firewall": "An IPv4 target replied to ping, but sampled TCP connections failed. Check those destinations and any outbound rules that apply.",
-    "check.connectivity.advice.wan": "The sampled targets did not reply to ping or connect over TCP. Compare another device or destination before attributing this to the router or ISP.",
+    "check.connectivity.advice.wan": "The IPv4 ping target did not reply, and none of the sampled TCP targets connected. Compare another device or destination before attributing this to the router or ISP.",
     "check.connectivity.advice.dns": "You can flush the local DNS cache and check again. Do not change DNS servers based on one sample.",
     "check.connectivity.note.ping": "loss {loss}% | {grade}",
     "check.connectivity.note.dns": "{name} took {ms}ms",

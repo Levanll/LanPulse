@@ -163,6 +163,12 @@ class TestConnectivityVerdicts:
         assert "TCP" in result.summary
 
         monkeypatch.setattr(_netprobe, "ping", lambda name, **kw: _netprobe.PingStats(target=name))
+
+        no_ping = ConnectivityCheck().run(_SlowProfileCtx())
+        assert no_ping.severity is Severity.CRITICAL
+        assert no_ping.metrics[0].ok is None
+        assert t("check.connectivity.advice.wan") in no_ping.advice
+        assert "IPv4 ping" in t("check.connectivity.advice.wan")
         monkeypatch.setattr(_netprobe, "resolve_timed",
                             lambda name, **kw: _netprobe.ResolveProbe(name=name, ok=False))
         result = ConnectivityCheck().run(_SlowProfileCtx())

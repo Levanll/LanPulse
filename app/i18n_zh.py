@@ -1041,7 +1041,7 @@ CATALOG: dict[str, str] = {
     "check.connectivity.problem.dns_fail": "抽样域名解析失败；浏览器可能使用不同的解析路径",
     "check.connectivity.advice.wifi": "无线环境先换 5GHz 或靠近路由器；有线检查网线质量",
     "check.connectivity.advice.proxy_firewall": "有 IPv4 ping 回应但抽样 TCP 连接失败；可先核对失败目标以及本机或网络的出站规则",
-    "check.connectivity.advice.wan": "抽样目标未收到 ping 回应，也未建立 TCP 连接；可对比同网其他设备或其他目标，单凭本次结果不能定位到路由器或运营商",
+    "check.connectivity.advice.wan": "IPv4 ping 目标没有回应，抽样 TCP 目标均未建立连接。可对比同网其他设备或其他目标，单凭本次结果不能定位到路由器或运营商",
     "check.connectivity.advice.dns": "可先清空本机 DNS 缓存再复查；不要仅凭一个样本更换 DNS",
     "check.connectivity.note.ping": "丢包 {loss}%｜{grade}",
     "check.connectivity.note.dns": "{name} 耗时 {ms}ms",
