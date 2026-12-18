@@ -326,11 +326,11 @@ CATALOG: dict[str, str] = {
     # 报告页
     # ------------------------------------------------------------------ #
     "report.export_title": "导出本机体检报告",
-    "report.export_sub": "报告仅包含本机网络配置与检测结论，不含任何个人数据，可安全分享给维修人员",
+    "report.export_sub": "完整报告可能包含主机名和网络配置。公开反馈时只粘贴相关脱敏片段，不要上传原始报告。",
     "report.not_yet": "尚未体检",
-    "report.tip_html": "单文件网页，含完整证据，适合发给他人",
-    "report.tip_json": "结构化数据，适合程序处理或存档",
-    "report.tip_text": "纯文本，适合粘贴进工单",
+    "report.tip_html": "完整网页报告，仅供本地查看或私下排查。",
+    "report.tip_json": "完整结构化数据，适合本地存档或处理。",
+    "report.tip_text": "完整纯文本报告，分享前请先脱敏。",
     "report.audit_title": "操作审计流水",
     "report.filter.all": "全部事件",
     "report.filter.repair": "修复执行",
