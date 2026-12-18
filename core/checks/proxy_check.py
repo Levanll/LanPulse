@@ -8,6 +8,8 @@
 """
 from __future__ import annotations
 
+import ipaddress
+import re
 import socket
 import sys
 from dataclasses import dataclass
@@ -164,7 +166,7 @@ class ProxyCheck:
 
         if local_dead:
             severity = Severity.CRITICAL
-            dead_text = t("sep.list").join(f"{h}:{p}" for h, p in local_dead)
+            dead_text = t("sep.list").join(_endpoint_text(h, p) for h, p in local_dead)
             problems.append(t("check.proxy.problem.dead", addrs=dead_text))
             advice.append(t("check.proxy.advice.dead"))
             actions.append("proxy.reset")
@@ -179,11 +181,11 @@ class ProxyCheck:
         elif local_alive:
             severity = _worse(severity, Severity.INFO)
             problems.append(t("check.proxy.problem.local_alive",
-                              addrs=t("sep.list").join(f"{h}:{p}" for h, p in local_alive)))
+                              addrs=t("sep.list").join(_endpoint_text(h, p) for h, p in local_alive)))
         elif remote:
             severity = _worse(severity, Severity.INFO)
             problems.append(t("check.proxy.problem.remote",
-                              addrs=t("sep.list").join(f"{h}:{p}" for h, p in remote)))
+                              addrs=t("sep.list").join(_endpoint_text(h, p) for h, p in remote)))
 
         # ---- PAC 优先级更高时也要查 ----
         if settings.auto_config_url:
@@ -278,7 +280,7 @@ def _reg_str(key, name: str) -> str:
 
 
 def _parse_server(server: str) -> list[tuple[str, int]]:
-    """解析 ProxyServer。支持 `host:port`、`http=host:port;https=host:port` 与无端口形式。"""
+    """解析 ProxyServer。支持主机、带方括号的 IPv6、以及按协议分隔的端点。"""
     if not server:
         return []
     out: list[tuple[str, int]] = []
@@ -288,6 +290,28 @@ def _parse_server(server: str) -> list[tuple[str, int]]:
             continue
         if "=" in item:
             item = item.split("=", 1)[1].strip()
+        # IPv6 中的冒号不是端口分隔符。只有方括号后的冒号可引入端口。
+        if item.startswith("[") or item.count(":") > 1:
+            literal = item
+            port_text = "80"
+            if item.startswith("["):
+                match = re.fullmatch(r"\[([^\[\]]+)\](?::([0-9]{1,5}))?", item)
+                if match is None:
+                    out.append((item, 80))  # 保留已配置但不可探测的端点
+                    continue
+                literal, raw_port = match.groups()
+                port_text = raw_port if raw_port is not None else "80"
+            # 范围 ID 不用于新的本机回环探测。
+            try:
+                address = ipaddress.IPv6Address(literal) if "%" not in literal else None
+            except ipaddress.AddressValueError:
+                address = None
+            port = int(port_text)
+            if address is None or not 1 <= port <= 65535:
+                out.append((item, 80))  # 不把无法解释的配置当成空配置
+            else:
+                out.append((address.compressed, port))
+            continue
         host, _, port_text = item.rpartition(":")
         if not host:
             host, port_text = item, "80"
@@ -394,6 +418,12 @@ def _shorten(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def _endpoint_text(host: str, port: int) -> str:
+    if ":" in host and not host.startswith("["):
+        return f"[{host}]:{port}"
+    return f"{host}:{port}"
+
+
 def _detail_lines(settings: ProxySettings, endpoints: list[tuple[str, int]],
                   winhttp: str) -> str:
     lines = [
@@ -408,7 +438,7 @@ def _detail_lines(settings: ProxySettings, endpoints: list[tuple[str, int]],
     ]
     if endpoints:
         lines.append(t("check.proxy.detail.endpoints",
-                       list=t("sep.list").join(f"{h}:{p}" for h, p in endpoints)))
+                       list=t("sep.list").join(_endpoint_text(h, p) for h, p in endpoints)))
     return "\n".join(lines)
 
 
