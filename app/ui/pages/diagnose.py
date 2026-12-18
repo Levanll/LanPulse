@@ -10,7 +10,7 @@ import html
 import json
 import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QSplitter, QTableWidget,
@@ -22,9 +22,13 @@ from core.i18n import t
 from app.ui.theme import T, mono_font, sev_color, ui_font
 from app.ui.widgets import Panel, SeverityBadge
 from app.ui.i18n_ui import (
-    tr_metric, tr_or_raw, tr_result_advice, tr_result_category,
+    tr_metric, tr_result_advice,
     tr_result_detail, tr_result_summary, tr_result_title,
 )
+
+
+_COLUMNS = ("diagnose.col_check", "diagnose.col_state", "diagnose.col_result", "diagnose.col_time")
+_SEVERITIES = (Severity.OK, Severity.INFO, Severity.WARN, Severity.CRITICAL, Severity.SKIP)
 
 
 class DiagnosePage(QWidget):
@@ -32,8 +36,11 @@ class DiagnosePage(QWidget):
         super().__init__(parent)
         self.state = state
         self._results: list[CheckResult] = []
+        self._report: DiagnosticReport | None = None
         self._build()
         self.state.report_changed.connect(self.on_report)
+        if self.state.report is not None:
+            self.on_report(self.state.report)
 
     def _build(self) -> None:
         root = QVBoxLayout(self)
@@ -43,6 +50,7 @@ class DiagnosePage(QWidget):
         head = QHBoxLayout()
         self.meta = QLabel("")
         self.meta.setObjectName("Caption")
+        self.meta.setTextFormat(Qt.TextFormat.PlainText)
         head.addWidget(self.meta)
         head.addStretch(1)
         self.summary_chips = QHBoxLayout()
@@ -55,8 +63,7 @@ class DiagnosePage(QWidget):
 
         # ---- 左：检测项表格 ----
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels([t("diagnose.col_check"), t("diagnose.col_state"),
-                                             t("diagnose.col_result"), t("diagnose.col_time")])
+        self.table.setHorizontalHeaderLabels([t(k) for k in _COLUMNS])
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -79,10 +86,12 @@ class DiagnosePage(QWidget):
         self.detail_title.setFont(ui_font(11, QFont.Weight.DemiBold))
         self.detail_title.setStyleSheet(f"color:{T.TEXT};")
         self.detail_title.setWordWrap(True)
+        self.detail_title.setTextFormat(Qt.TextFormat.PlainText)
         detail_panel.body.addWidget(self.detail_title)
 
         self.detail_badge_row = QHBoxLayout()
         self.detail_badge = SeverityBadge("skip")
+        self.detail_badge.hide()
         self.detail_badge_row.addWidget(self.detail_badge)
         self.detail_badge_row.addStretch(1)
         detail_panel.body.addLayout(self.detail_badge_row)
@@ -100,11 +109,26 @@ class DiagnosePage(QWidget):
 
     # ------------------------------------------------------------------ #
     def on_report(self, report: DiagnosticReport) -> None:
+        self._report = report
         self._results = report.results
-        self._fill_table(report)
+        self._render_report(report, 0 if report.results else None)
+
+    def retranslate(self) -> None:
+        self.table.setHorizontalHeaderLabels([t(k) for k in _COLUMNS])
+        if self._report is None:
+            self._clear_detail()
+            return
+        rows = self.table.selectionModel().selectedRows()
+        self._render_report(self._report, rows[0].row() if rows else None)
+
+    def _render_report(self, report: DiagnosticReport, selected: int | None) -> None:
+        with QSignalBlocker(self.table):
+            self.table.clearSelection()
+            self._fill_table(report)
+            if selected is not None and 0 <= selected < len(report.results):
+                self.table.selectRow(selected)
         self._fill_chips(report)
-        if report.results:
-            self.table.selectRow(0)
+        self._on_select()
 
     def _fill_chips(self, report: DiagnosticReport) -> None:
         while self.summary_chips.count():
@@ -112,12 +136,12 @@ class DiagnosePage(QWidget):
             if item.widget():
                 item.widget().deleteLater()
         counts = report.by_severity()
-        for sev in (Severity.OK, Severity.INFO, Severity.WARN, Severity.CRITICAL, Severity.SKIP):
+        for sev in _SEVERITIES:
             n = counts.get(sev.value, 0)
             if n == 0:
                 continue
             chip = SeverityBadge(sev.value)
-            chip.setToolTip(f"{sev.label} {n} 项")
+            chip.setToolTip(t("page.diagnose.chip_tip", label=t(f"sev.{sev.value}"), n=n))
             lbl = QLabel(f"×{n}")
             lbl.setStyleSheet(f"color:{sev_color(sev.value)};font-size:9pt;")
             self.summary_chips.addWidget(chip)
@@ -129,6 +153,7 @@ class DiagnosePage(QWidget):
 
     def _fill_table(self, report: DiagnosticReport) -> None:
         self.table.setRowCount(len(report.results))
+        badge_width = 70
         for row, r in enumerate(report.results):
             name = QTableWidgetItem(tr_result_title(r))
             name.setFont(ui_font(9.5))
@@ -136,7 +161,9 @@ class DiagnosePage(QWidget):
             self.table.setItem(row, 0, name)
 
             self.table.setItem(row, 1, QTableWidgetItem(""))
-            self.table.setCellWidget(row, 1, self._badge_cell(r.severity.value))
+            cell = self._badge_cell(r.severity.value)
+            badge_width = max(badge_width, cell.layout().itemAt(0).widget().width() + 10)
+            self.table.setCellWidget(row, 1, cell)
 
             summ = QTableWidgetItem(tr_result_summary(r) or "—")
             summ.setForeground(QColor(T.TEXT_DIM))
@@ -148,6 +175,7 @@ class DiagnosePage(QWidget):
             dur.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.table.setItem(row, 3, dur)
             self.table.setRowHeight(row, 44)
+        self.table.setColumnWidth(1, badge_width)
 
     @staticmethod
     def _badge_cell(sev: str) -> QWidget:
@@ -161,16 +189,21 @@ class DiagnosePage(QWidget):
     # ------------------------------------------------------------------ #
     def _on_select(self) -> None:
         rows = self.table.selectionModel().selectedRows()
-        if not rows:
+        if not rows or not (0 <= rows[0].row() < len(self._results)):
+            self._clear_detail()
             return
         idx = rows[0].row()
-        if not (0 <= idx < len(self._results)):
-            return
         self._show_detail(self._results[idx])
+
+    def _clear_detail(self) -> None:
+        self.detail_title.setText(t("diagnose.pick_one"))
+        self.detail_badge.hide()
+        self.detail_view.clear()
 
     def _show_detail(self, r: CheckResult) -> None:
         self.detail_title.setText(tr_result_title(r))
         self.detail_badge.set_severity(r.severity.value)
+        self.detail_badge.show()
         self.detail_view.setHtml(self._render_html(r))
 
     def _render_html(self, r: CheckResult) -> str:
@@ -195,7 +228,7 @@ class DiagnosePage(QWidget):
                 note = (f"<span style='color:{T.TEXT_FAINT}'>{html.escape(metric_note)}</span>"
                         if metric_note else "")
                 parts.append(
-                    f"<tr><td style='color:{T.TEXT_DIM};width:42%'>{html.escape(tr_metric(m)[0])}</td>"
+                    f"<tr><td style='color:{T.TEXT_DIM};width:42%'>{html.escape(metric_name)}</td>"
                     f"<td style='color:{col};font-family:Consolas'>{html.escape(m.value)}"
                     f"&nbsp;&nbsp;{note}</td></tr>"
                 )
@@ -211,7 +244,7 @@ class DiagnosePage(QWidget):
         if r.evidence:
             raw = json.dumps(r.evidence, ensure_ascii=False, indent=2)
             if len(raw) > 4000:
-                raw = raw[:4000] + "\n…（已截断）"
+                raw = raw[:4000] + "\n" + t("diagnose.evidence_truncated")
             parts.append(f"<div style='margin-top:10px;color:{T.TEXT_FAINT};"
                          f"font-size:8.5pt;letter-spacing:1px'>{html.escape(t('diagnose.evidence'))}</div>")
             parts.append(
@@ -220,8 +253,9 @@ class DiagnosePage(QWidget):
                 f"white-space:pre-wrap'>{html.escape(raw)}</pre>"
             )
         if r.error:
-            parts.append(f"<div style='margin-top:8px;color:{T.DANGER}'>执行异常："
-                         f"{html.escape(r.error[:600])}</div>")
+            failure = t("page.diagnose.error", err=r.error[:600])
+            parts.append(f"<div style='margin-top:8px;color:{T.DANGER}'>"
+                         f"{html.escape(failure)}</div>")
         return "".join(parts)
 
 
