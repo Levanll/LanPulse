@@ -79,14 +79,15 @@ class ProxyCheck:
         if settings.auto_config_url:
             metrics.append(Metric("metric.auto_config_url",
                                   _shorten(settings.auto_config_url, 60)))
-        metrics.append(Metric("metric.winhttp_proxy", winhttp or t("status.direct_unset")))
+        metrics.append(Metric("metric.winhttp_proxy", _display_winhttp(winhttp)))
 
         evidence: dict = {
             "proxy_enable": settings.enable,
             "proxy_server": settings.server,
             "proxy_override": settings.override,
             "auto_config_url": settings.auto_config_url,
-            "winhttp": winhttp,
+            "winhttp": winhttp or "",
+            "winhttp_observed": winhttp is not None,
             "endpoints": [{"host": h, "port": p} for h, p in endpoints],
         }
 
@@ -110,16 +111,22 @@ class ProxyCheck:
                                       url=_shorten(settings.auto_config_url, 40)))
                     advice.append(t("check.proxy.advice.pac"))
             if severity is Severity.OK:
+                if winhttp is None:
+                    key = "check.proxy.summary_winhttp_unverified"
+                    severity = Severity.INFO
+                elif winhttp:
+                    key = "check.proxy.summary_winhttp_configured"
+                    severity = Severity.INFO
+                else:
+                    key = ("check.proxy.summary_direct"
+                           if not settings.auto_config_url else "check.proxy.summary_auto_only")
                 return CheckResult(
                     check_id=self.check_id,
                     title=self.title,
                     category=self.category,
-                    severity=Severity.OK,
-                    summary=(t("check.proxy.summary_direct") if not settings.auto_config_url
-                             else t("check.proxy.summary_auto_only")),
-                    summary_key=("check.proxy.summary_direct"
-                                 if not settings.auto_config_url
-                                 else "check.proxy.summary_auto_only"),
+                    severity=severity,
+                    summary=t(key),
+                    summary_key=key,
                     detail=_detail_lines(settings, endpoints, winhttp),
                     metrics=metrics,
                     evidence=evidence,
@@ -207,7 +214,10 @@ class ProxyCheck:
                 advice.append(t("check.proxy.advice.pac"))
 
         # ---- WinHTTP 与 WinINET 不一致 ----
-        if winhttp and _normalize_winhttp(winhttp) != _normalize_wininet(settings.server):
+        if winhttp is None:
+            severity = _worse(severity, Severity.INFO)
+            metrics.append(Metric("metric.consistency", t("check.proxy.winhttp_unverified"), ok=None))
+        elif winhttp and _normalize_winhttp(winhttp) != _normalize_wininet(settings.server):
             severity = _worse(severity, Severity.INFO)
             metrics.append(Metric("metric.consistency", t("value.inconsistent"),
                                   t("check.proxy.note.consistency"), ok=False))
@@ -215,8 +225,10 @@ class ProxyCheck:
         else:
             metrics.append(Metric("metric.consistency",
                                   t("value.consistent") if winhttp else t("status.unset"),
-                                  ok=True))
+                                  ok=True if winhttp else None))
 
+        summary_key = ("check.proxy.summary_winhttp_status_unverified"
+                       if winhttp is None else "check.proxy.summary_ok")
         return CheckResult(
             check_id=self.check_id,
             title=self.title,
@@ -224,9 +236,8 @@ class ProxyCheck:
             severity=severity,
             # 问题态文案由多条具体事实拼接而成，不含固定模板，
             # 因此仅在正常态挂 key（切换语言时正常结论会跟随，问题详情保持原文）。
-            summary_key=("check.proxy.summary_ok" if not problems else ""),
-            summary=(t("sep.summary").join(problems) if problems
-                     else t("check.proxy.summary_ok")),
+            summary_key=summary_key if not problems else "",
+            summary=(t("sep.summary").join(problems) if problems else t(summary_key)),
             detail=_detail_lines(settings, endpoints, winhttp),
             metrics=metrics,
             advice=advice,
@@ -416,25 +427,86 @@ def _check_pac(url: str, *, allow_probe: bool = True) -> tuple[bool | None, str]
     return False, t("err.unsupported_protocol", url=url[:40])
 
 
-def _winhttp_proxy(ctx: DiagnosticContext) -> str:
+def _winhttp_proxy(ctx: DiagnosticContext) -> str | None:
     rc, out = ctx.cmd(("netsh", "winhttp", "show", "proxy"), timeout=15)
-    if rc != 0 or not out:
-        return ""
-    return parse_winhttp_proxy(out)
+    return _parse_winhttp_state(out) if rc == 0 else None
+
+
+def _valid_winhttp_field(value: str) -> bool:
+    """Validate a classic proxy endpoint list without resolving any host."""
+    for entry in value.split(";"):
+        endpoint = entry.strip()
+        if "=" in endpoint:
+            scheme, endpoint = (part.strip() for part in endpoint.split("=", 1))
+            if scheme.casefold() not in {"http", "https", "ftp", "socks"}:
+                return False
+        if not endpoint or any(c.isspace() for c in endpoint):
+            return False
+        port = None
+        if endpoint.startswith("["):
+            m = re.fullmatch(r"\[([^\]]+)\](?::([0-9]{1,5}))?", endpoint)
+            if not m:
+                return False
+            host, port = m.groups()
+            try:
+                ipaddress.IPv6Address(host)
+            except ValueError:
+                return False
+        elif endpoint.count(":") > 1:
+            try:
+                ipaddress.IPv6Address(endpoint)
+            except ValueError:
+                return False
+        else:
+            host, delimiter, suffix = endpoint.partition(":")
+            if delimiter:
+                port = suffix
+            if host.casefold() in {"none", "null", "unknown", "unset"}:
+                return False
+            if "." in host and re.fullmatch(r"[0-9.]+", host):
+                try:
+                    ipaddress.IPv4Address(host.removesuffix("."))
+                except ValueError:
+                    return False
+            labels = host.removesuffix(".").split(".")
+            if len(host) > 254 or not all(
+                re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label, re.I | re.ASCII)
+                for label in labels
+            ):
+                return False
+        if port is not None and not (re.fullmatch(r"[0-9]{1,5}", port) and 1 <= int(port) <= 65535):
+            return False
+    return True
+
+
+def _parse_winhttp_state(text: str) -> str | None:
+    """Classic WinHTTP: None = unverified; "" = explicitly reported direct."""
+    observed: dict[str, str] = {}
+    for line in text.splitlines():
+        value_line = line.strip()
+        if re.fullmatch(r"(?:direct access(?:\s*\(no proxy server\))?|直接访问(?:\s*[（(]无代理服务器[）)])?)[.。]?",
+                        value_line, re.I):
+            observed[""] = ""
+            continue
+        field = re.fullmatch(r"(?:proxy server(?:\(s\))?|代理服务器)\s*[:：]\s*(.*)",
+                             value_line, re.I)
+        if field:
+            value = field.group(1).strip()
+            if not _valid_winhttp_field(value):
+                return None
+            observed.setdefault(_normalize_winhttp(value), value)
+    return next(iter(observed.values())) if len(observed) == 1 else None
 
 
 def parse_winhttp_proxy(text: str) -> str:
-    """从 `netsh winhttp show proxy` 输出里取出代理串；直连返回空串。"""
-    for line in text.splitlines():
-        low = line.lower()
-        if "proxy server" in low or "代理服务器" in line:
-            value = line.split(":", 1)[1].strip() if ":" in line else ""
-            if not value or "direct" in value.lower() or "直接" in value:
-                return ""
-            return value
-        if "direct access" in low or "直接访问" in line:
-            return ""
-    return ""
+    """Compatibility helper returning a proxy string when one was observed."""
+    return _parse_winhttp_state(text) or ""
+
+
+def _display_winhttp(winhttp: str | None) -> str:
+    if winhttp is None:
+        return t("check.proxy.winhttp_unverified")
+    return winhttp or t("status.direct_access")
 
 
 def _normalize_winhttp(value: str) -> str:
@@ -464,7 +536,7 @@ def _endpoint_text(host: str, port: int) -> str:
 
 
 def _detail_lines(settings: ProxySettings, endpoints: list[tuple[str, int]],
-                  winhttp: str) -> str:
+                  winhttp: str | None) -> str:
     lines = [
         t("check.proxy.detail.enable",
           value=t("status.enabled") if settings.enable else t("status.disabled")),
@@ -473,7 +545,7 @@ def _detail_lines(settings: ProxySettings, endpoints: list[tuple[str, int]],
           value=settings.override or t("status.empty_all_proxy")),
         t("check.proxy.detail.pac",
           value=settings.auto_config_url or t("status.empty_paren")),
-        t("check.proxy.detail.winhttp", value=winhttp or t("status.direct_access")),
+        t("check.proxy.detail.winhttp", value=_display_winhttp(winhttp)),
     ]
     if endpoints:
         lines.append(t("check.proxy.detail.endpoints",

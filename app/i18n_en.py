@@ -976,8 +976,12 @@ CATALOG: dict[str, str] = {
     "check.proxy.detail_skip": "Reading HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\"
                                "Internet Settings failed. This key is normally readable by any "
                                "account, so failure usually means security software protects it.",
-    "check.proxy.summary_direct": "No system proxy in use; the network is direct (normal)",
-    "check.proxy.summary_auto_only": "The system proxy is off; only the auto-config script is used",
+    "check.proxy.winhttp_unverified": "Classic WinHTTP proxy not verified",
+    "check.proxy.summary_winhttp_unverified": "The manual user proxy is off, but classic WinHTTP settings could not be verified",
+    "check.proxy.summary_winhttp_configured": "The manual user proxy is off; a classic WinHTTP proxy is configured",
+    "check.proxy.summary_winhttp_status_unverified": "User proxy settings were read; classic WinHTTP could not be verified",
+    "check.proxy.summary_direct": "Manual user proxy is off; classic WinHTTP reports direct access",
+    "check.proxy.summary_auto_only": "Manual user proxy is off and a user configuration script is set; classic WinHTTP reports direct access",
     "check.proxy.summary_ok": "The system proxy is enabled and its service is listening; "
                               "configuration is healthy",
     "check.proxy.problem.pac_fail": "The PAC auto-config script is unreachable: {url}",

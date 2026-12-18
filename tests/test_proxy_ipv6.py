@@ -64,6 +64,38 @@ class IPv6ProxyTests(unittest.TestCase):
                 result = proxy.ProxyCheck().run(SimpleNamespace(allow_probe=True))
             self.assertEqual(result.evidence["local_alive"], [("::1", port)])
 
-    def test_defaults_and_existing_ipv4(self):
+    def test_defaults_and_existing_ipv4_preserve_winhttp_evidence(self):
         self.assertEqual(proxy._parse_server("::1;[::1];http=127.0.0.1:8080;example.invalid"),
                          [("::1", 80), ("::1", 80), ("127.0.0.1", 8080), ("example.invalid", 80)])
+
+
+        settings = proxy.ProxySettings(enable=0)
+        for raw, code, state, summary in [
+            ("Direct access (no proxy server).", 0, "", "summary_direct"),
+            ("直接访问（无代理服务器）。", 0, "", "summary_direct"),
+            ("Proxy Server(s) : direct.example.invalid:8080", 0, "direct.example.invalid:8080", "summary_winhttp_configured"),
+            ("Proxy Server(s) : proxy.example.invalid:8080", 5, None, "summary_winhttp_unverified"),
+            ("unexpected output", 0, None, "summary_winhttp_unverified"),
+            ("Proxy Server(s):", 0, None, "summary_winhttp_unverified"),
+            ("Proxy Server(s): (null)", 0, None, "summary_winhttp_unverified"),
+            ("Proxy Server(s): This is not a proxy", 0, None, "summary_winhttp_unverified"),
+            ("Proxy Server(s): 127.0.0.1:99999", 0, None, "summary_winhttp_unverified"),
+            ("Proxy Server(s): 999.999.0.1:80", 0, None, "summary_winhttp_unverified"),
+            ("Direct access (no proxy server).\nProxy Server(s):", 0, None, "summary_winhttp_unverified"),
+            ("Proxy Server(s): a.invalid:8080\nProxy Server(s): b.invalid:8080",
+             0, None, "summary_winhttp_unverified"),
+            ("Proxy Server(s): http=a.invalid:80;https=[2001:db8::1]:443", 0,
+             "http=a.invalid:80;https=[2001:db8::1]:443", "summary_winhttp_configured"),
+            ("Direct access (no proxy server).\nProxy Server(s) : proxy.example.invalid:8080",
+             0, None, "summary_winhttp_unverified"),
+        ]:
+            with self.subTest(raw=raw, status=code), patch.object(
+                proxy, "_read_registry", return_value=settings,
+            ), patch.object(proxy.socket, "create_connection") as socket_connect:
+                ctx = SimpleNamespace(allow_probe=False, cmd=lambda *a, **k: (code, raw))
+                result = proxy.ProxyCheck().run(ctx)
+                self.assertEqual(result.summary_key, f"check.proxy.{summary}")
+                self.assertEqual(result.evidence["winhttp"], state or "")
+                self.assertEqual(result.evidence["winhttp_observed"], state is not None)
+                self.assertEqual(result.action_ids, [])
+                socket_connect.assert_not_called()
