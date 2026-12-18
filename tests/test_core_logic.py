@@ -300,7 +300,7 @@ class TestReportEscape:
         assert "<script>alert(1)</script>" not in html
         assert "&lt;script&gt;" in html
 
-    def test_html_has_no_external_resources(self, tmp_path):
+    def test_html_has_no_external_resources(self, tmp_path, monkeypatch):
         from app.report import ReportExporter
 
         rep = DiagnosticReport(host="PC", os_name="Win")
@@ -311,6 +311,28 @@ class TestReportEscape:
         html = Path(out).read_text(encoding="utf-8")
         for bad in ("<script src=", '<link rel="stylesheet"', "@import"):
             assert bad not in html
+
+        # The JSON PowerShell snapshot can contain arbitrary local identifiers.
+        # Reports and UI diagnostics should retain the failure type, not stdout.
+        from core import platform_win as pw
+        from core.checks.adapter_check import AdapterCheck
+        from core.registry import run_check
+
+        class Context:
+            @property
+            def adapters(self):
+                return pw.collect_adapters()
+
+        marker = "LAB-PRIVATE-SNAPSHOT-SENTINEL"
+        for rc, diagnostic in ((0, "line=1, column=1"), (7, "rc=7"), (-1, "rc=-1")):
+            monkeypatch.setattr(pw, "run_ps", lambda *args, **kwargs: (rc, marker))
+            result = run_check(AdapterCheck(), Context())
+            assert result.failed and result.severity is Severity.SKIP
+            assert diagnostic in result.error
+            assert marker not in result.detail and marker not in result.error
+
+        monkeypatch.setattr(pw, "run_ps", lambda *a, **kw: (0, '{"status":"synthetic-ok"}'))
+        assert pw.run_ps_json("fake script") == {"status": "synthetic-ok"}
 
 
 # --------------------------------------------------------------------------- #
