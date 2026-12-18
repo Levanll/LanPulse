@@ -925,6 +925,9 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.tcp.title": "TCP/IP 协议栈参数",
     "check.tcp.category": "协议栈",
+    "check.tcp.summary_unverified": "未能核实 TCP/IP 参数，不能据此判定协议栈损坏",
+    "check.tcp.reason.tcp_cmd_rc": "读取 TCP 全局参数的命令返回码为 {rc}",
+    "check.tcp.reason.ip_empty": "读取 IP 全局参数的命令没有返回内容",
     "check.tcp.summary_broken": "TCP/IP 协议栈状态无法读取，协议栈可能已损坏",
     "check.tcp.detail_broken": "{reason}。\n"
                                "正常情况下这两条命令都会输出完整的全局参数表；"
