@@ -128,6 +128,74 @@ class TestBudgetAccounting:
             assert ctx.profile.resolve_domains[0] not in result.detail
             assert "dns.flush_cache" not in result.action_ids
 
+        # Nominal three-second attempts used to start at 5.8s and 8.8s,
+        # allowing the second one to run to 11.8s and count as a full failure.
+        monkeypatch.setattr(C, "TOTAL_BUDGET", 10.0)
+        attempts = []
+
+        def budget_ping(target, **kwargs):
+            nonlocal now
+            now += ping_duration
+            return _ok_ping(target)
+
+        def budget_tcp(host, port, *, timeout):
+            nonlocal now
+            attempts.append(("tcp", timeout))
+            now += min(timeout, 3.0)
+            return _netprobe.TcpProbe(host, port, ok=tcp_ok, connect_ms=7.0, error="synthetic")
+
+        def budget_dns(name, *, timeout):
+            nonlocal now
+            attempts.append(("dns", timeout))
+            now += timeout
+            return _netprobe.ResolveProbe(name=name, ok=False, error="synthetic")
+
+        monkeypatch.setattr(_netprobe, "ping", budget_ping)
+        monkeypatch.setattr(_netprobe, "tcp_connect", budget_tcp)
+        monkeypatch.setattr(_netprobe, "resolve_timed", budget_dns)
+
+        for ping_duration, tcp_ok, expected, incomplete, dns_cut, requests in (
+            (5.8, False, Severity.SKIP, 1, True, [("tcp", 3.0), ("tcp", 1.2)]),
+            (5.8, True, Severity.OK, 0, True, [("tcp", 3.0), ("tcp", 1.2)]),
+            (3.4, True, Severity.OK, 0, True, [("tcp", 3.0), ("tcp", 3.0), ("dns", .6)]),
+            (0.0, False, Severity.CRITICAL, 0, False, [("tcp", 3.0), ("tcp", 3.0), ("dns", 2.0)]),
+            (10.0, False, Severity.SKIP, 2, False, []),
+        ):
+            now = 0.0
+            attempts.clear()
+            result = ConnectivityCheck().run(_SlowProfileCtx())
+            assert [kind for kind, _ in attempts] == [kind for kind, _ in requests]
+            assert [value for _, value in attempts] == pytest.approx([value for _, value in requests])
+            assert result.severity is expected
+            assert result.evidence["tcp_budget_incomplete"] == incomplete
+            assert result.evidence["dns_budget_limited"] is dns_cut
+            assert result.evidence["elapsed_s"] <= 10
+            assert ("dns.flush_cache" in result.action_ids) is (ping_duration == 0.0)
+            if ping_duration == 5.8 and not tcp_ok:
+                assert result.evidence["tcp"][-1]["ok"] is None
+                assert result.evidence["tcp"][-1]["status"] == "budget_limited"
+                assert result.metrics[3].ok is None
+
+        # Socket hostname lookup/address attempts can run longer than requested.
+        # Do not launch a new probe or treat the overrun as definitive failure.
+        now = 0.0
+        attempts.clear()
+        ping_duration = 5.8
+
+        def overrunning_tcp(host, port, *, timeout):
+            nonlocal now
+            attempts.append(("tcp", timeout))
+            now += 4.5
+            return _netprobe.TcpProbe(host, port, ok=False, error="platform overrun")
+
+        monkeypatch.setattr(_netprobe, "tcp_connect", overrunning_tcp)
+        result = ConnectivityCheck().run(_SlowProfileCtx())
+        assert attempts == [("tcp", 3.0)]
+        assert result.severity is Severity.SKIP
+        assert result.evidence["elapsed_s"] > 10
+        assert result.evidence["tcp"][0]["ok"] is None
+        assert result.evidence["dns"] is None
+
     def test_elapsed_excludes_profile_preparation(self, stub_probes):
         """报告里的 elapsed_s 是用户可读的耗时，也必须是本项真实探测耗时。"""
         result = ConnectivityCheck().run(_SlowProfileCtx(prepare_seconds=0.4))

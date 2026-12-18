@@ -1146,7 +1146,7 @@ CATALOG: dict[str, str] = {
     "check.connectivity.handshake_none": "no successful target",
     "check.connectivity.handshake_ms": "TCP connect {ms}ms",
     "check.connectivity.problem.ping_loss": "The sampled IPv4 target showed {loss}% ping loss",
-    "check.connectivity.problem.budget": "No TCP connection sample was obtained within the time budget",
+    "check.connectivity.problem.budget": "The TCP connection samples were incomplete within the time budget",
     "check.connectivity.problem.tcp_all_fail": "TCP connections to all {n} sampled targets failed; other sites may still work",
     "check.connectivity.problem.tcp_partial": "TCP connections failed for {names}; other sampled targets connected",
     "check.connectivity.problem.latency_high": "IPv4 ping latency to the sampled target is high ({ms}ms)",
@@ -1167,6 +1167,11 @@ CATALOG: dict[str, str] = {
     "check.connectivity.detail.dns_ok": "• IPv4 lookup for {name}: {ms}ms → {addrs}",
     "check.connectivity.detail.dns_fail": "• IPv4 lookup for {name}: failed ({err})",
     "check.connectivity.detail.elapsed": "• This check took {sec} s (budget {budget} s)",
+    "check.connectivity.budget_unverified": "Unverified",
+    "check.connectivity.note.budget_limited": "No conclusive sample within the time budget",
+    "check.connectivity.detail.tcp_budget": "• TCP {host}:{port}: unverified within the time budget",
+    "check.connectivity.detail.tcp_incomplete": "• No conclusive result for {n} TCP targets within the time budget",
+    "check.connectivity.detail.dns_budget": "• IPv4 name resolution: unverified within the time budget",
     "check.connectivity.no_a_record": "no returned address",
 
     # ------------------------------------------------------------------ #
