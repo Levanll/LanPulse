@@ -355,6 +355,8 @@ CATALOG: dict[str, str] = {
     "report.count": "｜{n} 条记录",
     "report.ok": "成功",
     "report.fail": "失败",
+    "report.historical_short": "上一轮体检 · 请重新检测",
+    "report.historical_hint": "网络设置可能已变更。请重新体检后再使用建议。",
     "report.summary": "最近一次体检：{time}｜主机 {host}｜已评估 {n} 项，{un} 项未评估｜"
                       "{score_label}｜发现 {k} 个问题",
     "report.summary_unelevated": "｜以普通权限运行，部分项目未检测",
@@ -1779,6 +1781,7 @@ CATALOG: dict[str, str] = {
     'backup.restore_btn': '恢复到 {ts} 的状态',
     'backup.rollback_hint': '回滚只会还原备份中记录的项目，不会影响备份之后你对系统做的其它修改。',
     'dns.subtitle': '域名解析服务决定你访问网站走哪条路，是「网页打不开」的首要排查点',
+    "dns.historical_title": "上一轮体检时的 DNS 配置",
     'dns.current_title': '当前 DNS 配置',
     "dns.current_desc": "显示已读取的网卡 DNS 配置，不代表解析已验证",
     'dns.choose_plan': '选择方案',

@@ -22,6 +22,7 @@ class AppState(QObject):
     """全局单例状态。所有写操作必须在 UI 线程完成；后台只返回结果。"""
 
     report_changed = Signal(object)     # DiagnosticReport
+    report_invalidated = Signal()  # Previous checkup is now historical
     progress = Signal(int, int, str)    # done, total, label
     status = Signal(str)                # 状态栏短消息
     busy_changed = Signal(bool)
@@ -31,6 +32,7 @@ class AppState(QObject):
     def __init__(self, parent: QObject | None = None, settings=None) -> None:
         super().__init__(parent)
         self.report: DiagnosticReport | None = None
+        self.report_historical = False
         #: 当前场景 id（决定跑哪些检测项）
         self.scenario_id: str = "full"
         #: 最近一次根因分析结果
@@ -101,7 +103,15 @@ class AppState(QObject):
 
         analysis = analyze(report.results)
         self.report, self.analysis = report, analysis
+        self.report_historical = False
         self.report_changed.emit(report)
+
+    def mark_report_historical(self) -> None:
+        """Keep the previous report available but stop inferring current fixes from it."""
+        self.context = None
+        if self.report is not None and not self.report_historical:
+            self.report_historical = True
+            self.report_invalidated.emit()
 
     # ------------------------------------------------------------------ #
     # 备份
@@ -127,7 +137,7 @@ class AppState(QObject):
 
     def suggested_actions(self) -> list[str]:
         """按检测结果聚合经过条件检查的建议。"""
-        return suggested_repair_actions(self.report) if self.report else []
+        return suggested_repair_actions(self.report) if self.report and not self.report_historical else []
 
 
 __all__ = ["AppState"]

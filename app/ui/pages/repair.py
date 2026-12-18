@@ -357,7 +357,19 @@ class RepairPage(QWidget):
     def selected_ids(self) -> list[str]:
         return [aid for aid, row in self._rows.items() if row.selected()]
 
+    def refresh_plan_availability(self) -> None:
+        self._refresh_info()
+
+    def retranslate(self) -> None:
+        if getattr(self.state, "report_historical", False):
+            self._refresh_info()
+
     def _refresh_info(self) -> None:
+        if getattr(self.state, "report_historical", False):
+            self.info_label.setText(t("report.historical_hint"))
+            self.btn_run.setEnabled(False)
+            self.btn_dry.setEnabled(False)
+            return
         ids = self.selected_ids()
         if not ids:
             self.info_label.setText("尚未选择任何修复项")
@@ -375,9 +387,11 @@ class RepairPage(QWidget):
 
     def _emit(self, dry: bool) -> None:
         ids = self.selected_ids()
-        if not ids:
+        if not ids or getattr(self.state, "report_historical", False):
             return
         if not dry and not self._confirm(ids):
+            return
+        if getattr(self.state, "report_historical", False):
             return
         selected_params = {
             aid: dict(self._row_params[aid])
@@ -461,6 +475,8 @@ class RepairPage(QWidget):
         if running:
             self.progress.setValue(0)
         self.phase_label.setText(label)
+        if not running:
+            self._refresh_info()
 
     def set_progress(self, done: int, total: int, text: str) -> None:
         if total > 0:

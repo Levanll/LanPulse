@@ -189,6 +189,7 @@ class ReportPage(QWidget):
             t("report.summary", time=ts, host=report.host, n=evaluated, un=unavailable,
               score_label=score_label, k=problems)
             + ("" if report.elevated else t("report.summary_unelevated"))
+            + ("\n" + t("report.historical_hint") if getattr(self.state, "report_historical", False) else "")
         )
 
     def retranslate(self) -> None:

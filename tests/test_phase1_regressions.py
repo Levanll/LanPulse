@@ -337,3 +337,55 @@ def test_skipped_or_unreadable_rollback_never_audited_as_success(monkeypatch):
         assert audit.call_args.kwargs["ok"] is False
     ui.MainWindow._render_repair_report(window, RepairReport(results=[skipped]), False)
     assert audit.call_args.kwargs["ok"] is False
+    window.state.mark_report_historical.assert_not_called()
+    applied = ActionResult(action_id="test", state=ActionState.APPLIED)
+    failed = ActionResult(action_id="test", state=ActionState.FAILED)
+    rolled_back = ActionResult(action_id="test", state=ActionState.ROLLED_BACK)
+    ui.MainWindow._render_repair_report(window, RepairReport(results=[applied]), True)
+    ui.MainWindow._render_repair_report(window, RepairReport(aborted=True, results=[failed]), False)
+    window.state.mark_report_historical.assert_not_called()
+    for report in (RepairReport(results=[applied]), RepairReport(results=[failed])):
+        window.state.mark_report_historical.reset_mock()
+        ui.MainWindow._render_repair_report(window, report, False)
+        window.state.mark_report_historical.assert_called_once()
+    for report in (E.RollbackReport(results=[rolled_back]), E.RollbackReport(results=[failed])):
+        window.state.mark_report_historical.reset_mock()
+        ui.MainWindow._render_rollback(window, report)
+        window.state.mark_report_historical.assert_called_once()
+
+    window.state.mark_report_historical.reset_mock()
+    window.backup_page.refresh.side_effect = OSError("synthetic backup list failure")
+    with pytest.raises(OSError):
+        ui.MainWindow._render_rollback(window, E.RollbackReport(results=[rolled_back]))
+    window.state.mark_report_historical.assert_called_once()
+    window.state.mark_report_historical.reset_mock()
+    window.repair_page.set_running.side_effect = RuntimeError("synthetic display failure")
+    with pytest.raises(RuntimeError):
+        ui.MainWindow._render_repair_report(window, RepairReport(results=[applied]), False)
+    window.state.mark_report_historical.assert_called_once()
+
+    from app.ui import state as ui_state
+    from core.models import DiagnosticReport
+    monkeypatch.setattr(ui_state, "BackupStore", Mock())
+    suggestions = Mock(return_value=["synthetic-repair"])
+    monkeypatch.setattr(ui_state, "suggested_repair_actions", suggestions)
+    state = ui_state.AppState()
+    invalidated = Mock()
+    scanned = Mock()
+    state.report_invalidated.connect(invalidated)
+    state.report_changed.connect(scanned)
+    state.mark_report_historical()
+    invalidated.assert_not_called()
+    first = DiagnosticReport()
+    state.set_report(first)
+    assert state.suggested_actions() == ["synthetic-repair"]
+    state.context = object()
+    state.mark_report_historical()
+    state.mark_report_historical()
+    assert state.report is first and state.report_historical and state.context is None
+    assert state.suggested_actions() == []
+    invalidated.assert_called_once()
+    scanned.assert_called_once_with(first)
+    state.set_report(DiagnosticReport())
+    assert not state.report_historical
+    assert state.suggested_actions() == ["synthetic-repair"]

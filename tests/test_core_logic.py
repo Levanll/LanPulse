@@ -660,7 +660,9 @@ def _assert_status_score_coverage():
         status_chip = None
 
         def __init__(self):
+            from types import SimpleNamespace
             self.status_chip = self
+            self.state = SimpleNamespace(report_historical=False)
 
         def _set_status(self, text):
             self.status = text
