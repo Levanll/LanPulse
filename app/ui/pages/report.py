@@ -47,8 +47,7 @@ class ReportPage(QWidget):
         root.addLayout(head)
 
         # ---- 报告导出 ----
-        card = Card(t("report.export_title"),
-                    "报告仅包含本机网络配置与检测结论，不含任何个人数据，可安全分享给维修人员")
+        card = Card(t("report.export_title"), t("report.export_sub"))
         self.report_summary = QLabel(t("dashboard.not_scanned"))
         self.report_summary.setObjectName("Caption")
         self.report_summary.setWordWrap(True)
@@ -57,9 +56,9 @@ class ReportPage(QWidget):
         btns = QHBoxLayout()
         btns.setSpacing(9)
         for fmt, label, tip in (
-            ("html", t("btn.export_html"), "单文件网页，含完整证据，适合发给他人"),
-            ("json", t("btn.export_json"), "结构化数据，适合程序处理或存档"),
-            ("text", t("btn.export_text"), "纯文本，适合粘贴进工单"),
+            ("html", t("btn.export_html"), t("report.tip_html")),
+            ("json", t("btn.export_json"), t("report.tip_json")),
+            ("text", t("btn.export_text"), t("report.tip_text")),
         ):
             b = QPushButton(label)
             b.setObjectName("Ghost")

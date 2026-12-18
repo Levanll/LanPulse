@@ -344,12 +344,12 @@ CATALOG: dict[str, str] = {
     # Report page
     # ------------------------------------------------------------------ #
     "report.export_title": "Export this machine's report",
-    "report.export_sub": "The report contains only local network configuration and results — "
-                         "no personal data — so it is safe to share with a technician",
+    "report.export_sub": "Full reports may include hostnames and network configuration. "
+                         "For public feedback, paste only relevant redacted excerpts, not the original report.",
     "report.not_yet": "No checkup yet",
-    "report.tip_html": "Single-file web page with full evidence; good for sending to others",
-    "report.tip_json": "Structured data for tooling or archiving",
-    "report.tip_text": "Plain text, easy to paste into a ticket",
+    "report.tip_html": "Full HTML report for local viewing or private troubleshooting.",
+    "report.tip_json": "Full structured data for local processing or archiving.",
+    "report.tip_text": "Full plain-text report. Redact before sharing.",
     "report.audit_title": "Operation audit trail",
     "report.filter.all": "All events",
     "report.filter.repair": "Repairs",
