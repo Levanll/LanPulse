@@ -32,7 +32,7 @@
 
 技术栈：Python 3.12 + PySide6 6.8 + PyInstaller 6.22（onedir）+ Inno Setup 6.7.3。
 
-**规模**：14 项检测 / 6 个场景 / 10 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1417 条双语文案 / 293 项测试。
+**规模**：14 项检测 / 6 个场景 / 10 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1417 条双语文案 / 298 项测试。
 
 ---
 
@@ -46,7 +46,7 @@ cd D:\Documents\deepseek-harness\default-workspace\lanpulse
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（293 项）
+# 全量测试（298 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -74,9 +74,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build_installer.ps1 -Fresh
 3. **用本地产物手工建 Release**：`python tools\create_release.py <tag>`
    它会读 `docs/release-notes/<tag>.merged.md` 作为 body、上传 `release\`
    下的三个文件，并校验中英对照结构（`release.yml` 已是手动触发，见第七节）
-4. 发完核对线上：站点版本号、`site/latest.json`、三个下载链接
-   （Pages 由 `pages.yml` 在推送 `site/**` 后自动部署）
-5. Pages 由 `pages.yml` 在推送 `site/**` 后自动部署，发完必须验证线上版本号
+4. Pages 会在部署前核查对应标签的安装包、绿色包及校验文件均已上传。若推送触发的部署早于资产上传而失败，待 Release 就绪后从 Actions 手动运行 Pages 工作流，选择 `main`。
+5. 部署成功后核对部署提交、中英文下载链接及线上 `site/latest.json`。
 
 **环境事实**：
 
@@ -116,7 +115,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     293 项
+├── tests/                     298 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -327,7 +326,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 293 项 |
+| 单元 | `pytest tests -q` | 298 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -814,8 +813,8 @@ document.elementFromPoint(cx, b.top + 15)   // 必须命中 IMG，不是 DIV.wra
 - 图片不能引用 `../docs/images/`（站点根就是 `site/`，上级目录不存在）
 - 截图改动后跑 `tools/sync_site_assets.py` 同步到 `site/assets/`
 - **发版后必须同步改页面里的版本号**：下载链接用
-  `/releases/latest/download/LanPulse-<版本>-Setup.exe`，文件名带版本号，
-  忘了改就会 404。`check_consistency.py` 第 [8] 节和 `check_site.py` 都会拦
+  `/releases/download/v<版本>/LanPulse-<版本>-Setup.exe`，必须同步修改标签和文件名。`check_site.py` 会拦截不一致。
+- `site/latest.json` 的版本与页面同步，但 `url` 保持 `/releases/latest`，兼容现有客户端。
 
 预览：直接浏览器打开 `site/index.html` 即可，无需构建步骤。
 

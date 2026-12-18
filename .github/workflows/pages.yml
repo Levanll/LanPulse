@@ -10,6 +10,7 @@ on:
       - "site/**"
       - "docs/images/**"
       - "tools/sync_site_assets.py"
+      - "tools/check_site.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -44,7 +45,7 @@ jobs:
       - name: 校验站点完整性
         # 部署前挡住三类常见问题：页面引用了不存在的资源、
         # 页面里的版本号与 branding 不一致、站点缺少必需文件。
-        run: python tools/check_site.py
+        run: python tools/check_site.py --check-release
 
       - name: 配置 Pages
         uses: actions/configure-pages@v5
