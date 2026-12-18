@@ -98,11 +98,12 @@ class PowerShellJSONError(RuntimeError):
     """A failed or unreadable PowerShell snapshot, without raw command output."""
 
 
-def run_ps_json(script: str, *, timeout: float = 30.0) -> Any:
+def run_ps_json(script: str, *, timeout: float = 30.0, require_output: bool = False) -> Any:
     """执行 PowerShell 并把结果解析为 Python 对象。
 
     PowerShell 对单元素结果不输出数组，此处用 @() 包裹结果保证结构稳定；
     ConvertTo-Json 的深度固定为 6，避免默认深度 2 截断嵌套对象。
+    require_output 区分脚本明确返回的 [] 和未读取到标准输出。
     """
     wrapped = f"$r = @({script}); if ($r.Count -eq 0) {{ '[]' }} else {{ $r | ConvertTo-Json -Depth 6 -Compress }}"
     rc, out = run_ps(wrapped, timeout=timeout, merge_stderr=False)
@@ -113,6 +114,8 @@ def run_ps_json(script: str, *, timeout: float = 30.0) -> Any:
         raise PowerShellJSONError(f"PowerShell 读取 JSON 失败(rc={rc}): {hint}")
     text = out.strip()
     if not text:
+        if require_output:
+            raise PowerShellJSONError("PowerShell 未返回 JSON 快照")
         return []
     try:
         data = json.loads(text)
@@ -293,8 +296,13 @@ _VIRTUAL_HINTS = (
 
 
 _ADAPTER_PS = r"""
-$adapters = Get-NetAdapter -ErrorAction SilentlyContinue |
-    Select-Object Name, InterfaceDescription, Status, LinkSpeed, MacAddress, ifIndex, InterfaceGuid, MtuSize, MediaType
+# Distinguish a failed adapter enumeration from a successful empty inventory.
+try {
+    $adapters = Get-NetAdapter -ErrorAction Stop |
+        Select-Object Name, InterfaceDescription, Status, LinkSpeed, MacAddress, ifIndex, InterfaceGuid, MtuSize, MediaType
+} catch {
+    exit 1
+}
 $addrs = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
     Select-Object InterfaceIndex, IPAddress, PrefixLength, PrefixOrigin, SuffixOrigin
 $addrs6 = Get-NetIPAddress -AddressFamily IPv6 -ErrorAction SilentlyContinue |
@@ -343,12 +351,13 @@ def _parse_ipv4_dhcp_enabled(value: object) -> bool | None:
 
 def collect_adapters() -> list[AdapterInfo]:
     """通过 CIM 一次性采集全部适配器信息（含 IP / 网关 / DNS）。"""
-    raw = run_ps_json(_ADAPTER_PS, timeout=40)
-    items = _as_list(raw)
+    raw = run_ps_json(_ADAPTER_PS, timeout=40, require_output=True)
+    items = raw if isinstance(raw, list) else [raw]
+    if not all(isinstance(item, dict) and isinstance(item.get("Name"), str) and item["Name"].strip()
+               for item in items):
+        raise PowerShellJSONError("PowerShell 返回了无效的网卡快照")
     out: list[AdapterInfo] = []
     for it in items:
-        if not isinstance(it, dict):
-            continue
         desc = (it.get("InterfaceDescription") or "").strip()
         name = (it.get("Name") or "").strip()
         blob = f"{name} {desc}".lower()
