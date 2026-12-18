@@ -11,8 +11,16 @@ on:
       - "docs/images/**"
       - "tools/sync_site_assets.py"
       - "tools/check_site.py"
+      - "tools/_console.py"
+      - "core/branding.py"
+      - "installer/LanPulse.iss"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
+  workflow_run:
+    # A successful Release is a readiness signal, not a source of code or artifacts.
+    workflows: [Release]
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -26,11 +34,22 @@ concurrency:
 
 jobs:
   build:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.event == 'workflow_dispatch' &&
+         github.event.workflow_run.head_branch == 'main' &&
+         github.event.workflow_run.head_repository.id == github.event.repository.id &&
+         github.event.workflow_run.path == '.github/workflows/release.yml'))
     name: 构建站点
     runs-on: ubuntu-latest
     steps:
-      - name: 检出代码
+      - name: 检出受信任的 main 快照
         uses: actions/checkout@v4
+        with:
+          # For workflow_run, github.sha is the default branch SHA, not the upstream input/tag.
+          ref: ${{ github.sha }}
 
       - name: 设置 Python
         uses: actions/setup-python@v5
@@ -63,6 +82,31 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: 检出构建时使用的提交
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+
+      - name: 确认站点输入未变更
+        id: freshness
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin refs/heads/main
+          # Unrelated merges don't invalidate the artifact. Keep this list aligned
+          # with push.paths; both the build inputs and the verifier matter.
+          if git diff --quiet HEAD FETCH_HEAD -- site docs/images tools/sync_site_assets.py \
+            tools/check_site.py tools/_console.py core/branding.py installer/LanPulse.iss \
+            .github/workflows/pages.yml; then
+            echo 'current=true' >> "$GITHUB_OUTPUT"
+          else
+            code=$?
+            if [[ "$code" != 1 ]]; then exit "$code"; fi
+            echo '::notice::Pages snapshot superseded by newer site inputs on main.'
+            echo 'current=false' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: 部署
+        if: steps.freshness.outputs.current == 'true'
         id: deployment
         uses: actions/deploy-pages@v4
