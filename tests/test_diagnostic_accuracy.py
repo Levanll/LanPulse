@@ -134,11 +134,37 @@ def test_dns_total_failure_uses_profile_and_shows_problem(monkeypatch):
     assert not analyze([r, result("connectivity"), result("gateway")]).root_causes
 
 
-def test_tcp_disabled_shows_problem():
+def test_tcp_disabled_shows_problem_but_missing_read_never_recommends_reset():
     ctx = SimpleNamespace(cmd=Mock(return_value=(0, "Receive Window Auto-Tuning Level : disabled")))
     r = tcp_check.TcpParamCheck().run(ctx)
     assert r.severity == Severity.WARN
     assert t("check.tcp.problem.autotuning_bad", value="disabled") in r.summary
+    assert r.action_ids == ["tcp.autotuning"]
+
+    off = "Receive Window Auto-Tuning Level : disabled"
+    for tcp, ip in (
+        ((0, off), (5, "Synthetic access denied")),
+        ((0, off), (0, "")),
+        ((5, off), (0, "Synthetic IP settings")),
+        ((0, "Unrecognized key : value"), (0, "Synthetic IP settings")),
+        ((0, ""), (0, "Synthetic IP settings")),
+    ):
+        ctx = SimpleNamespace(cmd=Mock(side_effect=[tcp, ip, (0, "")]))
+        report = tcp_check.TcpParamCheck().run(ctx)
+        assert report.severity is Severity.SKIP
+        assert report.summary_key == "check.tcp.summary_unverified"
+        assert report.action_ids == []
+        assert report.evidence == {"tcp_global_rc": tcp[0], "ip_global_rc": ip[0],
+                                   "heuristics_rc": 0}
+    ctx = SimpleNamespace(cmd=Mock(side_effect=[
+        (0, "Receive Window Auto-Tuning Level : unrecognized"),
+        (0, "Synthetic IP settings"), (5, "Window Scaling Heuristics : enabled"),
+    ]))
+    report = tcp_check.TcpParamCheck().run(ctx)
+    assert report.severity is Severity.INFO
+    assert not report.action_ids
+    assert next(m for m in report.metrics if m.name == "metric.autotuning").ok is None
+    assert not any(m.name == "metric.scaling_heuristics" for m in report.metrics)
 
 
 @pytest.mark.parametrize("reply", [TimeoutError, b"", b"HTTP/1.1 200 OK\r\n"])

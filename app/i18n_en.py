@@ -1018,6 +1018,9 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.tcp.title": "TCP/IP stack parameters",
     "check.tcp.category": "Protocol stack",
+    "check.tcp.summary_unverified": "TCP/IP parameters could not be verified; this does not establish stack damage",
+    "check.tcp.reason.tcp_cmd_rc": "The TCP global settings command returned {rc}",
+    "check.tcp.reason.ip_empty": "The IP global settings command returned no output",
     "check.tcp.summary_broken": "Cannot read TCP/IP stack state; the stack may be damaged",
     "check.tcp.detail_broken": "{reason}.\nBoth commands normally print a complete global parameter "
                                "table; a failure or an empty table usually means the Winsock or "

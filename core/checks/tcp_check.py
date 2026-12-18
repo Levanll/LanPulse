@@ -46,8 +46,13 @@ class TcpParamCheck:
         rc_ip, out_ip = ctx.cmd(("netsh", "int", "ip", "show", "global"), timeout=20)
         rc_heur, out_heur = ctx.cmd(("netsh", "int", "tcp", "show", "heuristics"), timeout=20)
 
-        params = parse_tcp_global(out_global)
-        heur = parse_tcp_global(out_heur)
+        params = parse_tcp_global(out_global) if rc_global == 0 else {}
+        heur = parse_tcp_global(out_heur) if rc_heur == 0 else {}
+        autotuning = _pick(params, _KEY_AUTOTUNING)
+        ecn = _pick(params, _KEY_ECN)
+        rss = _pick(params, _KEY_RSS)
+        timestamps = _pick(params, _KEY_TIMESTAMPS)
+        scaling = _pick(heur, _KEY_SCALING)
 
         metrics: list[Metric] = []
         problems: list[str] = []
@@ -55,34 +60,32 @@ class TcpParamCheck:
         actions: list[str] = []
         severity = Severity.OK
 
-        # ---- 协议栈是否可用（最先判断，读不到就别谈参数优化）----
-        stack_broken = rc_ip != 0 or not out_ip.strip() or not params
-        if stack_broken:
-            reason = (t("check.tcp.reason.cmd_rc", rc=rc_ip) if rc_ip != 0
-                      else t("check.tcp.reason.parse_fail"))
+        # Failed or unrecognized read-only output is not evidence of stack damage.
+        if rc_ip != 0 or not out_ip.strip() or not any((autotuning, ecn, rss, timestamps)):
+            if rc_ip:
+                reason = t("check.tcp.reason.cmd_rc", rc=rc_ip)
+            elif rc_global:
+                reason = t("check.tcp.reason.tcp_cmd_rc", rc=rc_global)
+            elif not out_ip.strip():
+                reason = t("check.tcp.reason.ip_empty")
+            else:
+                reason = t("check.tcp.reason.parse_fail")
             return CheckResult(
                 check_id=self.check_id,
                 title=self.title,
                 category=self.category,
-                severity=Severity.CRITICAL,
-                summary=t("check.tcp.summary_broken"),
-                detail=t("check.tcp.detail_broken", reason=reason),
+                severity=Severity.SKIP,
+                summary=t("check.tcp.summary_unverified"),
+                summary_key="check.tcp.summary_unverified",
+                detail=reason,
                 metrics=[Metric("metric.tcp_global_rc", str(rc_global)),
                          Metric("metric.ip_global_rc", str(rc_ip))],
-                advice=[t("check.tcp.advice.reset")],
-                action_ids=["tcp.reset_stack"],
                 evidence={"tcp_global_rc": rc_global, "ip_global_rc": rc_ip,
-                          "tcp_global": out_global[:2000], "ip_global": out_ip[:2000]},
+                          "heuristics_rc": rc_heur},
             )
 
-        autotuning = _pick(params, _KEY_AUTOTUNING)
-        ecn = _pick(params, _KEY_ECN)
-        rss = _pick(params, _KEY_RSS)
-        timestamps = _pick(params, _KEY_TIMESTAMPS)
-        scaling = _pick(heur, _KEY_SCALING)
-
         norm_auto = (autotuning or "").strip().lower()
-        if autotuning is None:
+        if norm_auto not in AUTOTUNING_GOOD | AUTOTUNING_BAD:
             auto_ok: bool | None = None
             auto_note = t("check.tcp.note.autotuning_unknown")
         else:
@@ -114,7 +117,7 @@ class TcpParamCheck:
             problems.append(t("check.tcp.problem.autotuning_bad", value=autotuning))
             advice.append(t("check.tcp.advice.autotuning"))
             actions.append("tcp.autotuning")
-        elif autotuning is None:
+        elif auto_ok is None:
             severity = _worse(severity, Severity.INFO)
             problems.append(t("check.tcp.problem.autotuning_unknown"))
 
