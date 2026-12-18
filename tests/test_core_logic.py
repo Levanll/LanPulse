@@ -331,6 +331,12 @@ class TestReportEscape:
             assert diagnostic in result.error
             assert marker not in result.detail and marker not in result.error
 
+            failed_report = DiagnosticReport(host="synthetic", os_name="Windows", results=[result])
+            for fmt, export in (("json", ReportExporter(out_dir=str(tmp_path)).export_json),
+                                ("html", ReportExporter(out_dir=str(tmp_path)).export_html)):
+                path = export(failed_report, str(tmp_path / f"snapshot-error-{rc}.{fmt}"))
+                assert marker not in Path(path).read_text(encoding="utf-8")
+
         monkeypatch.setattr(pw, "run_ps", lambda *a, **kw: (0, '{"status":"synthetic-ok"}'))
         assert pw.run_ps_json("fake script") == {"status": "synthetic-ok"}
 
