@@ -116,7 +116,7 @@ class TestResultRetranslation:
         from PySide6.QtCore import QObject, Qt, Signal
         from PySide6.QtWidgets import QApplication
         from app.ui.pages import report as page_module
-        from core.models import DiagnosticReport
+        from core.models import CheckResult, DiagnosticReport, Severity
 
         class State(QObject):
             report_changed = Signal(object)
@@ -160,6 +160,17 @@ class TestResultRetranslation:
                 assert i18n.t("report.summary_unelevated") in page.report_summary.text()
                 assert "<synthetic>" in page.report_summary.text()
                 assert page.report_summary.textFormat() == Qt.TextFormat.PlainText
+                assert i18n.t("dashboard.status_no_score") in page.report_summary.text()
+            state.report.results.extend([
+                CheckResult(check_id="usable", title="Usable", category="Test", severity=Severity.OK),
+                CheckResult(check_id="skipped", title="Skipped", category="Test", severity=Severity.SKIP),
+            ])
+            state.report_changed.emit(state.report)
+            for language in ("en", "zh"):
+                i18n.set_language(language)
+                page.retranslate()
+                score = i18n.t("dashboard.status_partial_score", score=100)
+                assert score in page.report_summary.text()
             i18n.set_language("en")
             page.retranslate()
             for index, event, severity in ((0, "repair", "report.ok"),

@@ -178,9 +178,16 @@ class ReportPage(QWidget):
         problems = len(report.problems())
         ts = time.strftime("%Y-%m-%d %H:%M:%S",
                            time.localtime(report.finished_at or report.started_at))
+        evaluated = report.evaluated_count
+        unavailable = len(report.results) - evaluated
+        if not evaluated:
+            score_label = t("dashboard.status_no_score")
+        else:
+            key = "dashboard.status_partial_score" if unavailable else "dashboard.status_score"
+            score_label = t(key, score=report.score)
         self.report_summary.setText(
-            t("report.summary", time=ts, host=report.host, n=len(report.results),
-              score=report.score, k=problems)
+            t("report.summary", time=ts, host=report.host, n=evaluated, un=unavailable,
+              score_label=score_label, k=problems)
             + ("" if report.elevated else t("report.summary_unelevated"))
         )
 

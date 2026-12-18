@@ -355,8 +355,8 @@ CATALOG: dict[str, str] = {
     "report.count": "｜{n} 条记录",
     "report.ok": "成功",
     "report.fail": "失败",
-    "report.summary": "最近一次体检：{time}｜主机 {host}｜共 {n} 项检测｜"
-                      "健康分 {score}｜发现 {k} 个问题",
+    "report.summary": "最近一次体检：{time}｜主机 {host}｜已评估 {n} 项，{un} 项未评估｜"
+                      "{score_label}｜发现 {k} 个问题",
     "report.summary_unelevated": "｜以普通权限运行，部分项目未检测",
 
     # ------------------------------------------------------------------ #

@@ -339,14 +339,27 @@ def _card_html(r: CheckResult) -> str:
     )
 
 
+def _coverage_label(report: DiagnosticReport) -> str:
+    evaluated = report.evaluated_count
+    return f"已评估 {evaluated} 项 · 未评估 {len(report.results) - evaluated} 项"
+
+
 def _build_html(report: DiagnosticReport, *, backup_dir: str) -> str:
     overall = report.overall
+    evaluated = report.evaluated_count
     color = _sev_color(overall)
     counts = report.by_severity()
     started = report.started_at or time.time()
     finished = report.finished_at or started
     duration = finished - started
     elevated_text = "是（管理员）" if report.elevated else "否（普通用户）"
+    score_unit = '<span class="unit">/100</span>' if evaluated else ""
+    if not evaluated:
+        score_caption = "暂无健康分"
+    elif evaluated < len(report.results):
+        score_caption = "仅基于已评估检查项"
+    else:
+        score_caption = "HEALTH SCORE"
 
     tiles = [
         ("正常", counts["ok"], T.ACCENT),
@@ -401,9 +414,10 @@ def _build_html(report: DiagnosticReport, *, backup_dir: str) -> str:
       <div><dt>报告编号</dt><dd class="mono">{_e(report.report_id)}</dd></div>
     </dl>
     <div class="scorebox">
-      <div class="score">{report.score}<span class="unit">/100</span></div>
-      <div class="scorecap">HEALTH SCORE</div>
+      <div class="score">{report.score if evaluated else "—"}{score_unit}</div>
+      <div class="scorecap">{_e(score_caption)}</div>
       <div class="status">总体状态 · {_e(overall.label)}</div>
+      <div class="status">{_e(_coverage_label(report))}</div>
     </div>
   </header>
 
@@ -485,6 +499,14 @@ def _build_text(report: DiagnosticReport, *, backup_dir: str) -> str:
     finished = report.finished_at or started
     elevated_text = "是（管理员）" if report.elevated else "否（普通用户）"
 
+    evaluated = report.evaluated_count
+    if not evaluated:
+        score_text = "暂无健康分"
+    elif evaluated < len(report.results):
+        score_text = f"{report.score} / 100（仅基于已评估检查项）"
+    else:
+        score_text = f"{report.score} / 100"
+
     lines = [
         _RULE,
         " LanPulse 网络体检报告",
@@ -495,7 +517,8 @@ def _build_text(report: DiagnosticReport, *, backup_dir: str) -> str:
         f" 管理员权限   : {elevated_text}",
         f" 检测耗时     : {_duration_text(finished - started)}",
         f" 报告编号     : {report.report_id}",
-        f" 健康分       : {report.score} / 100      总体状态: {overall.label}",
+        f" 健康分       : {score_text}      总体状态: {overall.label}",
+        f" 检测覆盖     : {_coverage_label(report)}",
         _THIN,
         " 结果统计: 正常 {ok} | 提示 {info} | 异常 {warn} | 严重 {crit} | 跳过 {skip}".format(
             ok=counts["ok"], info=counts["info"], warn=counts["warn"],
