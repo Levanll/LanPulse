@@ -284,3 +284,55 @@ def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, mo
     assert not window.isVisible() and not window._runner.busy
     assert not window._update_check_pending and state.report is None
     window.deleteLater()
+
+
+def test_feedback_preview_copies_only_after_click(app, monkeypatch):
+    from PySide6.QtWidgets import QDialog, QPlainTextEdit, QPushButton
+    from app.ui.pages import report as report_page
+    from core.i18n import t
+    from core.models import DiagnosticReport
+
+    monkeypatch.setattr(report_page, "read_audit", lambda count: [])
+    state = SimpleNamespace(report=None, report_changed=Mock())
+    page = report_page.ReportPage(state)
+    assert not page.feedback_button.isEnabled()
+    clipboard = app.clipboard()
+    prior = clipboard.mimeData()
+    # Preserve any existing clipboard formats in this isolated test process.
+    from PySide6.QtCore import QMimeData
+    backup = QMimeData()
+    if prior is not None:
+        for fmt in prior.formats():
+            backup.setData(fmt, prior.data(fmt))
+    private = "synthetic-private.local"
+    state.report = DiagnosticReport(
+        host=private,
+        results=[CheckResult("proxy", private, private, Severity.WARN, detail=private)],
+    )
+    page.on_report(state.report)
+    assert page.feedback_button.isEnabled()
+    previews = []
+
+    def fake_exec(dialog):
+        assert clipboard.text() == "test sentinel"
+        preview = dialog.findChild(QPlainTextEdit)
+        assert preview.isReadOnly()
+        assert private not in preview.toPlainText()
+        assert "- proxy: warn" in preview.toPlainText()
+        if previews:
+            copy = next(b for b in dialog.findChildren(QPushButton)
+                        if b.text() == t("report.feedback.copy"))
+            copy.click()
+        previews.append(preview.toPlainText())
+        return 0
+
+    monkeypatch.setattr(QDialog, "exec", fake_exec)
+    try:
+        clipboard.setText("test sentinel")
+        page.feedback_button.click()
+        assert clipboard.text() == "test sentinel"
+        page.feedback_button.click()
+        assert clipboard.text() == previews[1]
+    finally:
+        clipboard.setMimeData(backup)
+        page.close()

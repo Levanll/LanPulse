@@ -12,11 +12,13 @@ import time
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
-    QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel, QPushButton,
+    QAbstractItemView, QApplication, QComboBox, QDialog, QHBoxLayout, QHeaderView,
+    QLabel, QPlainTextEdit, QPushButton,
     QTableWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 from core.models import DiagnosticReport
+from app.feedback_summary import build_feedback_summary
 from app.logging_setup import read_audit
 from core.i18n import t
 from app.ui.theme import T, mono_font, ui_font
@@ -67,6 +69,11 @@ class ReportPage(QWidget):
             btns.addWidget(b)
         btns.addStretch(1)
         card.body.addLayout(btns)
+        self.feedback_button = QPushButton(t("report.feedback.preview"))
+        self.feedback_button.setObjectName("Ghost")
+        self.feedback_button.setEnabled(self.state.report is not None)
+        self.feedback_button.clicked.connect(self._preview_feedback)
+        card.body.addWidget(self.feedback_button)
         root.addWidget(card)
 
         # ---- 审计流水 ----
@@ -116,7 +123,42 @@ class ReportPage(QWidget):
         root.addWidget(audit_card, 1)
 
     # ------------------------------------------------------------------ #
+    def _preview_feedback(self) -> None:
+        report = self.state.report
+        if report is None:
+            return
+        summary = build_feedback_summary(report)
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("report.feedback.preview"))
+        layout = QVBoxLayout(dialog)
+        hint = QLabel(t("report.feedback.hint"))
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        preview = QPlainTextEdit()
+        preview.setReadOnly(True)
+        preview.setPlainText(summary)
+        layout.addWidget(preview)
+        copy = QPushButton(t("report.feedback.copy"))
+        cancel = QPushButton(t("report.feedback.cancel"))
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        buttons.addWidget(cancel)
+        buttons.addWidget(copy)
+        layout.addLayout(buttons)
+        cancel.setDefault(True)
+        copy.setAutoDefault(False)
+        cancel.clicked.connect(dialog.reject)
+
+        def copy_text() -> None:
+            QApplication.clipboard().setText(summary)
+            dialog.accept()
+
+        copy.clicked.connect(copy_text)
+        dialog.resize(500, 340)
+        dialog.exec()
+
     def on_report(self, report: DiagnosticReport) -> None:
+        self.feedback_button.setEnabled(True)
         problems = len(report.problems())
         ts = time.strftime("%Y-%m-%d %H:%M:%S",
                            time.localtime(report.finished_at or report.started_at))
