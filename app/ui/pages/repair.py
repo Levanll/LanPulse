@@ -247,10 +247,12 @@ class ActionRow(QWidget):
 
 class RepairPage(QWidget):
     request_execute = Signal(list, bool, dict)    # action_ids, dry_run, params
+    request_rescan = Signal()
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.state = state
+        self._running = False
         self._rows: dict[str, ActionRow] = {}
         self._row_params: dict[str, dict] = {}
         self._build()
@@ -338,6 +340,10 @@ class RepairPage(QWidget):
         self.btn_run.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_run.clicked.connect(lambda: self._emit(False))
         row.addWidget(self.btn_run)
+        self.btn_rescan = QPushButton(t("btn.scan_again"))
+        self.btn_rescan.setObjectName("Primary")
+        self.btn_rescan.clicked.connect(self.request_rescan)
+        row.addWidget(self.btn_rescan)
         bar.body.addLayout(row)
         root.addWidget(bar)
 
@@ -361,11 +367,15 @@ class RepairPage(QWidget):
         self._refresh_info()
 
     def retranslate(self) -> None:
+        self.btn_rescan.setText(t("btn.scan_again"))
         if getattr(self.state, "report_historical", False):
             self._refresh_info()
 
     def _refresh_info(self) -> None:
-        if getattr(self.state, "report_historical", False):
+        historical = getattr(self.state, "report_historical", False)
+        self.btn_rescan.setVisible(historical)
+        self.btn_rescan.setEnabled(historical and not self._running)
+        if historical:
             self.info_label.setText(t("report.historical_hint"))
             self.btn_run.setEnabled(False)
             self.btn_dry.setEnabled(False)
@@ -465,6 +475,8 @@ class RepairPage(QWidget):
                 row.set_preview(p)
 
     def set_running(self, running: bool, label: str = "") -> None:
+        self._running = running
+        self.btn_rescan.setEnabled(not running and getattr(self.state, "report_historical", False))
         self.btn_run.setEnabled(not running)
         self.btn_dry.setEnabled(not running)
         self.btn_select_none.setEnabled(not running)

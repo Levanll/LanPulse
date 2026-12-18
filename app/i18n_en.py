@@ -374,6 +374,7 @@ CATALOG: dict[str, str] = {
     "report.count": " | {n} record(s)",
     "report.ok": "Succeeded",
     "report.fail": "Failed",
+    "btn.scan_again": "Run another checkup",
     "report.historical_short": "Previous checkup · scan again",
     "report.historical_hint": "Settings may have changed. Run another checkup before using these suggestions.",
     "report.summary": "Latest checkup: {time} | host {host} | {n} assessed, {un} unavailable | "

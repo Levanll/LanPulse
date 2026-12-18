@@ -389,3 +389,42 @@ def test_skipped_or_unreadable_rollback_never_audited_as_success(monkeypatch):
     state.set_report(DiagnosticReport())
     assert not state.report_historical
     assert state.suggested_actions() == ["synthetic-repair"]
+
+    window = Mock()
+    window._closing = False
+    window._runner.busy = False
+    window.state = state
+    ui.MainWindow._rescan_previous_checkup(window)
+    window.start_scan.assert_not_called()
+    state.mark_report_historical()
+    window._runner.busy = True
+    ui.MainWindow._rescan_previous_checkup(window)
+    window.start_scan.assert_not_called()
+    window._runner.busy = False
+    ui.MainWindow._rescan_previous_checkup(window)
+    window.switch_page.assert_called_once_with(window.PAGE_OVERVIEW)
+    window.start_scan.assert_called_once()
+    assert state.report_historical  # The click alone does not validate the old report.
+
+    from PySide6.QtWidgets import QApplication
+    from app.ui.pages.repair import RepairPage
+    from core.i18n import t
+    app = QApplication.instance() or QApplication(["historical-rescan-test", "-platform", "offscreen"])
+    page = RepairPage(state)
+    pressed = Mock()
+    page.request_rescan.connect(pressed)
+    try:
+        assert not page.btn_rescan.isHidden() and page.btn_rescan.isEnabled()
+        assert page.btn_rescan.text() == t("btn.scan_again")
+        page.set_running(True)
+        page.btn_rescan.click()
+        pressed.assert_not_called()
+        page.set_running(False)
+        page.btn_rescan.click()
+        pressed.assert_called_once()
+        state.set_report(DiagnosticReport())
+        assert page.btn_rescan.isHidden() and not page.btn_rescan.isEnabled()
+    finally:
+        page.close()
+        page.deleteLater()
+        app.processEvents()

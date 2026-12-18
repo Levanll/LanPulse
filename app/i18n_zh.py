@@ -355,6 +355,7 @@ CATALOG: dict[str, str] = {
     "report.count": "｜{n} 条记录",
     "report.ok": "成功",
     "report.fail": "失败",
+    "btn.scan_again": "重新体检",
     "report.historical_short": "上一轮体检 · 请重新检测",
     "report.historical_hint": "网络设置可能已变更。请重新体检后再使用建议。",
     "report.summary": "最近一次体检：{time}｜主机 {host}｜已评估 {n} 项，{un} 项未评估｜"
