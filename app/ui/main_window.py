@@ -23,6 +23,7 @@ from core.context import DiagnosticContext
 from core.branding import NAME, NAME_ZH, VERSION
 from core.i18n import t
 from core.scenarios import checks_for, get_scenario
+from core.models import ActionState
 from core.repair import engine as repair_engine
 from app.logging_setup import write_audit
 from app.sysutil import WINDOW_TITLE
@@ -310,6 +311,7 @@ class MainWindow(QMainWindow):
         self.scenario_page.scenario_chosen.connect(self._on_scenario_chosen)
 
         self.state.report_changed.connect(self._on_report_set)
+        self.state.report_invalidated.connect(self._on_report_invalidated)
 
     # ------------------------------------------------------------------ #
     # 导航
@@ -621,6 +623,12 @@ class MainWindow(QMainWindow):
         self.start_scan()
 
     def _render_scan_status(self, report) -> None:
+        if self.state.report_historical:
+            self._set_status(t("report.historical_short"))
+            self.status_chip.setStyleSheet(
+                f"color:{T.WARN};font-size:9pt;border:1px solid {T.WARN};border-radius:9px;padding:3px 11px;"
+            )
+            return
         evaluated = report.evaluated_count
         unavailable = len(report.results) - evaluated
         self._set_status(t("dashboard.status_coverage", n=evaluated, k=unavailable))
@@ -634,6 +642,15 @@ class MainWindow(QMainWindow):
         self.status_chip.setStyleSheet(
             f"color:{c};font-size:9pt;border:1px solid {c};border-radius:9px;padding:3px 11px;"
         )
+
+    def _on_report_invalidated(self) -> None:
+        report = self.state.report
+        self.dashboard.on_report(report)
+        self.report_page.on_report(report)
+        self.diagnose_page.retranslate()
+        self.dns_page.retranslate()
+        self.repair_page.refresh_plan_availability()
+        self._render_scan_status(report)
 
     def _on_report_set(self, report) -> None:
         self._render_scan_status(report)
@@ -848,7 +865,6 @@ class MainWindow(QMainWindow):
             return
 
         if kind in ("repair", "dryrun"):
-            self.repair_page.set_running(False)
             self._render_repair_report(value, dry_run=(kind == "dryrun"))
             return
 
@@ -871,6 +887,9 @@ class MainWindow(QMainWindow):
         if kind == "hosts_save":
             payload = value or {}
             session = payload.get("session")
+            result = payload.get("result")
+            if getattr(result, "state", None) is ActionState.APPLIED:
+                self.state.mark_report_historical()
             self.hosts_page.reload()
             self.backup_page.refresh()
             write_audit(event="hosts_edit", target="HOSTS 手工编辑",
@@ -907,12 +926,15 @@ class MainWindow(QMainWindow):
         if kind == "update":
             log.debug("更新检查失败（已忽略）: %s", msg)
             return
+        if kind in ("repair", "rollback", "hosts_save"):
+            # Worker errors do not establish whether a write already took place.
+            self.state.mark_report_historical()
         if kind == "scan":
             self._scan_context = None
             self.dashboard.set_busy(False)
         if kind in ("repair", "dryrun"):
             self.repair_page.set_running(False)
-        self._set_status("任务失败")
+        self._set_status(t("report.historical_short") if self.state.report_historical else "任务失败")
         log.error("任务失败[%s]: %s", kind, msg)
         QMessageBox.critical(
             self, "任务失败",
@@ -920,10 +942,12 @@ class MainWindow(QMainWindow):
         )
 
     def _render_repair_report(self, report, dry_run: bool) -> None:
+        aborted = bool(getattr(report, "aborted", False))
+        if not dry_run and not aborted and (report.ok_count or report.fail_count):
+            self.state.mark_report_historical()
         self.repair_page.set_running(False, "")
         for r in getattr(report, "results", []):
             self.repair_page.update_result(r)
-        aborted = bool(getattr(report, "aborted", False))
         if dry_run:
             self.backup_page.refresh()
             if aborted:
@@ -960,10 +984,12 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "修复完成", "\n".join(lines))
 
     def _render_rollback(self, report) -> None:
-        self.backup_page.refresh()
         ok = report.ok_count
         fail = report.fail_count
         skipped = report.skipped_count
+        if ok or fail:
+            self.state.mark_report_historical()
+        self.backup_page.refresh()
         # 逐项原因由 engine 组装，UI 不重复这套判断逻辑（也便于单元测试）
         msg = "\n".join(repair_engine.rollback_summary_lines(report))
         write_audit(event="rollback", target="回滚备份",

@@ -374,6 +374,8 @@ CATALOG: dict[str, str] = {
     "report.count": " | {n} record(s)",
     "report.ok": "Succeeded",
     "report.fail": "Failed",
+    "report.historical_short": "Previous checkup · scan again",
+    "report.historical_hint": "Settings may have changed. Run another checkup before using these suggestions.",
     "report.summary": "Latest checkup: {time} | host {host} | {n} assessed, {un} unavailable | "
                       "{score_label} | {k} issues found",
     "report.summary_unelevated": " | running without elevation, some checks skipped",
@@ -1982,6 +1984,7 @@ CATALOG: dict[str, str] = {
     'backup.restore_btn': 'Restore to {ts}',
     'backup.rollback_hint': 'Rollback only restores the items recorded in this backup; later unrelated changes are untouched.',
     'dns.subtitle': 'DNS decides the route to every site you visit — the first thing to check when pages fail to open',
+    "dns.historical_title": "DNS configuration at previous checkup",
     'dns.current_title': 'Current DNS configuration',
     "dns.current_desc": "Shows observed adapter settings; DNS resolution is not verified here",
     'dns.choose_plan': 'Choose a plan',

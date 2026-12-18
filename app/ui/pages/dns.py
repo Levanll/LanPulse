@@ -211,12 +211,13 @@ class DnsPage(QWidget):
     # ------------------------------------------------------------------ #
     def on_report(self, report: DiagnosticReport) -> None:
         self._config_report = report
-        self._render_configuration()
+        self.retranslate()
 
     def retranslate(self) -> None:
-        self.cur_card.set_title(t("dns.current_title"))
+        historical = getattr(self.state, "report_historical", False)
+        self.cur_card.set_title(t("dns.historical_title" if historical else "dns.current_title"))
         if self.cur_card.subtitle_label is not None:
-            self.cur_card.subtitle_label.setText(t("dns.current_desc"))
+            self.cur_card.subtitle_label.setText(t("report.historical_hint" if historical else "dns.current_desc"))
         self._render_configuration()
 
     def _render_configuration(self) -> None:

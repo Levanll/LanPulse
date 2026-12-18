@@ -51,6 +51,7 @@ class DiagnosePage(QWidget):
         self.meta = QLabel("")
         self.meta.setObjectName("Caption")
         self.meta.setTextFormat(Qt.TextFormat.PlainText)
+        self.meta.setWordWrap(True)
         head.addWidget(self.meta)
         head.addStretch(1)
         self.summary_chips = QHBoxLayout()
@@ -149,7 +150,10 @@ class DiagnosePage(QWidget):
         ts = ""
         if report.finished_at:
             ts = time.strftime("%H:%M:%S", time.localtime(report.finished_at))
-        self.meta.setText(t("diagnose.meta", n=len(report.results), host=report.host, ts=ts))
+        meta = t("diagnose.meta", n=len(report.results), host=report.host, ts=ts)
+        if getattr(self.state, "report_historical", False):
+            meta = t("report.historical_short") + "\n" + meta
+        self.meta.setText(meta)
 
     def _fill_table(self, report: DiagnosticReport) -> None:
         self.table.setRowCount(len(report.results))

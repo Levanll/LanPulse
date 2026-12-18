@@ -182,6 +182,9 @@ class DashboardPage(QWidget):
         else:
             self.headline.setText(t("dashboard.coverage_full", n=evaluated))
             color = T.ACCENT
+        if getattr(self.state, "report_historical", False):
+            self.headline.setText(self.headline.text() + "\n" + t("report.historical_hint"))
+            color = T.WARN
         self.gauge.set_result(report.score, caption, sev.value)
         self.headline.setStyleSheet(f"color:{color};")
         self._render_metrics(report)
