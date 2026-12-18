@@ -501,9 +501,14 @@ def _parse_dns_backup_snapshot(output: str, alias: str) -> tuple[list[str], bool
             if head not in servers:
                 servers.append(head)
             continue
-        if _DNS_IPV4_RE.search(head) or '"' in head:
-            # An unsupported section/line can carry another interface's data
-            # or an address we cannot safely assign to the recognized source.
+        if delim and normalized in {"register with which suffix", "注册使用哪个后缀"}:
+            if not section_seen or mode is None:
+                reject()
+            address_continuation = False
+            continue
+        # A truncated/malformed continuation must not turn a partial list
+        # into a valid backup that would lose an address on rollback.
+        if mode is not None or _DNS_IPV4_RE.search(head) or '"' in head:
             reject()
         address_continuation = False
     if not section_seen or mode is None:

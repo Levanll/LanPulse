@@ -145,6 +145,8 @@ def test_dns_mode_not_taken_from_alias(store, monkeypatch):
         known + "Statically Configured DNS Servers: 192.0.2.53\n"
                 "DNS servers configured through DHCP: 192.0.2.53",
         known + "Statically Configured DNS Servers: 999.0.0.1",
+        known + "Statically Configured DNS Servers: 192.0.2.53\n    192.0.2",
+        known + "Statically Configured DNS Servers: 192.0.2.53\n    2001:db8::53",
         'Configuration for interface "Other"\nStatically Configured DNS Servers: 192.0.2.53',
     ):
         monkeypatch.setattr(base, "run_or_raise", Mock(return_value=response))

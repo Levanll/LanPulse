@@ -129,9 +129,25 @@ def test_windows_ci_passive_ipv4_route_and_interface_state():
     from core.platform_win import collect_adapters
 
     try:
-        readable = any(a.ipv4_dhcp_enabled is not None for a in collect_adapters())
+        adapters = collect_adapters()
+        readable = any(a.ipv4_dhcp_enabled is not None for a in adapters)
     except Exception:
         # PowerShell/JSON exceptions can contain identifiers from the raw snapshot.
         pytest.fail("Could not read hosted Windows IPv4 DHCP interface state", pytrace=False)
     if not readable:
         pytest.fail("No readable IPv4 DHCP interface state on hosted Windows", pytrace=False)
+
+    # Exercise production backup parsing on one real hosted adapter via a
+    # read-only command, without logging its alias, IPs, or raw output.
+    from core.platform_win import primary_adapter
+    from core.repair.base import read_dns_config
+
+    try:
+        primary = primary_adapter(adapters)
+        if primary is None:
+            pytest.fail("No hosted Windows adapter for read-only DNS backup check", pytrace=False)
+        servers, was_dhcp = read_dns_config(primary.name, strict_source=True)
+    except Exception:
+        pytest.fail("Could not read a complete hosted Windows DNS backup snapshot", pytrace=False)
+    if not servers and not was_dhcp:
+        pytest.fail("Hosted Windows DNS snapshot cannot support a static rollback", pytrace=False)
