@@ -840,6 +840,7 @@ CATALOG: dict[str, str] = {
     "check.dns_server.advice.too_many": "Two commonly used DNS servers are enough",
     "check.dns_server.advice.overseas": "If pages feel slow, try Alibaba 223.5.5.5 or Tencent "
                                         "119.29.29.29",
+    'check.dns_server.note.loopback_skipped': 'Probing disabled; listener at local DNS {ip} was not checked',
     "check.dns_server.note.loopback_on": "a service answers on {ip}:53",
     "check.dns_server.note.loopback_off": "nothing answers on {ip}:53",
     "check.dns_server.note.overseas": "direct lookups to overseas DNS from China can exceed 100ms",
