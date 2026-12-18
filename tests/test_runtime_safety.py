@@ -296,14 +296,9 @@ def test_feedback_preview_copies_only_after_click(app, monkeypatch):
     state = SimpleNamespace(report=None, report_changed=Mock())
     page = report_page.ReportPage(state)
     assert not page.feedback_button.isEnabled()
-    clipboard = app.clipboard()
-    prior = clipboard.mimeData()
-    # Preserve any existing clipboard formats in this isolated test process.
-    from PySide6.QtCore import QMimeData
-    backup = QMimeData()
-    if prior is not None:
-        for fmt in prior.formats():
-            backup.setData(fmt, prior.data(fmt))
+    clipboard = SimpleNamespace(text=lambda: clipboard.value, value="test sentinel")
+    clipboard.setText = lambda value: setattr(clipboard, "value", value)
+    monkeypatch.setattr(report_page, "QApplication", SimpleNamespace(clipboard=lambda: clipboard))
     private = "synthetic-private.local"
     state.report = DiagnosticReport(
         host=private,
@@ -328,11 +323,9 @@ def test_feedback_preview_copies_only_after_click(app, monkeypatch):
 
     monkeypatch.setattr(QDialog, "exec", fake_exec)
     try:
-        clipboard.setText("test sentinel")
         page.feedback_button.click()
         assert clipboard.text() == "test sentinel"
         page.feedback_button.click()
         assert clipboard.text() == previews[1]
     finally:
-        clipboard.setMimeData(backup)
         page.close()
