@@ -1137,51 +1137,37 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.connectivity.title": "Internet connectivity and latency",
     "check.connectivity.category": "Connectivity",
-    "check.connectivity.summary_ok": "Internet connectivity is healthy: ping {ping}, HTTPS "
-                                     "{handshake}",
-    "check.connectivity.ping_no_icmp": "target does not answer ICMP (a common policy, does not "
-                                       "affect the verdict)",
+    "check.connectivity.summary_ok": "Sampled TCP connections succeeded: IPv4 ping {ping}; TCP {handshake}. HTTPS and page loads were not verified.",
+    "check.connectivity.ping_no_icmp": "no ICMP reply; this does not prove the target is unreachable",
     "check.connectivity.ping_text": "{ms}ms ({grade})",
     "check.connectivity.ping_detail": "average {avg}ms (min {min} / max {max}, loss {loss}%)",
-    "check.connectivity.ping_detail_fail": "unreachable (loss {loss}%)",
-    "check.connectivity.handshake_text": "slowest handshake {ms}ms",
+    "check.connectivity.ping_detail_fail": "no ICMP reply",
+    "check.connectivity.handshake_text": "slowest connection {ms}ms",
     "check.connectivity.handshake_none": "no successful target",
-    "check.connectivity.handshake_ms": "handshake {ms}ms",
-    "check.connectivity.problem.ping_loss": "Public ping loss is {loss}%; the link is unstable",
-    "check.connectivity.problem.budget": "HTTPS connectivity could not be probed within the time "
-                                         "budget; the conclusion is incomplete",
-    "check.connectivity.problem.tcp_all_fail": "None of the {n} HTTPS targets could be connected; "
-                                               "the internet is unusable right now",
-    "check.connectivity.problem.tcp_partial": "Some targets could not be connected over HTTPS: "
-                                              "{names} (the rest are fine, so it may be a "
-                                              "single-site or CDN problem)",
-    "check.connectivity.problem.latency_high": "Internet latency {ms}ms is high; pages will feel "
-                                               "noticeably slow",
-    "check.connectivity.problem.latency_mid": "Internet latency {ms}ms is slightly above the usual "
-                                              "level",
-    "check.connectivity.problem.handshake_slow": "HTTPS handshakes are generally above {fast}ms "
-                                                 "(slowest {slow}ms); check DNS and line quality",
-    "check.connectivity.problem.handshake_fair": "HTTPS handshakes are {fast}~{slow}ms — slow but "
-                                                 "acceptable",
-    "check.connectivity.problem.dns_fail": "Domain resolution failed; the browser will report a "
-                                           "DNS error",
+    "check.connectivity.handshake_ms": "TCP connect {ms}ms",
+    "check.connectivity.problem.ping_loss": "The sampled IPv4 target showed {loss}% ping loss",
+    "check.connectivity.problem.budget": "No TCP connection sample was obtained within the time budget",
+    "check.connectivity.problem.tcp_all_fail": "TCP connections to all {n} sampled targets failed; other sites may still work",
+    "check.connectivity.problem.tcp_partial": "TCP connections failed for {names}; other sampled targets connected",
+    "check.connectivity.problem.latency_high": "IPv4 ping latency to the sampled target is high ({ms}ms)",
+    "check.connectivity.problem.latency_mid": "IPv4 ping latency to the sampled target is above the usual range ({ms}ms)",
+    "check.connectivity.problem.handshake_slow": "Sampled TCP connections took at least {fast}ms (slowest {slow}ms)",
+    "check.connectivity.problem.handshake_fair": "Sampled TCP connections took {fast}–{slow}ms, slower than usual",
+    "check.connectivity.problem.dns_fail": "The sampled name did not resolve; browsers may use a different resolver",
     "check.connectivity.advice.wifi": "On Wi-Fi switch to 5GHz or move closer to the router; on "
                                       "wired check the cable quality",
-    "check.connectivity.advice.proxy_firewall": "IP works but all HTTPS fails: check the system "
-                                                "proxy and firewall outbound rules first",
-    "check.connectivity.advice.wan": "Both IP and HTTPS fail: check the router WAN port and "
-                                     "whether the broadband bill is overdue",
-    "check.connectivity.advice.dns": "Try “Flush DNS cache” first; if it still fails, switch to a "
-                                     "public DNS",
+    "check.connectivity.advice.proxy_firewall": "An IPv4 target replied to ping, but sampled TCP connections failed. Check those destinations and any outbound rules that apply.",
+    "check.connectivity.advice.wan": "The sampled targets did not reply to ping or connect over TCP. Compare another device or destination before attributing this to the router or ISP.",
+    "check.connectivity.advice.dns": "You can flush the local DNS cache and check again. Do not change DNS servers based on one sample.",
     "check.connectivity.note.ping": "loss {loss}% | {grade}",
     "check.connectivity.note.dns": "{name} took {ms}ms",
     "check.connectivity.detail.ping": "• Direct IPv4 {target}: {text}",
-    "check.connectivity.detail.tcp_ok": "• TCP {host}:{port}: handshake {ms}ms",
+    "check.connectivity.detail.tcp_ok": "• TCP {host}:{port}: connected in {ms}ms",
     "check.connectivity.detail.tcp_fail": "• TCP {host}:{port}: failed ({err})",
     "check.connectivity.detail.dns_ok": "• DNS lookup {name}: {ms}ms → {addrs}",
     "check.connectivity.detail.dns_fail": "• DNS lookup {name}: failed ({err})",
     "check.connectivity.detail.elapsed": "• This check took {sec} s (budget {budget} s)",
-    "check.connectivity.no_a_record": "no A record",
+    "check.connectivity.no_a_record": "no returned address",
 
     # ------------------------------------------------------------------ #
     # Repair action metadata

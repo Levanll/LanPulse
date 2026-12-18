@@ -87,10 +87,11 @@ class ConnectivityCheck:
             t("metric.ping_target", target=ping_target),
             t("value.ms", n=f"{ping_stats.rtt_avg_ms:.0f}")
             if ping_stats.ok and ping_stats.rtt_avg_ms is not None
-            else t("status.unreachable"),
+            else t("status.no_response"),
             t("check.connectivity.note.ping", loss=ping_stats.loss_pct,
-              grade=_ping_grade(ping_stats, profile)),
-            ok=ping_stats.ok))
+              grade=_ping_grade(ping_stats, profile)) if ping_stats.ok
+            else t("check.connectivity.ping_no_icmp"),
+            ok=True if ping_stats.ok else None))
         if ping_stats.ok:
             metrics.append(Metric("metric.loss_rate", f"{ping_stats.loss_pct}%",
                                   ok=ping_stats.loss_pct == 0))
@@ -137,10 +138,10 @@ class ConnectivityCheck:
         elif not ok_tcp:
             severity = Severity.CRITICAL
             problems.append(t("check.connectivity.problem.tcp_all_fail", n=len(tcp_results)))
-            if ping_stats.ok:
-                advice.append(t("check.connectivity.advice.proxy_firewall"))
-            else:
-                advice.append(t("check.connectivity.advice.wan"))
+            if dns_probe is not None and dns_probe.ok:
+                key = ("check.connectivity.advice.proxy_firewall" if ping_stats.ok
+                       else "check.connectivity.advice.wan")
+                advice.append(t(key))
         elif failed_tcp:
             severity = _worse(severity, Severity.WARN)
             names = t("sep.list").join(f"{p.host}:{p.port}" for p in failed_tcp)
@@ -253,8 +254,7 @@ class ConnectivityCheck:
 def _ping_text(stats: _netprobe.PingStats, profile=None) -> str:
     """摘要用的简短 ping 描述，避免在 f-string 里做条件格式化。
 
-    目标不回 ICMP 是常见策略，此时应用层（HTTPS）仍然可以正常，
-    摘要要讲清这一点，不能写成「ping 不通」让人误以为外网断。
+    未收到 ICMP 回复不代表 TCP 连接失败或外网中断。
     profile 用于按区域阈值分级：跨境 200ms 属正常，国内 200ms 就偏慢。
     """
     if not stats.ok or stats.rtt_avg_ms is None:
@@ -292,7 +292,7 @@ def _ping_grade(stats: _netprobe.PingStats, profile=None) -> str:
 
 def _fmt_ping(stats: _netprobe.PingStats) -> str:
     if not stats.ok or stats.rtt_avg_ms is None:
-        return t("check.connectivity.ping_detail_fail", loss=stats.loss_pct)
+        return t("check.connectivity.ping_detail_fail")
     return t("check.connectivity.ping_detail",
              avg=f"{stats.rtt_avg_ms:.0f}",
              min=f"{stats.rtt_min_ms:.0f}",
