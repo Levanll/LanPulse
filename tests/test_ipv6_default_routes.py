@@ -81,8 +81,10 @@ class IPv6DefaultRouteTests(unittest.TestCase):
             if "(rc=-1)" in str(exc):
                 self.fail("Passive Windows route collection exceeded the subprocess timeout")
             self.fail("Passive Windows route collection failed before producing valid JSON")
-        self.assertIsInstance(raw, dict, "Expected a PowerShell result envelope, not raw route data")
-        self.assertIs(raw.get("observed"), True, "PowerShell could not read the active route table")
+        if not isinstance(raw, dict):
+            self.fail("Expected a PowerShell result envelope")
+        if raw.get("observed") is not True:
+            self.fail("PowerShell could not read the active route table")
         self.assertEqual(gateway._ipv6_route_evidence(raw)["status"], "observed",
                          "Route rows did not match the expected schema")
         self.assertLess(perf_counter() - started, 10.0)
