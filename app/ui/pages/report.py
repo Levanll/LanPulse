@@ -13,7 +13,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QComboBox, QDialog, QHBoxLayout, QHeaderView,
-    QLabel, QPlainTextEdit, QPushButton,
+    QLabel, QMessageBox, QPlainTextEdit, QPushButton,
     QTableWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
 )
 
@@ -86,7 +86,7 @@ class ReportPage(QWidget):
             self.export_buttons[fmt] = b
             b.setObjectName("Ghost")
             b.setToolTip(t(tip))
-            b.clicked.connect(lambda _=False, f=fmt: self.request_export.emit(f))
+            b.clicked.connect(lambda _=False, f=fmt: self._confirm_full_export(f))
             btns.addWidget(b)
         btns.addStretch(1)
         card.body.addLayout(btns)
@@ -213,6 +213,23 @@ class ReportPage(QWidget):
                   same=comparison.same, excluded=comparison.excluded)
                 + " " + t("report.comparison_caution")
             )
+
+    def _confirm_full_export(self, fmt: str) -> None:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setWindowTitle(t("report.export_confirm.title"))
+        box.setText(t("report.export_confirm.message"))
+        save = box.addButton(t("report.export_confirm.save"), QMessageBox.ButtonRole.AcceptRole)
+        save.setAutoDefault(False)
+        cancel = box.addButton(t("report.export_confirm.cancel"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        confirmed = box.clickedButton() is save
+        box.deleteLater()
+        if confirmed:
+            self.request_export.emit(fmt)
 
     def retranslate(self) -> None:
         self.export_card.set_title(t("report.export_title"))

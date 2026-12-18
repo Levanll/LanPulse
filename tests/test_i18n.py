@@ -111,7 +111,76 @@ class TestResultRetranslation:
         assert "value.static" not in en
         self._check_audit_page_language_switch(monkeypatch)
         self._check_audit_keyboard_navigation(monkeypatch)
+        self._check_full_report_confirmation(monkeypatch)
         self._check_backup_language_switch(monkeypatch)
+
+    def _check_full_report_confirmation(self, monkeypatch):
+        from PySide6.QtCore import QObject, Qt, QTimer, Signal
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        from app.ui.pages import report as page_module
+
+        class State(QObject):
+            report_changed = Signal(object)
+            report = None
+
+        monkeypatch.setattr(page_module, "read_audit", lambda _: [])
+        app = QApplication.instance() or QApplication(["report-confirm", "-platform", "offscreen"])
+        state = State()
+        page = page_module.ReportPage(state)
+        emitted = []
+        page.request_export.connect(emitted.append)
+        try:
+            for fmt in ("html", "json", "text"):
+                for action in ("return", "escape", "save"):
+                    errors = []
+                    seen = []
+
+                    def active_box():
+                        return next((box for box in page.findChildren(QMessageBox) if box.isVisible()), None)
+
+                    def act():
+                        box = active_box()
+                        if box is None:
+                            return
+                        try:
+                            cancel = box.defaultButton()
+                            assert cancel is box.escapeButton()
+                            assert box.buttonRole(cancel) == QMessageBox.ButtonRole.RejectRole
+                            seen.append(True)
+                            if action == "return":
+                                QTest.keyClick(box, Qt.Key.Key_Return)
+                            elif action == "escape":
+                                QTest.keyClick(box, Qt.Key.Key_Escape)
+                            else:
+                                save = next(b for b in box.buttons() if b is not cancel)
+                                QTest.mouseClick(save, Qt.MouseButton.LeftButton)
+                            assert not box.isVisible()
+                        except Exception as exc:
+                            errors.append(exc)
+                            box.reject()
+
+                    def stop_waiting():
+                        box = active_box()
+                        if box is not None:
+                            box.reject()
+
+                    fallback = QTimer()
+                    fallback.setSingleShot(True)
+                    fallback.timeout.connect(stop_waiting)
+                    fallback.start(2500)
+                    QTimer.singleShot(0, act)
+                    try:
+                        page.export_buttons[fmt].click()
+                    finally:
+                        fallback.stop()
+                    if errors:
+                        raise errors[0]
+                    assert seen == [True]
+                    assert emitted == ([fmt] if action == "save" else [])
+                    emitted.clear()
+        finally:
+            page.close()
 
     def _check_audit_keyboard_navigation(self, monkeypatch):
         from PySide6.QtCore import QObject, Qt, Signal

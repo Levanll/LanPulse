@@ -355,6 +355,11 @@ CATALOG: dict[str, str] = {
     "report.export_sub": "Full reports may include hostnames and network configuration. "
                          "For public feedback, paste only relevant redacted excerpts, not the original report.",
     "report.not_yet": "No checkup yet",
+    "report.export_confirm.title": "Save full report?",
+    "report.export_confirm.message": "Full reports may include hostnames and network configuration. "
+                                     "The file is saved locally. For public feedback, use the redacted summary instead.",
+    "report.export_confirm.save": "Save full report",
+    "report.export_confirm.cancel": "Cancel",
     "report.tip_html": "Full HTML report for local viewing or private troubleshooting.",
     "report.tip_json": "Full structured data for local processing or archiving.",
     "report.tip_text": "Full plain-text report. Redact before sharing.",
