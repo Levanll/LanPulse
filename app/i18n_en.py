@@ -726,8 +726,7 @@ CATALOG: dict[str, str] = {
                                           "physical adapter is not",
     "check.adapter.problem.no_ipv4": "Connected adapters have no usable IPv4 address or default "
                                      "gateway",
-    "check.adapter.problem.apipa": "The adapter got the APIPA address {ip}, meaning DHCP did not "
-                                   "assign an address, so internet access is unavailable",
+    "check.adapter.problem.apipa": "The reported IPv4 address {ip} is link-local and cannot reach external IPv4 networks",
     "check.adapter.summary_ok": "Adapter link is healthy and connected",
     "check.adapter.advice.device_manager": "Check Device Manager for a warning icon on the "
                                            "network adapter",
@@ -746,12 +745,11 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.ip.title": "IP address configuration",
     "check.ip.category": "Link",
-    "check.ip.summary_none": "No usable network connection; cannot obtain an IPv4 address",
-    "check.ip.detail_none": "All adapters are disconnected, or connected without an IPv4 address.",
+    "check.ip.summary_none": "No adapter with IPv4 configuration to inspect was found",
+    "check.ip.detail_none": "No usable IPv4 configuration was identified on a connected adapter; IPv6 is not assessed here.",
     "check.ip.note.up_adapters": "{n} in total",
     "check.ip.problem.no_ipv4": "Adapter “{name}” has no IPv4 address",
-    "check.ip.problem.apipa": "The adapter got the APIPA address {ip}, meaning DHCP did not "
-                              "assign an address, so internet access is unavailable",
+    "check.ip.problem.apipa": "The reported IPv4 address {ip} is link-local and cannot reach external IPv4 networks",
     "check.ip.problem.invalid_prefix": "Subnet prefix {n} is invalid; the subnet cannot be "
                                        "determined",
     "check.ip.problem.gw_diff": "Gateway {gw} and this host {ip}/{prefix} (subnet {net}) are not "
@@ -1896,9 +1894,9 @@ CATALOG: dict[str, str] = {
     'scenario.security.desc': 'Sites look altered or redirect to ad pages',
     'scenario.full.name': 'Full checkup',
     'scenario.full.desc': 'Run all 14 checks (about 10-15 seconds)',
-    'rootcause.dhcp_failed.title': 'The router did not assign an IP address',
-    'rootcause.dhcp_failed.impact': 'The address is a 169.254 placeholder, so there is no internet',
-    'rootcause.dhcp_failed.advice': 'Run "Renew IP address"; if it still fails, restart the router',
+    "rootcause.dhcp_failed.title": "The adapter has an IPv4 link-local address",
+    "rootcause.dhcp_failed.impact": "A 169.254 address only works on the local link. It does not establish reachability through other addresses or IPv6.",
+    "rootcause.dhcp_failed.advice": "Check this adapter’s IPv4 configuration. If it is managed by an organization or VPN, review its requirements first.",
     'rootcause.hosts_hijack.title': 'Suspicious entries in the HOSTS file',
     'rootcause.hosts_hijack.impact': 'Specific sites resolve to the wrong address and may be blocked or hijacked',
     'rootcause.hosts_hijack.advice': 'Clean the entries and run a full antivirus scan',

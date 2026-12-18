@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from ..context import DiagnosticContext
 from ..i18n import t
+from ..dhcp_suggestions import can_suggest_ipv4_renew
 from ..models import CheckResult, Metric, Severity
 
 
@@ -37,6 +38,7 @@ class AdapterCheck:
         up = [a for a in adapters if a.up]
         physical_up = [a for a in up if not a.is_virtual]
         primary = ctx.primary
+        can_renew = can_suggest_ipv4_renew(primary)
 
         severity = Severity.OK
         problems: list[str] = []
@@ -74,7 +76,7 @@ class AdapterCheck:
             if primary.primary_ipv4.startswith("169.254."):
                 severity = Severity.CRITICAL
                 problems.append(t("check.adapter.problem.apipa", ip=primary.primary_ipv4))
-                advice.append(t("check.adapter.advice.apipa"))
+                advice.append(t("check.adapter.advice.apipa" if can_renew else "rootcause.dhcp_failed.advice"))
 
         detail_lines = [
             t("check.adapter.detail.line",
@@ -96,10 +98,8 @@ class AdapterCheck:
             detail="\n".join(detail_lines),
             metrics=metrics,
             advice=advice,
-            # 虚拟/隧道主网卡不做 DHCP 续租（修复层同样会跳过），检测项不挂这个动作。
             action_ids=(["adapter.renew_dhcp"]
-                        if severity is Severity.CRITICAL and primary is not None
-                        and not getattr(primary, "is_virtual", False) else []),
+                        if can_renew and primary and primary.primary_ipv4.startswith("169.254.") else []),
             evidence={"adapters": [a.to_dict() for a in adapters],
                       "primary": primary.to_dict() if primary else None},
         )
