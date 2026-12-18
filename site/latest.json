@@ -1,7 +1,7 @@
 {
-  "version": "1.6.12",
+  "version": "1.6.13",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "诊断报告为空或取消选择时，不再保留上一项的详情。切换语言会保留所选检查项，不重新检测。DNS 页面区分未核实和确认未配置，并显示已读取的 IPv6 DNS 地址；显示配置不代表 DNS 已能解析。不改变网络修复或回滚流程。",
-  "notes_en": "Diagnostic details now clear when the report is empty or no check is selected. Switching languages preserves the selected check without rerunning diagnostics. The DNS page distinguishes unverified settings from confirmed empty settings and displays observed IPv6 DNS addresses without implying DNS resolution works. Network repair and rollback are unchanged.",
+  "notes_zh": "体检首页、状态栏和报告现在区分已评估与未评估。没有可用结果时不显示健康分；部分结果注明评分只基于已评估项。HTML 和 TXT 导出也标明覆盖范围；原有评分规则、JSON 格式和修复流程不变。",
+  "notes_en": "The dashboard, status bar, and reports distinguish assessed checks from those that could not be assessed. No score is shown when no results are usable, and a partial score is marked as based on assessed checks only. HTML and TXT exports show coverage too. Scoring rules, the JSON format, and repair behavior are unchanged.",
   "mandatory": false
 }
