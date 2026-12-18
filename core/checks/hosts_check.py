@@ -17,6 +17,9 @@ WARN 并在 summary 里说清「做了屏蔽」，真正高危的是劫持型（
 from __future__ import annotations
 
 import ipaddress
+from os import stat
+from os.path import dirname
+from stat import FILE_ATTRIBUTE_REPARSE_POINT, S_ISDIR
 from dataclasses import dataclass, field
 
 from .. import platform_win as pw
@@ -96,6 +99,30 @@ class HostsAnalysis:
         }
 
 
+def _hosts_file_missing(exc: OSError, path: str) -> bool:
+    def possible_missing(error: OSError) -> bool:
+        code = getattr(error, "winerror", None)
+        return code == 2 or (code is None and isinstance(error, FileNotFoundError))
+
+    parent = dirname(path)
+    if not parent or not possible_missing(exc):
+        return False
+    # These two no-follow metadata reads are point-in-time evidence only.
+    # open() follows a dangling leaf; ENOENT alone does not mean no leaf exists.
+    try:
+        parent_info = stat(parent, follow_symlinks=False)
+    except OSError:
+        return False
+    if (not S_ISDIR(parent_info.st_mode)
+            or getattr(parent_info, "st_file_attributes", 0) & FILE_ATTRIBUTE_REPARSE_POINT):
+        return False
+    try:
+        stat(path, follow_symlinks=False)
+    except OSError as leaf_error:
+        return possible_missing(leaf_error)
+    return False
+
+
 class HostsCheck:
     check_id = "hosts"
     title = "check.hosts.title"
@@ -105,21 +132,25 @@ class HostsCheck:
         try:
             text = ctx.hosts_text
         except OSError as exc:
-            # 文件不存在或没权限读：这是真实故障（HOSTS 被安全软件锁死也会这样），
-            # 不能当成「没有记录」处理。
+            missing = _hosts_file_missing(exc, pw.HOSTS_PATH)
+            summary_key = ("check.hosts.summary_missing" if missing
+                           else "check.hosts.summary_read_error")
+            detail_key = ("check.hosts.detail_missing" if missing
+                          else "check.hosts.detail_read_error")
+            error_type = type(exc).__name__
+            error = str(exc)[:300]
             return CheckResult(
                 check_id=self.check_id,
                 title=self.title,
                 category=self.category,
-                severity=Severity.CRITICAL,
-                summary=t("check.hosts.summary_read_error", err=exc.__class__.__name__),
-                summary_key="check.hosts.summary_read_error",
-                summary_args={"err": exc.__class__.__name__},
-                detail=t("check.hosts.detail_read_error", path=pw.HOSTS_PATH, err=exc),
-                metrics=[Metric("metric.file_path", pw.HOSTS_PATH, ok=False)],
-                advice=["check.hosts.advice.admin_notepad"],
-                action_ids=["hosts.restore_default"],
-                evidence={"path": pw.HOSTS_PATH, "error": str(exc)},
+                severity=Severity.CRITICAL if missing else Severity.SKIP,
+                summary=t(summary_key, err=error_type),
+                summary_key=summary_key,
+                summary_args={} if missing else {"err": error_type},
+                detail=t(detail_key, path=pw.HOSTS_PATH, err=error),
+                metrics=[Metric("metric.file_path", pw.HOSTS_PATH, ok=False if missing else None)],
+                action_ids=["hosts.restore_default"] if missing else [],
+                evidence={"path": pw.HOSTS_PATH, "error": error, "missing": missing},
             )
 
         analysis = parse_hosts(text)
