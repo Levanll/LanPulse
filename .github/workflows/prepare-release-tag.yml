@@ -1,0 +1,54 @@
+name: Prepare release tag
+
+# Manual, non-publishing step for release operators without an authenticated Git CLI.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "New release tag (vMAJOR.MINOR.PATCH)"
+        required: true
+        type: string
+      commit_sha:
+        description: "Full, reviewed commit SHA already on main"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lanpulse-tag-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Validate and create the new tag
+        env:
+          TAG: ${{ inputs.tag }}
+          COMMIT_SHA: ${{ inputs.commit_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$COMMIT_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git cat-file -t "$COMMIT_SHA")" == commit ]]
+          git merge-base --is-ancestor "$COMMIT_SHA" HEAD
+          version="${TAG#v}"
+          git show "$COMMIT_SHA:core/branding.py" | grep -Fx "VERSION = \"$version\""
+          git show "$COMMIT_SHA:installer/LanPulse.iss" |
+            grep -E '^#define[[:space:]]+MyAppVersion[[:space:]]+"' |
+            awk -F'"' -v v="$version" '$2 == v {found++} END {exit found != 1}'
+          git cat-file -e "$COMMIT_SHA:docs/release-notes/$TAG.merged.md"
+          ref="refs/tags/$TAG"
+          # A normal push cannot replace an existing tag.
+          existing="$(git ls-remote --refs origin "$ref")"
+          [[ -z "$existing" ]]
+          git push origin "$COMMIT_SHA:$ref"
+          [[ "$(git ls-remote --refs origin "$ref" | cut -f1)" == "$COMMIT_SHA" ]]
