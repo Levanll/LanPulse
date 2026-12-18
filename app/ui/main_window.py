@@ -345,8 +345,13 @@ class MainWindow(QMainWindow):
         """语言切换后刷新所有静态文案，不重建页面。"""
         for i, (icon, key) in enumerate(self._nav_specs):
             if i < len(self._nav_buttons):
-                self._nav_buttons[i].setText(f"{icon}   {t(key)}")
-        self.btn_settings.setText(f"⚙   {t('nav.settings')}")
+                label = t(key)
+                self._nav_buttons[i].setText(f"{icon}   {label}")
+                self._nav_buttons[i].setAccessibleName(label)
+        settings_label = t("nav.settings")
+        self.btn_settings.setText(f"⚙   {settings_label}")
+        self.btn_settings.setAccessibleName(settings_label)
+        self.btn_update_dismiss.setAccessibleName(t("update.dismiss"))
         self.page_title.setText(t(self.TITLE_KEYS[self.stack.currentIndex()]))
         self.env_badge.setText(
             t("env.admin_ok") if self.elevated else t("env.admin_limited")
