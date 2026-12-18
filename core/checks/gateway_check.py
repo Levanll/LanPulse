@@ -174,15 +174,13 @@ class GatewayCheck:
 
             # ---- 多条默认路由 ----
             if len(routes) > 1:
-                severity = _worse(severity, Severity.WARN)
-                problems.append(t("check.gateway.problem.multi_route", n=len(routes)))
-                advice.append(t("check.gateway.advice.multi_route"))
+                # 候选数量不能证明选路错误，也不代表已验证实际出口。
                 metrics.append(Metric(
-                    "metric.multi_gateway", t("status.yes"),
+                    "metric.multi_gateway", str(len(routes)),
                     t("sep.list").join(
                         t("check.gateway.note.multi", gw=r["gateway"], metric=r["metric"])
                         for r in routes[:4]),
-                    ok=False))
+                    ok=None))
 
             # ---- 网关 RTT ----
             if ctx.allow_probe and gateway and pw.is_valid_ipv4(gateway):
