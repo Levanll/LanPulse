@@ -96,6 +96,7 @@ CATALOG: dict[str, str] = {
     "value.ipv4_dhcp_disabled": "DHCP 已禁用",
     "value.ipv4_dhcp_unknown": "DHCP 状态未知",
     "value.dhcp_auto": "DHCP 自动获取",
+    "value.dns_source_unknown": "DNS 配置来源未确认",
     "value.dhcp_issued": "DHCP 自动下发",
     "value.manual_specified": "手动指定",
     "value.overseas_only": "仅境外",

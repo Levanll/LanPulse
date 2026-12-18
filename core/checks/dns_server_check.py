@@ -76,8 +76,12 @@ class DnsServerCheck:
         netsh_map, netsh_static = _netsh_servers(ctx)
         cim_servers = list(primary.dns_v4) if primary else []
         interface = primary.name if primary else t("value.no_primary_adapter")
-        servers = cim_servers or netsh_map.get(interface, [])
-        static = netsh_static.get(interface, not (primary.dhcp if primary else True))
+        observed_netsh = netsh_map.get(interface, [])
+        servers = cim_servers or observed_netsh
+        # IPv4 address DHCP origin cannot identify DNS configuration mode.
+        # If independent observations disagree, show addresses but not their source.
+        static = (netsh_static.get(interface) if primary and
+                  (not cim_servers or cim_servers == observed_netsh) else None)
         # CIM already collects both families. Keep IPv6 separate from IPv4 repair
         # inputs, and don't pick a primary route based on DNS presence.
         ipv6_configured = _ipv6_configured([primary] if primary else [a for a in adapters if a.up])
@@ -99,7 +103,7 @@ class DnsServerCheck:
                               else 0 < len(servers) <= DNS_COUNT_OK_MAX))
         if servers or not ipv6_configured:
             metrics.append(Metric("metric.config_mode",
-                                  t("value.static_manual") if static else t("value.dhcp_issued")))
+                                  t(_dns_mode_key(static, manual_key="value.static_manual"))))
         # 主网卡是 VPN/虚拟网卡时，dns.restore_dhcp 在修复层会被跳过（改了会破坏
         # 隧道配置）。检测项就不该把它挂成"可执行动作"，否则用户点了得到一条
         # 注定被跳过的修复项。
@@ -196,7 +200,7 @@ class DnsServerCheck:
             t("check.dns_server.note.owner_custom", n=len(custom)) if custom
             else t("check.dns_server.note.owner_known"),
             ok=True))
-        if not static:
+        if static is False:
             metrics.append(Metric("metric.dhcp_issued", t("status.yes"),
                                   t("check.dns_server.note.dhcp"), ok=True))
 
@@ -280,6 +284,7 @@ def parse_netsh_dnsservers(text: str) -> tuple[dict[str, list[str]], dict[str, b
     static: dict[str, bool] = {}
     current: str | None = None
     collecting = False
+    mode_observations: dict[str, set[bool | None]] = {}
 
     for raw_line in text.splitlines():
         line = raw_line.rstrip()
@@ -297,8 +302,9 @@ def parse_netsh_dnsservers(text: str) -> tuple[dict[str, list[str]], dict[str, b
         low = head.lower()
         if "dns" in low and ("服务器" in head or "server" in low):
             collecting = True
-            static[current] = ("静态" in head) or ("static" in low)
-            body = head.split(":", 1)[1].strip() if ":" in head else head
+            label = head.replace("：", ":").partition(":")[0].strip().casefold()
+            mode_observations.setdefault(current, set()).add(_dns_source_from_label(label))
+            body = head.replace("：", ":").partition(":")[2].strip() if ":" in head or "：" in head else head
             if body.lower() in ("none", "无") or body.rstrip("。.") == "无":
                 continue
             for ip in pw.IPV4_RE.findall(body):
@@ -315,7 +321,20 @@ def parse_netsh_dnsservers(text: str) -> tuple[dict[str, list[str]], dict[str, b
             collecting = False
         else:
             collecting = False
+    for name, modes in mode_observations.items():
+        if modes == {True}:
+            static[name] = True
+        elif modes == {False}:
+            static[name] = False
     return servers, static
+
+
+def _dns_source_from_label(label: str) -> bool | None:
+    if label in {"statically configured dns servers", "静态配置的 dns 服务器"}:
+        return True
+    if label in {"dns servers configured through dhcp", "通过 dhcp 配置的 dns 服务器"}:
+        return False
+    return None
 
 
 def _is_interface_header(head: str) -> bool:
@@ -370,7 +389,15 @@ def _worse(current: Severity, candidate: Severity) -> Severity:
     return candidate if candidate.rank > current.rank else current
 
 
-def _ok_summary(labeled: list[tuple[str, str]], static: bool) -> tuple[str, dict]:
+def _dns_mode_key(static: bool | None, *, manual_key: str = "value.manual_specified") -> str:
+    if static is True:
+        return manual_key
+    if static is False:
+        return "value.dhcp_issued"
+    return "value.dns_source_unknown"
+
+
+def _ok_summary(labeled: list[tuple[str, str]], static: bool | None) -> tuple[str, dict]:
     """返回 (key, args)。
 
     head 是"IP + 归属"的拼接串，其片段本身也要按语言生成，
@@ -378,7 +405,7 @@ def _ok_summary(labeled: list[tuple[str, str]], static: bool) -> tuple[str, dict
     「DNS configuration is healthy (手动指定): 223.5.5.5（阿里公共 DNS）」这种混排。
     改为传出 (ip, owner_key)，由渲染层按当前语言拼。
     """
-    mode_key = "value.manual_specified" if static else "value.dhcp_issued"
+    mode_key = _dns_mode_key(static)
     return (
         "check.dns_server.summary_ok",
         {
