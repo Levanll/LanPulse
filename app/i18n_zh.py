@@ -886,10 +886,8 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.proxy.title": "系统代理设置",
     "check.proxy.category": "代理",
-    "check.proxy.summary_skip": "无法读取系统代理设置（注册表不可访问），本项已跳过",
-    "check.proxy.detail_skip": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\"
-                               "Internet Settings 读取失败。"
-                               "该键通常任何账户都可读，失败多为注册表被安全软件保护。",
+    "check.proxy.summary_skip": "未能核实用户代理设置，本项已跳过",
+    "check.proxy.detail_skip": "用户代理的注册表项或其配置值无法读取，或返回格式无法识别。",
     "check.proxy.winhttp_unverified": "未核实传统 WinHTTP 代理",
     "check.proxy.summary_winhttp_unverified": "用户手动代理未启用，但传统 WinHTTP 设置未核实",
     "check.proxy.summary_winhttp_configured": "用户手动代理未启用；传统 WinHTTP 已配置代理",

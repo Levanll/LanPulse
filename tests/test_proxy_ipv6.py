@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 from core.checks import proxy_check as proxy
 from core.models import Severity
+from core.i18n import get_language, set_language
 
 
 class IPv6ProxyTests(unittest.TestCase):
@@ -99,3 +100,58 @@ class IPv6ProxyTests(unittest.TestCase):
                 self.assertEqual(result.evidence["winhttp_observed"], state is not None)
                 self.assertEqual(result.action_ids, [])
                 socket_connect.assert_not_called()
+
+
+        language = get_language()
+        try:
+            for lang, label in (("en", "Classic WinHTTP proxy not verified"), ("zh", "未核实传统 WinHTTP 代理")):
+                set_language(lang)
+                with patch.object(proxy, "_read_registry", return_value=settings):
+                    ctx = SimpleNamespace(allow_probe=False, cmd=lambda *a, **k: (5, "synthetic"))
+                    result = proxy.ProxyCheck().run(ctx)
+                self.assertEqual(next(m.value for m in result.metrics if m.name == "metric.winhttp_proxy"), label)
+        finally:
+            set_language(language)
+
+        from contextlib import nullcontext
+        DWORD, QWORD, SZ, EXPAND_SZ, MULTI_SZ = 4, 11, 1, 2, 7
+        for name, value, kind, expected in [
+            ("missing_key", FileNotFoundError(), DWORD, proxy.ProxySettings()),
+            ("ProxyEnable", FileNotFoundError(), DWORD, proxy.ProxySettings()),
+            ("ProxyEnable", PermissionError("synthetic"), DWORD, None),
+            ("ProxyEnable", "1", SZ, None),
+            ("ProxyEnable", -1, DWORD, None),
+            ("ProxyEnable", 1, QWORD, None),
+            ("ProxyEnable", 2, DWORD, proxy.ProxySettings(enable=2)),
+            ("ProxyServer", "a.invalid:80", DWORD, None),
+            ("ProxyServer", "a.invalid:80", SZ, proxy.ProxySettings(server="a.invalid:80")),
+            ("ProxyServer", PermissionError("synthetic"), SZ, None),
+            ("AutoConfigURL", "https://example.invalid/a.pac", EXPAND_SZ,
+             proxy.ProxySettings(auto_config_url="https://example.invalid/a.pac")),
+            ("AutoConfigURL", ["synthetic"], MULTI_SZ, None),
+        ]:
+            def open_key(*_):
+                if name == "missing_key":
+                    raise value
+                return nullcontext(object())
+
+            def query(_key, field):
+                if field != name:
+                    raise FileNotFoundError()
+                if isinstance(value, Exception):
+                    raise value
+                return value, kind
+
+            fake = SimpleNamespace(HKEY_CURRENT_USER=1, OpenKey=open_key, QueryValueEx=query,
+                                   REG_DWORD=DWORD, REG_SZ=SZ, REG_EXPAND_SZ=EXPAND_SZ)
+            with self.subTest(registry_fixture=name), patch.dict(proxy.sys.modules, winreg=fake), patch.object(
+                proxy.sys, "platform", "win32"
+            ), patch.object(proxy.socket, "create_connection") as connect:
+                self.assertEqual(proxy._read_registry(), expected)
+                if expected is None:
+                    cmd = MagicMock()
+                    result = proxy.ProxyCheck().run(SimpleNamespace(allow_probe=False, cmd=cmd))
+                    self.assertIs(result.severity, Severity.SKIP)
+                    self.assertEqual(result.action_ids, [])
+                    cmd.assert_not_called()
+                connect.assert_not_called()

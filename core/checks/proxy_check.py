@@ -250,7 +250,7 @@ class ProxyCheck:
 # 读取与探测
 # --------------------------------------------------------------------------- #
 def _read_registry() -> ProxySettings | None:
-    """读 WinINET 代理设置。键不存在按「未启用代理」处理；仅导入失败时返回 None。"""
+    """Read the user's proxy settings; only confirmed missing values use defaults."""
     if sys.platform != "win32":
         return None
     try:
@@ -258,37 +258,52 @@ def _read_registry() -> ProxySettings | None:
     except ImportError:
         return None
     try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_PATH) as key:
+        key_handle = winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG_PATH)
+    except OSError as exc:
+        return ProxySettings() if _registry_missing(exc) else None
+    try:
+        with key_handle as key:
             return ProxySettings(
                 enable=_reg_int(key, "ProxyEnable"),
                 server=_reg_str(key, "ProxyServer"),
                 override=_reg_str(key, "ProxyOverride"),
                 auto_config_url=_reg_str(key, "AutoConfigURL"),
             )
-    except OSError as exc:
-        # 键不存在（全新账户）与权限不足都会走这里；前者等价于「没配代理」。
-        if getattr(exc, "winerror", None) == 2:  # ERROR_FILE_NOT_FOUND
-            return ProxySettings()
+    except (OSError, ValueError):
         return None
+
+
+def _registry_missing(exc: OSError) -> bool:
+    return isinstance(exc, FileNotFoundError) or getattr(exc, "winerror", None) == 2
+
+
+def _optional_registry_value(key, name: str, default: int | str, default_type: int) -> tuple[object, int]:
+    import winreg
+
+    try:
+        return winreg.QueryValueEx(key, name)
+    except OSError as exc:
+        if _registry_missing(exc):
+            return default, default_type
+        raise
 
 
 def _reg_int(key, name: str) -> int:
     import winreg
 
-    try:
-        return int(winreg.QueryValueEx(key, name)[0])
-    except OSError:
-        # 值不存在是常态（从未设置过代理）
-        return 0
+    value, kind = _optional_registry_value(key, name, 0, winreg.REG_DWORD)
+    if kind != winreg.REG_DWORD or type(value) is not int or not 0 <= value <= 0xFFFFFFFF:
+        raise ValueError("Unexpected proxy toggle format")
+    return value
 
 
 def _reg_str(key, name: str) -> str:
     import winreg
 
-    try:
-        return str(winreg.QueryValueEx(key, name)[0] or "")
-    except OSError:
-        return ""
+    value, kind = _optional_registry_value(key, name, "", winreg.REG_SZ)
+    if kind not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ) or not isinstance(value, str):
+        raise ValueError("Unexpected proxy text setting format")
+    return value
 
 
 def _parse_server(server: str) -> list[tuple[str, int]]:
