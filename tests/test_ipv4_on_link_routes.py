@@ -128,5 +128,10 @@ def test_windows_ci_passive_ipv4_route_and_interface_state():
     # Do not include hostnames, MACs, addresses, or runner configuration in output.
     from core.platform_win import collect_adapters
 
-    if not any(a.ipv4_dhcp_enabled is not None for a in collect_adapters()):
+    try:
+        readable = any(a.ipv4_dhcp_enabled is not None for a in collect_adapters())
+    except Exception:
+        # PowerShell/JSON exceptions can contain identifiers from the raw snapshot.
+        pytest.fail("Could not read hosted Windows IPv4 DHCP interface state", pytrace=False)
+    if not readable:
         pytest.fail("No readable IPv4 DHCP interface state on hosted Windows", pytrace=False)
