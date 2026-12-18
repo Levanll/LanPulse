@@ -27,8 +27,19 @@ PROFILE_KEYS = (
 _SEP = r"\s*(?:[:：]\s*|\s{2,})"
 _STATE_RE = re.compile(rf"^\s*(?:State|状态){_SEP}(\S.*?)\s*$", re.I)
 _POLICY_RE = re.compile(rf"^\s*(?:Firewall Policy|防火墙策略){_SEP}(.+?)\s*$", re.I)
+_ON_STATES = {"on", "enable", "enabled", "打开", "启用"}
+_OFF_STATES = {"off", "disable", "disabled", "关闭", "禁用"}
 _DENIED_HINTS = ("access is denied", "拒绝访问", "requires elevation", "权限不足",
                  "insufficient", "error:", "错误:")
+
+
+def _observed_state(value: str) -> bool | None:
+    raw = value.strip().casefold()
+    if raw in _ON_STATES:
+        return True
+    if raw in _OFF_STATES:
+        return False
+    return None
 
 
 class FirewallCheck:
@@ -81,21 +92,21 @@ class FirewallCheck:
             )
 
         off: list[str] = []
+        unknown: list[str] = []
         for key, label_key, _ in PROFILE_KEYS:
-            info = profiles.get(key)
-            if not info or not info.get("state"):
-                # 该配置文件没有可识别的 State 行（少见，多为组策略精简输出），不参与判定。
+            info = profiles.get(key, {})
+            enabled = (None if info.get("state_conflict")
+                       else _observed_state(info.get("state", "")))
+            if enabled is None:
+                unknown.append(label_key)
                 continue
-            enabled = info["state"].strip().lower() in ("on", "enable", "enabled",
-                                                        "打开", "启用")
             metrics.append(Metric(
                 t("metric.profile_firewall", profile=t(label_key)),
                 t("status.on") if enabled else t("status.off"),
                 info.get("policy", ""), ok=enabled))
             if not enabled:
-                off.append(label_key)  # 存 key，渲染时再翻译
+                off.append(label_key)
 
-        total = len(profiles)
         actions: list[str] = []
         advice: list[str] = []
         if not metrics:
@@ -111,7 +122,20 @@ class FirewallCheck:
                 metrics=[Metric("metric.return_code", str(rc))],
                 evidence={"returncode": rc, "profiles": profiles, "output": out[:1500]},
             )
-        if len(off) == total and total > 0:
+        if unknown:
+            # A partial read is not the same as a profile being enabled or disabled.
+            # Preserve explicit OFF observations without recommending a global repair.
+            severity = Severity.INFO if off else Severity.SKIP
+            summary_key = ("check.firewall.summary_partial_observed_off" if off
+                           else "check.firewall.summary_partial_without_off")
+            summary_args = {"unknown_count": len(unknown)}
+            if off:
+                summary_args["profiles_parts"] = list(off)
+                summary = t(summary_key, unknown_count=len(unknown),
+                            profiles=t("sep.list").join(t(k) for k in off))
+            else:
+                summary = t(summary_key, **summary_args)
+        elif len(off) == len(PROFILE_KEYS):
             severity = Severity.WARN
             summary_key = "check.firewall.summary_all_off"
             # profiles 传 key 列表，由渲染层按当前语言翻译后再拼接，
@@ -124,7 +148,7 @@ class FirewallCheck:
         elif off:
             severity = Severity.INFO
             summary_key = "check.firewall.summary_part_off"
-            summary_args = {"profiles": t("sep.list").join(off)}
+            summary_args = {"profiles_parts": list(off)}
             summary = t("check.firewall.summary_part_off",
                         profiles=t("sep.list").join(t(k) for k in off))
             advice.append(t("check.firewall.advice.part_off",
@@ -138,7 +162,8 @@ class FirewallCheck:
         detail_lines = [
             t("check.firewall.detail.line",
               label=t(label_key),
-              state=profiles[key]["state"],
+              state=(t("check.firewall.state_unverified") if label_key in unknown
+                     else profiles[key]["state"]),
               policy=profiles[key].get("policy", t("value.inbound_unknown")))
             for key, label_key, _ in PROFILE_KEYS
             if profiles.get(key, {}).get("state")
@@ -158,7 +183,8 @@ class FirewallCheck:
             advice=advice,
             action_ids=actions,
             evidence={"profiles": profiles, "returncode": rc,
-                      "elevated": ctx.elevated, "output": out[:2500]},
+                      "elevated": ctx.elevated, "output": out[:2500],
+                      "unverified_profile_count": len(unknown)},
         )
 
 
@@ -185,7 +211,13 @@ def parse_firewall_profiles(text: str) -> dict[str, dict[str, str]]:
             continue
         m = _STATE_RE.match(line)
         if m:
-            profiles[current]["state"] = m.group(1)
+            info = profiles[current]
+            new_state = m.group(1)
+            old_state = info.setdefault("state", new_state)
+            if _observed_state(old_state) is not _observed_state(new_state):
+                # Keep the first raw sample and mark the profile ambiguous.
+                # A later repeated row cannot make conflicting observations agree.
+                info["state_conflict"] = "true"
             continue
         m = _POLICY_RE.match(line)
         if m:

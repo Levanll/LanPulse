@@ -1123,6 +1123,9 @@ CATALOG: dict[str, str] = {
                                       "parseable State line.\nOutput excerpt: {out}",
     "check.firewall.summary_all_off": "The firewall is off for all three network profiles: "
                                       "{profiles}",
+    "check.firewall.state_unverified": "Unverified",
+    "check.firewall.summary_partial_observed_off": "The firewall is confirmed off for {profiles}; {unknown_count} other profiles could not be verified.",
+    "check.firewall.summary_partial_without_off": "Could not verify {unknown_count} firewall profiles; the overall state is unconfirmed.",
     "check.firewall.summary_part_off": "The firewall is off for some network profiles: {profiles}",
     "check.firewall.summary_ok": "The Windows Firewall is on for all three profiles",
     "check.firewall.advice.all_off": "A disabled firewall exposes shared ports on public Wi-Fi; "
