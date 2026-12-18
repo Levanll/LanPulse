@@ -49,6 +49,15 @@ class DnsOfflineTests(unittest.TestCase):
                 self.assertIs(checked.severity, Severity.OK)
                 self.assertEqual(checked.action_ids, [])
 
+        known = "Statically Configured DNS Servers"
+        for second in ("DNS servers configured through DHCP", "DNS Servers"):
+            with self.subTest(conflicting_source=second):
+                body = (f'Configuration for interface "Lab"\n'
+                        f'{known}: 192.0.2.53\n{second}: 192.0.2.53')
+                servers, sources = dns.parse_netsh_dnsservers(body)
+                self.assertEqual(servers, {"Lab": ["192.0.2.53"]})
+                self.assertNotIn("Lab", sources)
+
 
     def test_offline_checks_still_report_invalid_configuration(self):
         result, probe = self.check(False, ["127.0.0.1", "0.0.0.0"])
