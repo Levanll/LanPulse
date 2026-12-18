@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Validate and create the new tag
         env:
@@ -48,6 +48,7 @@ jobs:
           git cat-file -e "$COMMIT_SHA:docs/release-notes/$TAG.merged.md"
           ref="refs/tags/$TAG"
           # A normal push cannot replace an existing tag.
-          [[ -z "$(git ls-remote --refs origin "$ref")" ]]
+          existing="$(git ls-remote --refs origin "$ref")"
+          [[ -z "$existing" ]]
           git push origin "$COMMIT_SHA:$ref"
           [[ "$(git ls-remote --refs origin "$ref" | cut -f1)" == "$COMMIT_SHA" ]]
