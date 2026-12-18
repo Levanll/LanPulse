@@ -782,8 +782,7 @@ CATALOG: dict[str, str] = {
     "check.gateway.category": "Link",
     "check.gateway.summary_skip": "Cannot read the routing table; gateway check skipped",
     "check.gateway.detail_skip": "`route print -4` returned {rc}, output: {out}",
-    "check.gateway.problem.no_route": "There is no 0.0.0.0 default route; this host can only reach "
-                                      "devices on the same subnet",
+    "check.gateway.problem.no_route": "No IPv4 default route was found; this result does not assess IPv6 reachability",
     "check.gateway.problem.multi_route": "{n} default routes exist; traffic may take the wrong "
                                          "adapter (VPN / virtual adapter taking over)",
     "check.gateway.problem.gw_slow": "Gateway latency {ms}ms is high; the local link quality is "
@@ -806,6 +805,13 @@ CATALOG: dict[str, str] = {
     "check.gateway.advice.gw_slow": "On wired networks check the cable and connector; on Wi-Fi "
                                     "move closer to the router or use 5GHz",
     "check.gateway.note.route_count": "0.0.0.0/0 entries in route print -4",
+    "metric.ipv6_default_routes": "IPv6 default-route candidates",
+    "check.gateway.note.ipv6_unavailable": "Could not read IPv6 default-route candidates",
+    "check.gateway.note.ipv6_observation": "Routing-table observation, not verified egress or reachability.",
+    "check.gateway.note.ipv6_candidate": "{interface}: {kind}, route metric {metric}",
+    "check.gateway.ipv6_kind.on_link": "on-link",
+    "check.gateway.ipv6_kind.link_local": "link-local next hop",
+    "check.gateway.ipv6_kind.gateway": "other next hop",
     "check.gateway.note.route_count_fail": "The command did not return successfully",
     "check.gateway.note.route": "metric {metric} | interface {interface}",
     "check.gateway.note.multi": "{gw}(metric {metric})",

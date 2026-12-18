@@ -185,6 +185,7 @@ def test_allow_probe_false_blocks_all_four_checks_from_network(monkeypatch):
     from core.checks.gateway_check import GatewayCheck
     ctx.primary = SimpleNamespace(name="LAN", gateway="192.0.2.1")
     ctx.cmd = lambda *a, **kw: (0, "")
+    ctx.ps_json = lambda *a, **kw: {"observed": True, "rows": []}
     assert GatewayCheck().run(ctx).evidence["gateway"] == "192.0.2.1"
     monkeypatch.setattr(proxy_check, "_read_registry", lambda: proxy_check.ProxySettings(
         enable=1, server="127.0.0.1:8080", override="", auto_config_url="http://localhost/pac"))
