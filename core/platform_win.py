@@ -103,14 +103,17 @@ def run_ps_json(script: str, *, timeout: float = 30.0) -> Any:
     wrapped = f"$r = @({script}); if ($r.Count -eq 0) {{ '[]' }} else {{ $r | ConvertTo-Json -Depth 6 -Compress }}"
     rc, out = run_ps(wrapped, timeout=timeout, merge_stderr=False)
     if rc != 0:
-        raise RuntimeError(f"PowerShell 执行失败(rc={rc}): {out[:400]}")
+        # Snapshot output can contain adapter names, IPs or other local data.
+        # The error may be copied into the report and app log.
+        hint = {-1: "执行超时", -2: "无法启动", -3: "未找到 PowerShell"}.get(rc, "读取失败")
+        raise RuntimeError(f"PowerShell 读取 JSON 失败(rc={rc}): {hint}")
     text = out.strip()
     if not text:
         return []
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise RuntimeError(f"PowerShell 输出无法解析为 JSON: {exc}; 原文={text[:300]}") from exc
+        raise RuntimeError(f"PowerShell 输出无法解析为 JSON (line={exc.lineno}, column={exc.colno})") from None
     return data
 
 
