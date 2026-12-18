@@ -340,6 +340,22 @@ class TestReportEscape:
         monkeypatch.setattr(pw, "run_ps", lambda *a, **kw: (0, '{"status":"synthetic-ok"}'))
         assert pw.run_ps_json("fake script") == {"status": "synthetic-ok"}
 
+        # Missing/malformed inventory is a check failure, not evidence of no adapters.
+        for unobserved in ("", "  ", "null", "{}", '{"Name":" "}', '[null, {"Name":"synthetic"}]'):
+            monkeypatch.setattr(pw, "run_ps", lambda *a, **kw: (0, unobserved))
+            skipped = run_check(AdapterCheck(), Context())
+            assert skipped.failed and skipped.severity is Severity.SKIP
+            assert skipped.action_ids == []
+        monkeypatch.setattr(pw, "run_ps", lambda *a, **kw: (0, ""))
+        assert pw.run_ps_json("fake script") == []  # Non-adapter callers retain their contract.
+
+        monkeypatch.setattr(pw, "run_ps", lambda *a, **kw: (0, "[]"))
+        observed_empty = run_check(AdapterCheck(), Context())
+        assert not observed_empty.failed and observed_empty.severity is Severity.CRITICAL
+        assert observed_empty.summary_key == "check.adapter.summary_none"
+        monkeypatch.setattr(pw, "run_ps", lambda *a, **kw: (0, '{"Name":"synthetic"}'))
+        assert pw.collect_adapters()[0].name == "synthetic"
+
 
 # --------------------------------------------------------------------------- #
 # 动作元数据一致性（防止 action_ids 与实现脱节，这是最易腐化的地方）

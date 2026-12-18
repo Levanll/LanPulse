@@ -117,7 +117,7 @@ def test_unknown_or_truncated_active_default_does_not_claim_absence(monkeypatch)
 
 @pytest.mark.skipif(sys.platform != "win32" or os.environ.get("GITHUB_ACTIONS") != "true",
                     reason="hosted Windows passive command only")
-def test_windows_ci_passive_ipv4_route_and_interface_state():
+def test_windows_ci_passive_ipv4_route_and_interface_state(monkeypatch):
     status, output = run_cmd(("route", "print", "-4"), timeout=15)
     if status != 0:
         pytest.fail("Windows did not return an IPv4 route table", pytrace=False)
@@ -136,6 +136,21 @@ def test_windows_ci_passive_ipv4_route_and_interface_state():
         pytest.fail("Could not read hosted Windows IPv4 DHCP interface state", pytrace=False)
     if not readable:
         pytest.fail("No readable IPv4 DHCP interface state on hosted Windows", pytrace=False)
+
+    # This replacement runs only inside the fresh PowerShell process. It emits a
+    # synthetic nonterminating error, without touching host interfaces.
+    from core import platform_win as pw
+    fake_cmdlet = """
+function Get-NetAdapter {
+    [CmdletBinding()] param()
+    Write-Error 'SYNTHETIC-SNAPSHOT-ERROR'
+}
+"""
+    with monkeypatch.context() as patches:
+        patches.setattr(pw, "_ADAPTER_PS", fake_cmdlet + pw._ADAPTER_PS)
+        with pytest.raises(pw.PowerShellJSONError, match="rc=1") as caught:
+            collect_adapters()
+        assert "SYNTHETIC-SNAPSHOT-ERROR" not in str(caught.value)
 
     # Exercise production backup parsing on one real hosted adapter via a
     # read-only command, without logging its alias, IPs, or raw output.
