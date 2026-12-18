@@ -1031,7 +1031,7 @@ CATALOG: dict[str, str] = {
     "check.connectivity.handshake_none": "无成功目标",
     "check.connectivity.handshake_ms": "建立 TCP 连接 {ms}ms",
     "check.connectivity.problem.ping_loss": "抽样 IPv4 目标 ping 丢包 {loss}%",
-    "check.connectivity.problem.budget": "预算内未取得 TCP 连接样本，本项结论不完整",
+    "check.connectivity.problem.budget": "时间预算内未完成 TCP 目标验证，本项结论不完整",
     "check.connectivity.problem.tcp_all_fail": "尝试的 {n} 个目标均未建立 TCP 连接；这不代表所有网站都不可用",
     "check.connectivity.problem.tcp_partial": "部分目标未建立 TCP 连接：{names}；其他抽样目标已连接",
     "check.connectivity.problem.latency_high": "抽样 IPv4 ping 延迟 {ms}ms，偏高",
@@ -1050,7 +1050,12 @@ CATALOG: dict[str, str] = {
     "check.connectivity.detail.tcp_fail": "• TCP {host}:{port}：失败（{err}）",
     "check.connectivity.detail.dns_ok": "• IPv4 解析 {name}：{ms}ms → {addrs}",
     "check.connectivity.detail.dns_fail": "• IPv4 解析 {name}：失败（{err}）",
-    "check.connectivity.detail.elapsed": "• 本项总耗时 {sec} 秒（预算 {budget} 秒）",
+    "check.connectivity.detail.elapsed": "• 本项总耗时 {sec} 秒（参考预算 {budget} 秒）",
+    "check.connectivity.budget_unverified": "未验证",
+    "check.connectivity.note.budget_limited": "未取得可下结论的样本（时间预算）",
+    "check.connectivity.detail.tcp_budget": "• TCP {host}:{port}：时间不足，未验证",
+    "check.connectivity.detail.tcp_incomplete": "• {n} 个 TCP 目标因时间预算未获有效结果",
+    "check.connectivity.detail.dns_budget": "• IPv4 名称解析：时间不足，未验证",
     "check.connectivity.no_a_record": "无返回地址",
 
     # ------------------------------------------------------------------ #

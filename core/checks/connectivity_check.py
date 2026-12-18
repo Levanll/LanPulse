@@ -9,7 +9,8 @@
      顺带验证 DNS；只握手不发送任何应用层数据；
   3. getaddrinfo 解析 —— 验证域名解析本身是否可用。
 
-所有探测都有超时，整项预算 ≤10 秒；不下载内容、不上传任何数据。
+各阶段按剩余预算分配超时；系统解析及多地址连接可能超出这个软预算。
+不下载内容、不上传任何应用层数据。
 """
 from __future__ import annotations
 
@@ -75,6 +76,11 @@ class ConnectivityCheck:
         dns_probe_name = profile.resolve_domains[0]
 
         started = time.perf_counter()
+        deadline = started + TOTAL_BUDGET
+
+        def remaining() -> float:
+            return deadline - time.perf_counter()
+
         metrics: list[Metric] = []
         problems: list[str] = []
         advice: list[str] = []
@@ -82,7 +88,7 @@ class ConnectivityCheck:
 
         # ---- 1. IP 层 ----
         ping_stats = _netprobe.ping(ping_target, count=PING_COUNT,
-                                    wait_ms=PING_WAIT_MS, timeout=6)
+                                    wait_ms=PING_WAIT_MS, timeout=min(6, TOTAL_BUDGET))
         metrics.append(Metric(
             t("metric.ping_target", target=ping_target),
             t("value.ms", n=f"{ping_stats.rtt_avg_ms:.0f}")
@@ -103,41 +109,59 @@ class ConnectivityCheck:
 
         # ---- 2. TCP 443 ----
         tcp_results: list[_netprobe.TcpProbe] = []
+        tcp_budget_limited: set[int] = set()
         for host, port in tcp_targets:
-            if time.perf_counter() - started > TOTAL_BUDGET:
+            time_left = remaining()
+            if time_left <= 0:
                 break
-            probe = _netprobe.tcp_connect(host, port, timeout=TCP_TIMEOUT)
+            timeout = min(TCP_TIMEOUT, time_left)
+            probe = _netprobe.tcp_connect(host, port, timeout=timeout)
+            uncertain = not probe.ok and (timeout < TCP_TIMEOUT or remaining() < 0)
+            if uncertain:
+                tcp_budget_limited.add(len(tcp_results))
             tcp_results.append(probe)
             metrics.append(Metric(
                 t("metric.tcp_target", host=host, port=port),
-                t("status.success") if probe.ok else t("status.failed"),
-                t("check.connectivity.handshake_ms", ms=f"{probe.connect_ms:.0f}")
+                t("check.connectivity.budget_unverified") if uncertain
+                else t("status.success") if probe.ok else t("status.failed"),
+                t("check.connectivity.note.budget_limited") if uncertain
+                else t("check.connectivity.handshake_ms", ms=f"{probe.connect_ms:.0f}")
                 if probe.ok else probe.error[:80],
-                ok=probe.ok))
+                ok=None if uncertain else probe.ok))
 
+        tcp_incomplete = len(tcp_targets) - len(tcp_results) + len(tcp_budget_limited)
         ok_tcp = [p for p in tcp_results if p.ok]
-        failed_tcp = [p for p in tcp_results if not p.ok]
+        failed_tcp = [p for i, p in enumerate(tcp_results) if not p.ok and i not in tcp_budget_limited]
 
         # ---- 3. DNS 解析 ----
         dns_probe = None
-        if tcp_results and (time.perf_counter() - started) <= TOTAL_BUDGET:
-            dns_probe = _netprobe.resolve_timed(dns_probe_name, timeout=DNS_PROBE_TIMEOUT)
-            metrics.append(Metric(
-                "metric.dns_resolve",
-                t("status.available") if dns_probe.ok else t("status.failed"),
-                t("check.connectivity.note.dns", name=dns_probe_name, ms=f"{dns_probe.ms:.0f}")
-                if dns_probe.ok and dns_probe.ms is not None
-                else dns_probe.error[:80],
-                ok=dns_probe.ok))
+        dns_budget_limited = False
+        time_left = remaining()
+        if tcp_results and time_left > 0:
+            timeout = min(DNS_PROBE_TIMEOUT, time_left)
+            probe = _netprobe.resolve_timed(dns_probe_name, timeout=timeout)
+            if not probe.ok and (timeout < DNS_PROBE_TIMEOUT or remaining() < 0):
+                dns_budget_limited = True
+            else:
+                dns_probe = probe
+                metrics.append(Metric(
+                    "metric.dns_resolve",
+                    t("status.available") if probe.ok else t("status.failed"),
+                    t("check.connectivity.note.dns", name=dns_probe_name, ms=f"{probe.ms:.0f}")
+                    if probe.ok and probe.ms is not None else probe.error[:80],
+                    ok=probe.ok))
+        elif tcp_results:
+            dns_budget_limited = True
 
         # ---- 判定 ----
-        if not tcp_results:
-            # 时间预算在 TCP 阶段就被耗尽（例如 IP 层探测占满），没有应用层样本。
-            severity = Severity.SKIP
+        if not ok_tcp and (not failed_tcp or tcp_incomplete):
+            # A partial set of failed targets is not a complete outage sample.
+            if severity is Severity.OK:
+                severity = Severity.SKIP
             problems.append(t("check.connectivity.problem.budget"))
         elif not ok_tcp:
             severity = Severity.CRITICAL
-            problems.append(t("check.connectivity.problem.tcp_all_fail", n=len(tcp_results)))
+            problems.append(t("check.connectivity.problem.tcp_all_fail", n=len(failed_tcp)))
             if dns_probe is not None and dns_probe.ok:
                 key = ("check.connectivity.advice.proxy_firewall" if ping_stats.ok
                        else "check.connectivity.advice.wan")
@@ -195,8 +219,11 @@ class ConnectivityCheck:
 
         detail_lines = [t("check.connectivity.detail.ping", target=ping_target,
                           text=_fmt_ping(ping_stats))]
-        for p in tcp_results:
-            if p.ok:
+        for i, p in enumerate(tcp_results):
+            if i in tcp_budget_limited:
+                detail_lines.append(t("check.connectivity.detail.tcp_budget",
+                                      host=p.host, port=p.port))
+            elif p.ok:
                 detail_lines.append(t("check.connectivity.detail.tcp_ok",
                                       host=p.host, port=p.port,
                                       ms=f"{p.connect_ms:.0f}"))
@@ -213,6 +240,10 @@ class ConnectivityCheck:
             else:
                 detail_lines.append(t("check.connectivity.detail.dns_fail",
                                       name=dns_probe_name, err=dns_probe.error[:60]))
+        if tcp_incomplete:
+            detail_lines.append(t("check.connectivity.detail.tcp_incomplete", n=tcp_incomplete))
+        if dns_budget_limited:
+            detail_lines.append(t("check.connectivity.detail.dns_budget"))
         detail_lines.append(t("check.connectivity.detail.elapsed",
                               sec=f"{time.perf_counter() - started:.1f}",
                               budget=f"{TOTAL_BUDGET:.0f}"))
@@ -237,7 +268,11 @@ class ConnectivityCheck:
             action_ids=action_ids,
             evidence={
                 "ping": ping_stats.to_dict(),
-                "tcp": [p.to_dict() for p in tcp_results],
+                "tcp": [p.to_dict() if i not in tcp_budget_limited else
+                        {**p.to_dict(), "ok": None, "status": "budget_limited"}
+                        for i, p in enumerate(tcp_results)],
+                "tcp_budget_incomplete": tcp_incomplete,
+                "dns_budget_limited": dns_budget_limited,
                 "dns": dns_probe.to_dict() if dns_probe is not None else None,
                 "region": ctx.region_key,
                                "ping_target": ping_target,
