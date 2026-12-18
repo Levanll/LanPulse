@@ -1,7 +1,7 @@
 {
-  "version": "1.5.2",
+  "version": "1.6.0",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "DNS 配置检查单独显示 Windows 已配置的 IPv6 DNS。仅发现 IPv6 配置时显示未验证，不再误报无 DNS、扣健康分或建议恢复 IPv4 DHCP。启用探测时，本机 IPv4 回环 DNS 检查使用实际配置的地址。",
-  "notes_en": "The DNS configuration check shows configured IPv6 DNS addresses separately. If it sees only IPv6 DNS, it reports reachability as unverified rather than claiming DNS is missing, lowering the score, or suggesting an IPv4 DHCP reset. With probing enabled, the IPv4 loopback DNS listener check uses the actual configured address.",
+  "notes_zh": "网关检查新增 Windows IPv6 默认路由候选：显示接口、下一跳类型和路由跃点数，区分没有候选与无法读取。它只读系统路由表，不验证实际出口或连通性，不改变 IPv4 判断、评分或修复动作。",
+  "notes_en": "The gateway check shows Windows IPv6 default-route candidates, including interface, next-hop type, and route metric. It distinguishes no candidates from an unreadable table. This is a passive observation, not an egress or reachability test, and it does not change IPv4 assessment, scoring, or repair actions.",
   "mandatory": false
 }

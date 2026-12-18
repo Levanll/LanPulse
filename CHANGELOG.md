@@ -3,6 +3,10 @@
 本文件格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/spec/v2.0.0.html)。
 
+## [1.6.0] - 2026-12-18
+
+- 网关检查新增 Windows IPv6 默认路由候选：显示接口、下一跳类型和路由跃点数，区分没有候选与无法读取。它只读系统路由表，不验证实际出口或连通性，不改变 IPv4 判断、评分或修复动作。
+
 ## [1.5.2] - 2026-12-18
 
 - DNS 配置检查单独显示 Windows 已配置的 IPv6 DNS。仅发现 IPv6 配置时显示未验证，不再误报无 DNS、扣健康分或建议恢复 IPv4 DHCP。启用探测时，本机 IPv4 回环 DNS 检查使用实际配置的地址。
