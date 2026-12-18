@@ -64,12 +64,15 @@ class TestDiagnosticReport:
         from core.checks.firewall_check import FirewallCheck
 
         class Context:
-            elevated = False
-            def __init__(self, text):
+            def __init__(self, text, code=0, elevated=False):
                 self.text = text
+                self.code = code
+                self.elevated = elevated
+
             def cmd(self, argv, timeout):
                 assert argv == ("netsh", "advfirewall", "show", "allprofiles")
-                return 0, self.text
+                assert timeout == 20
+                return self.code, self.text
 
         for states, severity, expected_actions, summary in (
             ((None, None, "OFF"), Severity.INFO, [], "summary_partial_observed_off"),
@@ -107,6 +110,42 @@ class TestDiagnosticReport:
         result = FirewallCheck().run(Context(duplicate))
         assert result.evidence["unverified_profile_count"] == 0
         assert result.action_ids == ["firewall.ensure_enabled"]
+
+        from core.i18n import get_language, set_language
+
+        previous = get_language()
+        try:
+            for lang in ("en", "zh"):
+                set_language(lang)
+                outcomes = {}
+                for code, output, suffix in (
+                    (-1, "[超时] 模拟超时", "timeout"),
+                    (-2, "[无法执行] Access is denied", "unavailable"),
+                    (5, "", "failed"),
+                    (1, "Error: insufficient memory", "failed"),
+                    (0, duplicate + "Error: system error", "failed"),
+                    (0, "   ", "empty"),
+                    (0, "Unexpected formatted text", "unparsed"),
+                    (5, "Error: Access is denied.", "denied"),
+                    (1, "The requested operation requires elevation (Run as administrator).", "denied"),
+                    (0, "错误：拒绝访问。", "denied"),
+                ):
+                    for elevated in (False, True):
+                        skipped = FirewallCheck().run(Context(output, code, elevated))
+                        assert skipped.severity is Severity.SKIP
+                        assert skipped.summary_key == f"check.firewall.summary_{suffix}"
+                        assert "⟦" not in skipped.summary
+                        assert skipped.evidence["returncode"] == code
+                        assert skipped.action_ids == [] and skipped.advice == []
+                        assert DiagnosticReport(results=[skipped]).problems() == []
+                        control = self._mk([Severity.OK])
+                        score = control.score
+                        control.results.append(skipped)
+                        assert control.score == score
+                        outcomes.setdefault(suffix, skipped.summary)
+                assert len(set(outcomes.values())) == len(outcomes)
+        finally:
+            set_language(previous)
 
     def test_skip_not_graded_in_score_and_displayed_coverage(self):
         only_ok = self._mk([Severity.OK])

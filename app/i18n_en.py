@@ -1111,20 +1111,12 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.firewall.title": "Windows Firewall",
     "check.firewall.category": "Security",
-    "check.firewall.summary_denied": "Administrator rights are needed to read the full firewall "
-                                     "state; check skipped",
-    "check.firewall.reason.denied": "The command reported access denied",
-    "check.firewall.reason.rc": "The command returned {rc} without valid output",
-    "check.firewall.hint.user": "Running as a standard user; reading the global firewall state "
-                                "needs administrator rights.",
-    "check.firewall.hint.admin": "Running as administrator but the read still failed; security "
-                                 "software has probably taken over the firewall.",
-    "check.firewall.detail_denied": "{reason}. {hint}\n"
-                                    "This does not mean the firewall is misconfigured — the tool "
-                                    "simply has no evidence to judge from.\n"
-                                    "Output excerpt: {out}",
-    "check.firewall.advice.denied": "Re-run the checkup as administrator, or check Windows "
-                                    "Security → Firewall & network protection yourself",
+    "check.firewall.summary_denied": "The firewall command reported access denied; check skipped",
+    "check.firewall.summary_timeout": "The firewall command timed out; check skipped",
+    "check.firewall.summary_unavailable": "The firewall command could not be started; check skipped",
+    "check.firewall.summary_failed": "The firewall command returned an error; check skipped",
+    "check.firewall.summary_empty": "The firewall command returned no output; check skipped",
+    "check.firewall.detail_failed": "Return code: {rc}. This does not establish the firewall state.\nOutput excerpt: {out}",
     "check.firewall.summary_unparsed": "Cannot parse the firewall state output; check skipped",
     "check.firewall.detail_unparsed": "The output of `netsh advfirewall show allprofiles` contains "
                                       "no recognizable configuration block.\nOutput excerpt: {out}",

@@ -1007,16 +1007,12 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.firewall.title": "Windows 防火墙",
     "check.firewall.category": "安全",
-    "check.firewall.summary_denied": "需要管理员权限才能读取完整防火墙状态，本项已跳过",
-    "check.firewall.reason.denied": "命令返回访问被拒",
-    "check.firewall.reason.rc": "命令返回码 {rc}，未拿到有效输出",
-    "check.firewall.hint.user": "当前以普通用户身份运行，读取防火墙全局状态需要管理员权限。",
-    "check.firewall.hint.admin": "已以管理员身份运行，但仍读取失败；多为安全软件接管了防火墙。",
-    "check.firewall.detail_denied": "{reason}。{hint}\n"
-                                    "这不代表防火墙异常，只是本工具拿不到判断依据。\n"
-                                    "输出片段：{out}",
-    "check.firewall.advice.denied": "以管理员身份重新运行体检，"
-                                    "或打开「Windows 安全中心 → 防火墙和网络保护」自查",
+    "check.firewall.summary_denied": "防火墙命令报告访问被拒绝，本项已跳过",
+    "check.firewall.summary_timeout": "防火墙命令超时，本项已跳过",
+    "check.firewall.summary_unavailable": "无法启动防火墙命令，本项已跳过",
+    "check.firewall.summary_failed": "防火墙命令返回错误，本项已跳过",
+    "check.firewall.summary_empty": "防火墙命令未返回内容，本项已跳过",
+    "check.firewall.detail_failed": "返回码：{rc}。据此无法确认防火墙状态。\n输出片段：{out}",
     "check.firewall.summary_unparsed": "无法解析防火墙状态输出，本项已跳过",
     "check.firewall.detail_unparsed": "`netsh advfirewall show allprofiles` "
                                       "的输出未包含可识别的配置块。\n输出片段：{out}",
