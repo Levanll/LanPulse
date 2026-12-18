@@ -1,7 +1,7 @@
 {
-  "version": "1.6.7",
+  "version": "1.6.8",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "PowerShell 快照读取失败时，报告只记录错误类型、退出码或解析位置，不再附带原始命令输出；完整报告仍可能包含本机诊断信息。同一次体检不会反复等待同一个网卡快照读取错误，重新体检或主动刷新可重试。修复不会使用刷新失败前的旧快照。",
-  "notes_en": "When a PowerShell snapshot cannot be read, reports keep only the error category, exit code, or parse location, not the raw command output. Full reports may still contain local diagnostic details. A checkup no longer waits repeatedly for the same adapter snapshot error; starting a new checkup or refreshing explicitly can retry. Repairs do not reuse the snapshot from before a failed refresh.",
+  "notes_zh": "Windows 网卡枚举失败、没有返回快照或返回格式异常时，体检显示「检测未完成」，不再误报没有网卡。只有成功读取到明确的空列表，才保留原有的未发现网卡告警。其他 PowerShell 读取和网络修复动作不变。",
+  "notes_en": "If Windows adapter enumeration fails or returns no usable snapshot, LanPulse reports that the check did not complete instead of reporting that the device has no network adapters. The existing no-adapter warning still applies when Windows explicitly returns a valid empty list. Other PowerShell reads and repair actions are unchanged.",
   "mandatory": false
 }
