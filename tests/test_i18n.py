@@ -110,7 +110,55 @@ class TestResultRetranslation:
         assert "value.static" not in zh
         assert "value.static" not in en
         self._check_audit_page_language_switch(monkeypatch)
+        self._check_audit_keyboard_navigation(monkeypatch)
         self._check_backup_language_switch(monkeypatch)
+
+    def _check_audit_keyboard_navigation(self, monkeypatch):
+        from PySide6.QtCore import QObject, Qt, Signal
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication
+        from app.ui.pages import report as page_module
+
+        class State(QObject):
+            report_changed = Signal(object)
+            report = None
+
+        reads = []
+
+        def read(limit):
+            reads.append(limit)
+            return [
+                {"event": "rollback", "target": "fixture alpha"},
+                {"event": "rollback", "target": "fixture beta"},
+            ]
+
+        monkeypatch.setattr(page_module, "read_audit", read)
+        app = QApplication.instance() or QApplication(["audit-keys", "-platform", "offscreen"])
+        state = State()
+        page = page_module.ReportPage(state)
+        try:
+            page.filter.setCurrentIndex(2)
+            page.show()
+            table = page.table
+            table.setFocus()
+            table.setCurrentCell(0, 0)
+            app.processEvents()
+
+            def assert_row(row, marker):
+                assert table.currentRow() == row
+                assert [index.row() for index in table.selectionModel().selectedRows()] == [row]
+                assert marker in page.audit_detail.toPlainText()
+
+            assert_row(0, "fixture alpha")
+            QTest.keyClick(table, Qt.Key.Key_Down, Qt.KeyboardModifier.ShiftModifier)
+            assert_row(1, "fixture beta")
+            QTest.keyClick(table, Qt.Key.Key_Up)
+            assert_row(0, "fixture alpha")
+            page.filter.setCurrentIndex(1)
+            assert not page.audit_detail.toPlainText()
+            assert reads == [300]
+        finally:
+            page.close()
 
     def _check_audit_page_language_switch(self, monkeypatch):
         from PySide6.QtCore import QObject, Qt, Signal
