@@ -83,9 +83,8 @@ class IpConfigCheck:
         prefix = primary.prefix_len
         can_renew = can_suggest_ipv4_renew(primary)
         metrics.append(Metric("metric.current_adapter", primary.name, primary.description))
-        metrics.append(Metric("metric.acquire_mode",
-                              t("value.dhcp_auto") if primary.dhcp else t("value.static_manual"),
-                              ok=True))
+        metrics.append(Metric("metric.ipv4_dhcp_setting",
+                              t(_ipv4_dhcp_setting_key(primary.ipv4_dhcp_enabled))))
 
         # ---- 无 IPv4 / APIPA ----
         if not ip:
@@ -149,11 +148,11 @@ class IpConfigCheck:
               status=a.status,
               ip=a.primary_ipv4 or t("value.no_ip"),
               prefix=a.prefix_len or "-",
-              mode=t("value.dhcp") if a.dhcp else t("value.static"),
+              mode=t(_ipv4_dhcp_setting_key(a.ipv4_dhcp_enabled)),
               gw=a.gateway or t("common.none"))
             for a in _ordered(adapters)[:10]
         ]
-        ok_key, ok_args = _ok_summary(primary.dhcp, ip, prefix)
+        ok_key, ok_args = _ok_summary(primary.ipv4_dhcp_enabled, ip, prefix)
         summary_text = (t("sep.summary").join(problems) if problems
                         else t(ok_key, **_resolve_args(ok_args)))
         return CheckResult(
@@ -191,15 +190,21 @@ def _worse(current: Severity, candidate: Severity) -> Severity:
     return candidate if candidate.rank > current.rank else current
 
 
-def _ok_summary(dhcp: bool, ip: str, prefix: int) -> tuple[str, dict]:
+def _ipv4_dhcp_setting_key(enabled: bool | None) -> str:
+    if enabled is True:
+        return "value.ipv4_dhcp_enabled"
+    if enabled is False:
+        return "value.ipv4_dhcp_disabled"
+    return "value.ipv4_dhcp_unknown"
+
+
+def _ok_summary(dhcp: bool | None, ip: str, prefix: int) -> tuple[str, dict]:
     """返回 (i18n key, 格式化参数)。
 
     不直接返回译文：体检在后台线程执行，若此处就翻译，用户切换语言后
     旧结果会停留在旧语言。渲染层用 key + args 现翻，才能跟随语言切换。
     """
-    # mode 传 value.* 的 key 而不是译文：渲染时会用当前语言解析，
-    # 这样英文界面不会出现中文的「静态」。
-    mode_key = "value.dhcp_auto" if dhcp else "value.static"
+    mode_key = _ipv4_dhcp_setting_key(dhcp)
     return "check.ip.summary_ok", {"ip": ip, "prefix": prefix, "mode": mode_key}
 
 

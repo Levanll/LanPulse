@@ -117,9 +117,21 @@ def test_unknown_or_truncated_active_default_does_not_claim_absence(monkeypatch)
 
 @pytest.mark.skipif(sys.platform != "win32" or os.environ.get("GITHUB_ACTIONS") != "true",
                     reason="hosted Windows passive command only")
-def test_windows_ci_passive_ipv4_table_has_readable_active_rows():
+def test_windows_ci_passive_ipv4_route_and_interface_state():
     status, output = run_cmd(("route", "print", "-4"), timeout=15)
     if status != 0:
         pytest.fail("Windows did not return an IPv4 route table", pytrace=False)
     if not _inspect_ipv4_routes(output).observed:
         pytest.fail("No readable rows in the hosted Windows active IPv4 table", pytrace=False)
+
+    # This exercises LanPulse's production PowerShell/JSON adapter collector.
+    # Do not include hostnames, MACs, addresses, or runner configuration in output.
+    from core.platform_win import collect_adapters
+
+    try:
+        readable = any(a.ipv4_dhcp_enabled is not None for a in collect_adapters())
+    except Exception:
+        # PowerShell/JSON exceptions can contain identifiers from the raw snapshot.
+        pytest.fail("Could not read hosted Windows IPv4 DHCP interface state", pytrace=False)
+    if not readable:
+        pytest.fail("No readable IPv4 DHCP interface state on hosted Windows", pytrace=False)

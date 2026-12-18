@@ -55,6 +55,32 @@ def test_primary_uses_total_cost_then_physical(monkeypatch):
     items[0]["Gateway"]["InterfaceMetric"] = 14
     assert pw.primary_adapter(pw.collect_adapters()).name == "LAN"
 
+    # The explicit DHCP setting and the legacy address-origin guard are separate.
+    from core.dhcp_suggestions import can_suggest_ipv4_renew
+
+    assert "InterfaceMetric, Dhcp" in pw._ADAPTER_PS
+    assert "$byIndex.Count -eq 1" in pw._ADAPTER_PS
+    for raw, origin, enabled, expected in (
+        ("Enabled", "WellKnown", True, "enabled"),
+        ("Disabled", 3, False, "disabled"),
+        (None, "Manual", None, "unknown"),
+        ("Unexpected", 3, None, "unknown"),
+        (True, "Manual", None, "unknown"),
+    ):
+        sample = dict(items[0], IPv4Dhcp=raw)
+        sample["Ips"] = [dict(IPAddress="192.0.2.2", PrefixLength=24, PrefixOrigin=origin)]
+        monkeypatch.setattr(pw, "run_ps_json", lambda *a, **kw: [sample])
+        adapter_info = pw.collect_adapters()[0]
+        assert adapter_info.ipv4_dhcp_enabled is enabled
+        assert can_suggest_ipv4_renew(adapter_info) == (origin == 3 and enabled is not False)
+        report = IpConfigCheck().run(
+            SimpleNamespace(primary=adapter_info, adapters=[adapter_info], allow_probe=False))
+        key = f"value.ipv4_dhcp_{expected}"
+        assert report.summary_args["mode"] == key
+        assert t(key) in report.detail
+        assert [m.value for m in report.metrics if m.name == "metric.ipv4_dhcp_setting"] == [t(key)]
+        assert report.evidence["primary"]["ipv4_dhcp_enabled"] is enabled
+
 
 def test_web_scenario_can_diagnose_slow_dns_without_hiding_dns_server():
     assert {"dns_resolve", "gateway", "connectivity"} <= set(checks_for("web"))

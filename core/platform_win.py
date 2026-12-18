@@ -241,6 +241,8 @@ class AdapterInfo:
     link_mtu: int = 0
     is_virtual: bool = False
     route_metric: int = 999999
+    # Configured interface state, distinct from DHCP address-prefix evidence.
+    ipv4_dhcp_enabled: bool | None = None
 
     @property
     def up(self) -> bool:
@@ -266,6 +268,7 @@ class AdapterInfo:
             "dns_v4": self.dns_v4,
             "dns_v6": self.dns_v6,
             "dhcp": self.dhcp,
+            "ipv4_dhcp_enabled": self.ipv4_dhcp_enabled,
             "mtu": self.mtu,
             "link_mtu": self.link_mtu,
             "is_virtual": self.is_virtual,
@@ -297,11 +300,13 @@ $dns = Get-DnsClientServerAddress -ErrorAction SilentlyContinue |
 # （本机实测以太网 MtuSize=1500 / NlMtu=1492）。修复动作必须以 NlMtu 为准，
 # 否则会出现"写入 1492 却读回 1500，verify 永久失败，回滚再把 1492 改成 1500"。
 $nlmtu = Get-NetIPInterface -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-    Select-Object InterfaceIndex, NlMtu, InterfaceMetric
+    Select-Object InterfaceIndex, NlMtu, InterfaceMetric, Dhcp
 foreach ($a in $adapters) {
     $a | Add-Member -NotePropertyName Ips -NotePropertyValue @($addrs | Where-Object { $_.InterfaceIndex -eq $a.ifIndex } ) -Force
     $a | Add-Member -NotePropertyName Ips6 -NotePropertyValue @($addrs6 | Where-Object { $_.InterfaceIndex -eq $a.ifIndex } ) -Force
-    $nl = $nlmtu | Where-Object { $_.InterfaceIndex -eq $a.ifIndex } | Select-Object -First 1
+    $byIndex = @($nlmtu | Where-Object { $_.InterfaceIndex -eq $a.ifIndex })
+    $nl = $byIndex | Select-Object -First 1
+    $a | Add-Member -NotePropertyName IPv4Dhcp -NotePropertyValue $(if ($byIndex.Count -eq 1 -and $null -ne $nl.Dhcp) { [string]$nl.Dhcp } else { $null }) -Force
     $a | Add-Member -NotePropertyName NlMtu -NotePropertyValue $(if ($nl) { $nl.NlMtu } else { 0 }) -Force
     $a | Add-Member -NotePropertyName InterfaceMetric -NotePropertyValue $nl.InterfaceMetric -Force
     # 必须过滤掉 NextHop 为空 / 0.0.0.0 的 on-link 默认路由：这类路由的跃点
@@ -321,6 +326,12 @@ def _as_list(value: Any) -> list[Any]:
         return value
     return [value]
 
+
+def _parse_ipv4_dhcp_enabled(value: object) -> bool | None:
+    """Parse the explicitly stringified NetTCPIP interface enum, not address origin."""
+    if not isinstance(value, str):
+        return None
+    return {"enabled": True, "disabled": False}.get(value.strip().casefold())
 
 def collect_adapters() -> list[AdapterInfo]:
     """通过 CIM 一次性采集全部适配器信息（含 IP / 网关 / DNS）。"""
@@ -396,6 +407,7 @@ def collect_adapters() -> list[AdapterInfo]:
                     for i in ips
                     if isinstance(i, dict)
                 ),
+                ipv4_dhcp_enabled=_parse_ipv4_dhcp_enabled(it.get("IPv4Dhcp")),
                 mtu=int(nl_mtu) if isinstance(nl_mtu, (int, str))
                 and str(nl_mtu).isdigit() else 0,
                 link_mtu=int(link_mtu) if isinstance(link_mtu, (int, str))
