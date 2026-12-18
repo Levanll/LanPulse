@@ -93,6 +93,7 @@ class TestRootCause:
 
         # Old or contradictory saved evidence must not revive a renewal recommendation.
         for other in (None, dict(eligible, dhcp=False), dict(eligible, is_virtual=True),
+                      dict(eligible, ipv4_dhcp_enabled=False),
                       dict(eligible, name="Different target"), dict(eligible, interface_guid="different-id")):
             results[1].evidence["primary"] = other
             analysis = analyze(results)

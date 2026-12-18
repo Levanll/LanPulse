@@ -12,4 +12,6 @@ def can_suggest_ipv4_renew(primary: object) -> bool:
     name, status = get("name"), get("status")
     return (isinstance(name, str) and bool(name.strip())
             and isinstance(status, str) and status.casefold() == "up"
-            and get("is_virtual") is False and get("dhcp") is True)
+            and get("is_virtual") is False and get("dhcp") is True
+            # Disabled can veto existing evidence; enabled alone is never enough.
+            and get("ipv4_dhcp_enabled") is not False)
