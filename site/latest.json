@@ -1,7 +1,7 @@
 {
-  "version": "1.4.1",
+  "version": "1.5.0",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "修复 Windows 代理诊断将 IPv6 回环代理误判为远程代理的问题；报告导出页现在明确提醒：公开反馈只粘贴相关脱敏片段。",
-  "notes_en": "Fixed Windows proxy diagnostics misclassifying IPv6 loopback proxies as remote. The report export screen now asks users to share only relevant, redacted excerpts in public feedback.",
+  "notes_zh": "新增脱敏反馈摘要：在报告页预览，只包含版本、检测项代号和状态；主动点击才复制，不上传。修复一键修复在上游链路或网关异常、未验证时，仍因慢解析建议更换公共 DNS 的问题。手动 DNS 功能不变。",
+  "notes_en": "The report screen can preview a redacted feedback summary containing only the app version, check IDs, and statuses. It copies only on request and never uploads. One-click repair no longer suggests switching to public DNS merely because lookups are slow when the link or gateway is unhealthy or unverified. Manual DNS controls are unchanged.",
   "mandatory": false
 }
