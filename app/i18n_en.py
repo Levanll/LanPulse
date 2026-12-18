@@ -1166,7 +1166,7 @@ CATALOG: dict[str, str] = {
     "check.connectivity.detail.tcp_fail": "• TCP {host}:{port}: failed ({err})",
     "check.connectivity.detail.dns_ok": "• IPv4 lookup for {name}: {ms}ms → {addrs}",
     "check.connectivity.detail.dns_fail": "• IPv4 lookup for {name}: failed ({err})",
-    "check.connectivity.detail.elapsed": "• This check took {sec} s (budget {budget} s)",
+    "check.connectivity.detail.elapsed": "• This check took {sec} s (soft budget {budget} s)",
     "check.connectivity.budget_unverified": "Unverified",
     "check.connectivity.note.budget_limited": "No conclusive sample within the time budget",
     "check.connectivity.detail.tcp_budget": "• TCP {host}:{port}: unverified within the time budget",

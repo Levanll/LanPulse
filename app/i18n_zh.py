@@ -1050,7 +1050,7 @@ CATALOG: dict[str, str] = {
     "check.connectivity.detail.tcp_fail": "• TCP {host}:{port}：失败（{err}）",
     "check.connectivity.detail.dns_ok": "• IPv4 解析 {name}：{ms}ms → {addrs}",
     "check.connectivity.detail.dns_fail": "• IPv4 解析 {name}：失败（{err}）",
-    "check.connectivity.detail.elapsed": "• 本项总耗时 {sec} 秒（预算 {budget} 秒）",
+    "check.connectivity.detail.elapsed": "• 本项总耗时 {sec} 秒（参考预算 {budget} 秒）",
     "check.connectivity.budget_unverified": "未验证",
     "check.connectivity.note.budget_limited": "未取得可下结论的样本（时间预算）",
     "check.connectivity.detail.tcp_budget": "• TCP {host}:{port}：时间不足，未验证",

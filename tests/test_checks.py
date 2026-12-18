@@ -142,7 +142,8 @@ class TestBudgetAccounting:
             nonlocal now
             attempts.append(("tcp", timeout))
             now += min(timeout, 3.0)
-            return _netprobe.TcpProbe(host, port, ok=tcp_ok, connect_ms=7.0, error="synthetic")
+            ok = len(attempts) == 1 if tcp_ok == "first" else tcp_ok
+            return _netprobe.TcpProbe(host, port, ok=ok, connect_ms=7.0, error="synthetic")
 
         def budget_dns(name, *, timeout):
             nonlocal now
@@ -157,6 +158,7 @@ class TestBudgetAccounting:
         for ping_duration, tcp_ok, expected, incomplete, dns_cut, requests in (
             (5.8, False, Severity.SKIP, 1, True, [("tcp", 3.0), ("tcp", 1.2)]),
             (5.8, True, Severity.OK, 0, True, [("tcp", 3.0), ("tcp", 1.2)]),
+            (5.8, "first", Severity.OK, 1, True, [("tcp", 3.0), ("tcp", 1.2)]),
             (3.4, True, Severity.OK, 0, True, [("tcp", 3.0), ("tcp", 3.0), ("dns", .6)]),
             (0.0, False, Severity.CRITICAL, 0, False, [("tcp", 3.0), ("tcp", 3.0), ("dns", 2.0)]),
             (10.0, False, Severity.SKIP, 2, False, []),
@@ -175,6 +177,18 @@ class TestBudgetAccounting:
                 assert result.evidence["tcp"][-1]["ok"] is None
                 assert result.evidence["tcp"][-1]["status"] == "budget_limited"
                 assert result.metrics[3].ok is None
+
+            if (tcp_ok == "first" or ping_duration == 3.4):
+                from core.models import CheckResult, DiagnosticReport
+                from core.rootcause import analyze, suggested_repair_actions
+
+                gateway = CheckResult("gateway", "gateway", "network", Severity.OK)
+                slow_dns = CheckResult("dns_resolve", "dns", "network", Severity.WARN,
+                                       action_ids=["dns.set_public"])
+                report = DiagnosticReport(results=[result, gateway, slow_dns])
+                assert "dns.set_public" not in suggested_repair_actions(report)
+                cause = next(c for c in analyze(report.results).root_causes if c.rule_id == "dns_slow")
+                assert "dns.set_public" not in cause.action_ids
 
         # Socket hostname lookup/address attempts can run longer than requested.
         # Do not launch a new probe or treat the overrun as definitive failure.

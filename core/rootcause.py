@@ -116,7 +116,16 @@ def _dns_upstream_severities(
 ) -> tuple[Severity, Severity]:
     def observed(check_id: str) -> Severity:
         result = results.get(check_id)
-        return Severity.SKIP if result is None or result.failed else result.severity
+        if result is None or result.failed:
+            return Severity.SKIP
+        if check_id == "connectivity" and result.severity in (Severity.OK, Severity.INFO):
+            # Partial positive samples do not establish the prerequisites for
+            # suggesting a change to the user's DNS settings.
+            incomplete_tcp = result.evidence.get("tcp_budget_incomplete")
+            if (type(incomplete_tcp) is int and incomplete_tcp > 0
+                    or result.evidence.get("dns_budget_limited") is True):
+                return Severity.SKIP
+        return result.severity
 
     return observed("connectivity"), observed("gateway")
 
