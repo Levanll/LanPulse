@@ -335,6 +335,9 @@ def _port_listening(host: str, port: int) -> bool:
 
 def _check_pac(url: str, *, allow_probe: bool = True) -> tuple[bool | None, str]:
     """检查 PAC 地址是否可用：file:// 看文件存在，http(s) 看能否建立连接。"""
+    # A file check may reach a mapped drive or network share on Windows.
+    if not allow_probe:
+        return None, t("check.proxy.note.pac_probe_disabled")
     low = url.lower()
     if low.startswith("file://"):
         path = url[7:].lstrip("/").replace("/", "\\")
@@ -366,8 +369,6 @@ def _check_pac(url: str, *, allow_probe: bool = True) -> tuple[bool | None, str]
                 except ValueError:
                     host, port = host_port, 80
         bare_host = host.strip("[]").lower()
-        if not allow_probe:
-            return None, t("check.proxy.note.pac_probe_disabled")
         try:
             with socket.create_connection((bare_host, port), timeout=PAC_PROBE_TIMEOUT):
                 return True, f"{host}:{port} {t('status.connectable')}"
