@@ -164,6 +164,8 @@ class DiagnosticReport:
     finished_at: float = 0.0
     results: list[CheckResult] = field(default_factory=list)
     report_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    # In-memory only. Not included in to_dict, JSON or any export.
+    checkup_scope: tuple[str, bool, str, float, str] | None = None
 
     # ---- 派生指标 ----
     @property

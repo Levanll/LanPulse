@@ -125,6 +125,34 @@ class TestDiagnosticReport:
         restored = CheckResult.from_dict(data["results"][0])
         assert restored.severity is Severity.WARN
         assert restored.metrics[0].ok is False
+        from core.checkup_comparison import CheckupComparison, compare_checkups
+
+        scope = ("full", False, "auto", 1.0, "tw")
+        def check(cid, severity, error=""):
+            return CheckResult(check_id=cid, title=cid, category="synthetic",
+                               severity=severity, error=error)
+
+        before = DiagnosticReport(checkup_scope=scope, results=[
+            check("a", Severity.WARN), check("b", Severity.OK), check("c", Severity.INFO),
+            check("d", Severity.SKIP), check("e", Severity.WARN, "synthetic error"),
+            check("f", Severity.OK), check("f", Severity.WARN), check("g", Severity.INFO),
+        ])
+        after = DiagnosticReport(checkup_scope=scope, results=[
+            check("a", Severity.OK), check("b", Severity.WARN), check("c", Severity.INFO),
+            check("d", Severity.OK), check("e", Severity.OK), check("f", Severity.OK),
+            check("h", Severity.OK),
+        ])
+        assert compare_checkups(before, after) == CheckupComparison(True, 1, 1, 1, 5)
+        assert "checkup_scope" not in json.loads(before.to_json())
+        for other in (None, ("web", False, "auto", 1.0, "tw"), ("full", True, "auto", 1.0, "tw"),
+                      ("full", False, "hk", 1.0, "hk"), ("full", False, "auto", 1.2, "tw"),
+                      ("full", False, "auto", 1.0, "hk")):
+            after.checkup_scope = other
+            assert compare_checkups(before, after) == CheckupComparison(False)
+        after.checkup_scope = scope
+        after.elevated = not before.elevated
+        assert compare_checkups(before, after) == CheckupComparison(False)
+        assert compare_checkups(before, DiagnosticReport(checkup_scope=scope)).excluded == 7
 
     def test_empty_report_safe(self):
         rep = DiagnosticReport()

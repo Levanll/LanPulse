@@ -376,8 +376,25 @@ def test_skipped_or_unreadable_rollback_never_audited_as_success(monkeypatch):
     state.report_changed.connect(scanned)
     state.mark_report_historical()
     invalidated.assert_not_called()
-    first = DiagnosticReport()
+    ctx = ui_state.DiagnosticContext(elevated=False, hostname="synthetic", os_name="Test", build=0,
+                                     allow_probe=False, region_override="auto", timeout_scale=1.0)
+    start = ui_state._checkup_scope("full", ctx)
+    assert ui_state._completed_scope("full", ctx, start) is None
+    # Use synthetic already-cached results. Reading the scope must never detect.
+    detection = Mock(side_effect=AssertionError("scope must not probe"))
+    from core import region
+    monkeypatch.setattr(region, "detect_region", detection)
+    monkeypatch.setattr(ctx, "cached_region", Mock(return_value=("tw", {"ignore": "raw evidence"})))
+    scope = ui_state._completed_scope("full", ctx, start)
+    assert scope == ("full", False, "auto", 1.0, "tw")
+    ctx.cached_region.return_value = ("hk", {})
+    assert ui_state._completed_scope("full", ctx, start) == ("full", False, "auto", 1.0, "hk")
+    ctx.allow_probe = True
+    assert ui_state._completed_scope("full", ctx, start) is None
+    detection.assert_not_called()
+    first = DiagnosticReport(checkup_scope=scope)
     state.set_report(first)
+    assert state.checkup_comparison is None
     assert state.suggested_actions() == ["synthetic-repair"]
     state.context = object()
     state.mark_report_historical()
@@ -386,8 +403,9 @@ def test_skipped_or_unreadable_rollback_never_audited_as_success(monkeypatch):
     assert state.suggested_actions() == []
     invalidated.assert_called_once()
     scanned.assert_called_once_with(first)
-    state.set_report(DiagnosticReport())
+    state.set_report(DiagnosticReport(checkup_scope=scope))
     assert not state.report_historical
+    assert state.checkup_comparison is not None and state.checkup_comparison.comparable_scope
     assert state.suggested_actions() == ["synthetic-repair"]
 
     window = Mock()

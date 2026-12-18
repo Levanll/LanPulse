@@ -71,6 +71,12 @@ class ReportPage(QWidget):
         self.report_summary.setTextFormat(Qt.TextFormat.PlainText)
         self.report_summary.setWordWrap(True)
         card.body.addWidget(self.report_summary)
+        self.comparison_summary = QLabel()
+        self.comparison_summary.setObjectName("Caption")
+        self.comparison_summary.setTextFormat(Qt.TextFormat.PlainText)
+        self.comparison_summary.setWordWrap(True)
+        self.comparison_summary.hide()
+        card.body.addWidget(self.comparison_summary)
 
         btns = QHBoxLayout()
         btns.setSpacing(9)
@@ -191,6 +197,20 @@ class ReportPage(QWidget):
             + ("" if report.elevated else t("report.summary_unelevated"))
             + ("\n" + t("report.historical_hint") if getattr(self.state, "report_historical", False) else "")
         )
+        comparison = getattr(self.state, "checkup_comparison", None)
+        self.comparison_summary.setVisible(comparison is not None)
+        if comparison is None:
+            self.comparison_summary.clear()
+        elif not comparison.comparable_scope:
+            self.comparison_summary.setText(t("report.comparison_scope_differs"))
+        elif comparison.lower + comparison.higher + comparison.same == 0:
+            self.comparison_summary.setText(t("report.comparison_no_match"))
+        else:
+            self.comparison_summary.setText(
+                t("report.comparison_counts", lower=comparison.lower, higher=comparison.higher,
+                  same=comparison.same, excluded=comparison.excluded)
+                + " " + t("report.comparison_caution")
+            )
 
     def retranslate(self) -> None:
         self.export_card.set_title(t("report.export_title"))
@@ -214,6 +234,8 @@ class ReportPage(QWidget):
             self.on_report(self.state.report)
         else:
             self.report_summary.setText(t("dashboard.not_scanned"))
+            self.comparison_summary.hide()
+            self.comparison_summary.clear()
 
     @staticmethod
     def _result_label(ok: object) -> str:

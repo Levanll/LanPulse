@@ -116,6 +116,7 @@ class TestResultRetranslation:
         from PySide6.QtCore import QObject, Qt, Signal
         from PySide6.QtWidgets import QApplication
         from app.ui.pages import report as page_module
+        from core.checkup_comparison import CheckupComparison
         from core.models import CheckResult, DiagnosticReport, Severity
 
         class State(QObject):
@@ -181,6 +182,25 @@ class TestResultRetranslation:
                 assert page.table.item(0, 1).text() == event
                 assert page.table.item(0, 3).text() == (i18n.t(severity) if severity else "—")
             assert not page.audit_detail.toPlainText()
+            comparison = page.comparison_summary
+            assert comparison.isHidden()
+            state.checkup_comparison = CheckupComparison(True, 1, 2, 3, 4)
+            state.report_changed.emit(state.report)
+            assert not comparison.isHidden()
+            for language in ("zh", "en"):
+                i18n.set_language(language)
+                page.retranslate()
+                assert i18n.t("report.comparison_counts", lower=1, higher=2, same=3, excluded=4) in comparison.text()
+                assert i18n.t("report.comparison_caution") in comparison.text()
+                assert comparison.textFormat() == Qt.TextFormat.PlainText
+            for result, key in ((CheckupComparison(False), "report.comparison_scope_differs"),
+                                (CheckupComparison(True, excluded=1), "report.comparison_no_match")):
+                state.checkup_comparison = result
+                state.report_changed.emit(state.report)
+                assert comparison.text() == i18n.t(key)
+            state.checkup_comparison = None
+            state.report_changed.emit(state.report)
+            assert comparison.isHidden() and not comparison.text()
             assert reads == [300]  # Retranslation must not reread local audit data.
         finally:
             if page is not None:
