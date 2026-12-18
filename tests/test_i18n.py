@@ -255,6 +255,54 @@ class TestResultRetranslation:
                 app.processEvents()
             i18n.set_language(orig)
 
+    def _check_diagnosis_language_and_selection(self):
+        from PySide6.QtCore import QObject, Signal
+        from PySide6.QtWidgets import QApplication
+        from app.ui.pages.diagnose import DiagnosePage
+        from core.models import DiagnosticReport
+
+        class State(QObject):
+            report_changed = Signal(object)
+            report = None
+
+        app = QApplication.instance() or QApplication(["diagnosis-locale-test", "-platform", "offscreen"])
+        page = None
+        orig = i18n.get_language()
+        try:
+            i18n.set_language("zh")
+            state = State()
+            page = DiagnosePage(state)
+            first = self._result()
+            second = self._result()
+            second.evidence = {"lab": "<synthetic marker>" + "X" * 4200}
+            second.error = "<synthetic error>"
+            state.report = DiagnosticReport(host="<synthetic pc>", results=[first, second])
+            state.report_changed.emit(state.report)
+            page.table.selectRow(1)
+            detail_zh = page.detail_view.toPlainText()
+            assert "静态文案" not in detail_zh
+            assert "已截断" in detail_zh and "<synthetic marker>" in detail_zh
+            i18n.set_language("en")
+            page.retranslate()
+            assert page.table.selectionModel().selectedRows()[0].row() == 1
+            assert page.table.horizontalHeaderItem(0).text() == i18n.t("diagnose.col_check")
+            detail_en = page.detail_view.toPlainText()
+            assert detail_en != detail_zh and "(truncated)" in detail_en
+            assert "<synthetic marker>" in detail_en and "Check failed: <synthetic error>" in detail_en
+            assert page.table.columnWidth(1) >= page.table.cellWidget(1, 1).layout().itemAt(0).widget().width()
+            state.report = DiagnosticReport(host="new synthetic pc", results=[])
+            state.report_changed.emit(state.report)
+            assert not page.detail_view.toPlainText()
+            assert page.detail_title.text() == i18n.t("diagnose.pick_one")
+            assert page.detail_badge.isHidden()
+            assert page.table.rowCount() == 0
+        finally:
+            if page is not None:
+                page.close()
+                page.deleteLater()
+                app.processEvents()
+            i18n.set_language(orig)
+
     def test_no_placeholder_leaks(self):
         from app.ui.i18n_ui import tr_result_summary
 
@@ -266,6 +314,7 @@ class TestResultRetranslation:
                 assert "{" not in out, f"{lang} 出现未填充占位符: {out}"
         finally:
             i18n.set_language(orig)
+        self._check_diagnosis_language_and_selection()
 
 
 class TestArgResolver:

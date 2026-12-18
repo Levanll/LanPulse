@@ -1960,6 +1960,7 @@ CATALOG: dict[str, str] = {
     'diagnose.pick_one': 'Select a row on the left to see details',
     'diagnose.metrics': 'Metrics',
     'diagnose.advice': 'Advice',
+    "diagnose.evidence_truncated": "… (truncated)",
     'diagnose.evidence': 'Raw evidence',
     'backup.restore_btn': 'Restore to {ts}',
     'backup.rollback_hint': 'Rollback only restores the items recorded in this backup; later unrelated changes are untouched.',

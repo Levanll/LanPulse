@@ -1757,6 +1757,7 @@ CATALOG: dict[str, str] = {
     'diagnose.pick_one': '选择左侧任一项查看详情',
     'diagnose.metrics': '指标',
     'diagnose.advice': '建议',
+    "diagnose.evidence_truncated": "…（已截断）",
     'diagnose.evidence': '原始证据',
     'backup.restore_btn': '恢复到 {ts} 的状态',
     'backup.rollback_hint': '回滚只会还原备份中记录的项目，不会影响备份之后你对系统做的其它修改。',
