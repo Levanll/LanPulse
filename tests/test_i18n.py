@@ -287,10 +287,24 @@ class TestResultRetranslation:
             i18n.set_language(orig)
 
     def _check_diagnosis_language_and_selection(self):
-        from PySide6.QtCore import QObject, Signal
+        from PySide6.QtCore import QObject, Qt, Signal
+        from PySide6.QtGui import QAccessible
         from PySide6.QtWidgets import QApplication
         from app.ui.pages.diagnose import DiagnosePage
-        from core.models import DiagnosticReport
+        from core.models import DiagnosticReport, Severity
+
+        def check_accessible_severity(page, results):
+            table = page.table
+            expected = [i18n.t(f"sev.{result.severity.value}") for result in results]
+            interface = QAccessible.queryAccessibleInterface(table)
+            cells = [interface.child(i) for i in range(interface.childCount())]
+            names = [cell.text(QAccessible.Text.Name) for cell in cells
+                     if cell is not None and cell.role() == QAccessible.Role.Cell]
+            for row, label in enumerate(expected):
+                item = table.item(row, 1)
+                assert not item.text()  # Still drawn only by the visible badge.
+                assert item.data(Qt.ItemDataRole.AccessibleTextRole) == label
+                assert label in names
 
         class State(QObject):
             report_changed = Signal(object)
@@ -305,11 +319,13 @@ class TestResultRetranslation:
             page = DiagnosePage(state)
             first = self._result()
             second = self._result()
+            second.severity = Severity.CRITICAL
             second.evidence = {"lab": "<synthetic marker>" + "X" * 4200}
             second.error = "<synthetic error>"
             state.report = DiagnosticReport(host="<synthetic pc>", results=[first, second])
             state.report_changed.emit(state.report)
             page.table.selectRow(1)
+            check_accessible_severity(page, [first, second])
             detail_zh = page.detail_view.toPlainText()
             assert "静态文案" not in detail_zh
             assert "已截断" in detail_zh and "<synthetic marker>" in detail_zh
@@ -317,6 +333,7 @@ class TestResultRetranslation:
             page.retranslate()
             assert page.table.selectionModel().selectedRows()[0].row() == 1
             assert page.table.horizontalHeaderItem(0).text() == i18n.t("diagnose.col_check")
+            check_accessible_severity(page, [first, second])
             detail_en = page.detail_view.toPlainText()
             assert detail_en != detail_zh and "(truncated)" in detail_en
             assert "<synthetic marker>" in detail_en and "Check failed: <synthetic error>" in detail_en
