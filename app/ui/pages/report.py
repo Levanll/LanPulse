@@ -219,7 +219,10 @@ class ReportPage(QWidget):
         box.setIcon(QMessageBox.Icon.Warning)
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setWindowTitle(t("report.export_confirm.title"))
-        box.setText(t("report.export_confirm.message"))
+        message = t("report.export_confirm.message")
+        if self.state.report is not None and getattr(self.state, "report_historical", False):
+            message += "\n\n" + t("report.export_confirm.historical")
+        box.setText(message)
         save = box.addButton(t("report.export_confirm.save"), QMessageBox.ButtonRole.AcceptRole)
         save.setAutoDefault(False)
         cancel = box.addButton(t("report.export_confirm.cancel"), QMessageBox.ButtonRole.RejectRole)
