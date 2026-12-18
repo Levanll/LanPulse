@@ -177,6 +177,7 @@ class TestConnectivityVerdicts:
         assert t("check.connectivity.advice.wan") not in result.advice
         assert t("check.connectivity.advice.proxy_firewall") not in result.advice
         assert result.action_ids == ["dns.flush_cache"]
+        assert "IPv4" in t("check.connectivity.problem.dns_fail")
 
     def test_unresolvable_dns_is_at_least_warn(self, stub_probes, monkeypatch):
         def _fail(name, **kwargs):
