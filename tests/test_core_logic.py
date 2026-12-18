@@ -57,10 +57,56 @@ class TestDiagnosticReport:
         assert rep.overall is Severity.CRITICAL
         assert rep.score < 60
 
-    def test_problems_excludes_ok_and_skip(self):
+    def test_problems_excludes_ok_and_skip_including_unverified_firewall(self):
         rep = self._mk([Severity.OK, Severity.SKIP, Severity.WARN, Severity.CRITICAL])
         ids = [r.check_id for r in rep.problems()]
         assert ids == ["c2", "c3"]
+        from core.checks.firewall_check import FirewallCheck
+
+        class Context:
+            elevated = False
+            def __init__(self, text):
+                self.text = text
+            def cmd(self, argv, timeout):
+                assert argv == ("netsh", "advfirewall", "show", "allprofiles")
+                return 0, self.text
+
+        for states, severity, expected_actions, summary in (
+            ((None, None, "OFF"), Severity.INFO, [], "summary_partial_observed_off"),
+            ((None, "ON", None), Severity.SKIP, [], "summary_partial_without_off"),
+            (("UNRECOGNIZED", None, None), Severity.SKIP, [], "summary_no_state"),
+            (("启用", "打开", "ON"), Severity.OK, [], "summary_ok"),
+            (("关闭", "OFF", "Disabled"), Severity.WARN,
+             ["firewall.ensure_enabled"], "summary_all_off"),
+            (("Enabled", "ON", "关闭"), Severity.INFO, [], "summary_part_off"),
+        ):
+            output = "".join(f"{name} Profile Settings:\nState : {value}\n"
+                             for name, value in zip(("Domain", "Private", "Public"), states)
+                             if value is not None)
+            result = FirewallCheck().run(Context(output))
+            assert result.severity is severity
+            assert result.action_ids == expected_actions
+            assert result.summary_key == f"check.firewall.{summary}"
+            assert DiagnosticReport(results=[result]).problems() == (
+                [result] if severity is Severity.WARN else [])
+
+        baseline = "Domain Profile Settings:\nState : OFF\nPrivate Profile Settings:\nState : OFF\n"
+        for before, after, repeated_heading in (
+            ("ON", "OFF", ""), ("OFF", "ON", "Public Profile Settings:\n"),
+            ("OFF", "UNKNOWN", ""), ("UNKNOWN", "OFF", ""),
+        ):
+            output = baseline + f"Public Profile Settings:\nState : {before}\n"
+            output += repeated_heading + f"State : {after}\nState : OFF\n"
+            result = FirewallCheck().run(Context(output))
+            assert result.severity is Severity.INFO
+            assert result.action_ids == []
+            assert result.evidence["unverified_profile_count"] == 1
+            assert result.evidence["profiles"]["public"]["state_conflict"] == "true"
+            assert result.evidence["profiles"]["public"]["state"] == before
+        duplicate = baseline + "Public Profile Settings:\nState : OFF\nState : Disabled\n"
+        result = FirewallCheck().run(Context(duplicate))
+        assert result.evidence["unverified_profile_count"] == 0
+        assert result.action_ids == ["firewall.ensure_enabled"]
 
     def test_skip_not_graded_in_score_and_displayed_coverage(self):
         only_ok = self._mk([Severity.OK])

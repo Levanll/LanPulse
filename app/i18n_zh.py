@@ -1012,6 +1012,9 @@ CATALOG: dict[str, str] = {
     "check.firewall.detail_no_state": "`netsh advfirewall show allprofiles` 输出中"
                                       "没有可解析的 State/状态 行。\n输出片段：{out}",
     "check.firewall.summary_all_off": "三个网络配置文件的防火墙全部关闭：{profiles}",
+    "check.firewall.state_unverified": "未核实",
+    "check.firewall.summary_partial_observed_off": "已确认关闭防火墙的配置：{profiles}；另有 {unknown_count} 个配置未核实。",
+    "check.firewall.summary_partial_without_off": "有 {unknown_count} 个防火墙配置未核实，无法确认总体状态。",
     "check.firewall.summary_part_off": "部分网络配置文件的防火墙已关闭：{profiles}",
     "check.firewall.summary_ok": "Windows 防火墙三个配置文件均处于开启状态",
     "check.firewall.advice.all_off": "在公共 Wi-Fi 下关闭防火墙会暴露共享端口，建议重新开启",
