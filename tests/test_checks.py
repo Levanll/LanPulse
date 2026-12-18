@@ -143,6 +143,12 @@ class TestConnectivityVerdicts:
         assert result.severity is Severity.OK
         assert result.summary_key == "check.connectivity.summary_ok"
 
+        from core.i18n import t
+        key = "check.connectivity.summary_ok"
+        assert result.evidence["tcp"] and result.evidence["elapsed_s"] >= 0
+        assert "TCP" in result.summary
+        assert "TCP" in t(key, **result.summary_args)
+
     def test_all_tcp_fail_is_critical(self, stub_probes, monkeypatch):
         def _fail(host, port, **kwargs):
             return _netprobe.TcpProbe(host=host, port=port, ok=False, error="refused")
@@ -150,6 +156,28 @@ class TestConnectivityVerdicts:
         monkeypatch.setattr(_netprobe, "tcp_connect", _fail)
         result = ConnectivityCheck().run(_SlowProfileCtx())
         assert result.severity is Severity.CRITICAL
+
+        from core.i18n import t
+
+        assert t("check.connectivity.advice.proxy_firewall") in result.advice
+        assert "TCP" in result.summary
+
+        monkeypatch.setattr(_netprobe, "ping", lambda name, **kw: _netprobe.PingStats(target=name))
+
+        no_ping = ConnectivityCheck().run(_SlowProfileCtx())
+        assert no_ping.severity is Severity.CRITICAL
+        assert no_ping.metrics[0].ok is None
+        assert t("check.connectivity.advice.wan") in no_ping.advice
+        assert "IPv4 ping" in t("check.connectivity.advice.wan")
+        monkeypatch.setattr(_netprobe, "resolve_timed",
+                            lambda name, **kw: _netprobe.ResolveProbe(name=name, ok=False))
+        result = ConnectivityCheck().run(_SlowProfileCtx())
+        assert result.severity is Severity.CRITICAL
+        assert result.metrics[0].ok is None
+        assert t("check.connectivity.advice.wan") not in result.advice
+        assert t("check.connectivity.advice.proxy_firewall") not in result.advice
+        assert result.action_ids == ["dns.flush_cache"]
+        assert "IPv4" in t("check.connectivity.problem.dns_fail")
 
     def test_unresolvable_dns_is_at_least_warn(self, stub_probes, monkeypatch):
         def _fail(name, **kwargs):
