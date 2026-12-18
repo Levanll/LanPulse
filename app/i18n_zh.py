@@ -488,7 +488,7 @@ CATALOG: dict[str, str] = {
     "metric.interface": "所在网卡",
     "metric.dns_count": "DNS 服务器数量",
     "metric.config_mode": "配置方式",
-    "metric.loopback_dns": "本机 DNS 监听",
+    "metric.loopback_dns": "本机回环 TCP 53",
     "metric.dns_route": "DNS 线路",
     "metric.dns_owner": "DNS 归属",
     "metric.dhcp_issued": "DHCP 下发",
@@ -767,8 +767,7 @@ CATALOG: dict[str, str] = {
     "check.dns_server.problem.no_dns": "网卡「{interface}」没有配置任何 IPv4 DNS 服务器，"
                                        "除 HOSTS 里写死的域名外都无法解析",
     "check.dns_server.problem.invalid_addr": "DNS 配置里有无效地址 {ip}",
-    "check.dns_server.problem.loopback": "DNS 指向本机回环地址 {ip}，"
-                                         "但本机 53 端口没有 DNS 服务在监听，解析请求会直接失败",
+    "check.dns_server.problem.loopback": "本机 {ip}:53 的 TCP 连接未成功，UDP 和 DNS 解析能力未验证",
     "check.dns_server.problem.too_many": "配置了 {n} 个 DNS 服务器，"
                                          "过多会拖慢解析失败时的切换",
     "check.dns_server.problem.overseas": "DNS 全部为境外公共服务器，"
@@ -777,16 +776,16 @@ CATALOG: dict[str, str] = {
     "check.dns_server.advice.restore_dhcp": "把 DNS 改为自动获取；"
                                             "若接的是公司/校园网，向网管确认内网 DNS 地址",
     "check.dns_server.advice.invalid_addr": "把 DNS 改为自动获取，或填公共 DNS（223.5.5.5）",
-    "check.dns_server.advice.loopback": "DNS 残留多见于卸载过的代理/加速软件；改为自动获取即可恢复",
     "check.dns_server.advice.too_many": "保留 2 个常用 DNS 即可",
     "check.dns_server.advice.overseas": "如感觉网页打开慢，可换成阿里 223.5.5.5 或腾讯 119.29.29.29",
     'metric.dns_servers_ipv4_count': 'IPv4 DNS 数量',
     'metric.dns_servers_ipv6': 'IPv6 DNS 地址',
     'check.dns_server.note.ipv6_unverified': '{interface}：仅显示配置，未测可达性',
+    'check.dns_server.summary_no_primary': '未识别主网卡，无法确认其 IPv4 DNS 配置',
     'check.dns_server.summary_ipv6_unverified': '未发现 IPv4 DNS；已发现 IPv6 DNS 配置，尚未验证可达性',
-    'check.dns_server.note.loopback_skipped': '已关闭探测，未检查本机 DNS {ip} 的监听状态',
-    "check.dns_server.note.loopback_on": "{ip}:53 有服务",
-    "check.dns_server.note.loopback_off": "{ip}:53 无服务",
+    "check.dns_server.note.loopback_skipped": "已关闭探测，未检查 {ip}:53 的 TCP 连接",
+    "check.dns_server.note.loopback_on": "已连接 {ip}:53 的 TCP 端口；未查询 DNS",
+    "check.dns_server.note.loopback_off": "未能连接 {ip}:53 的 TCP 端口；未检查 UDP",
     "check.dns_server.note.overseas": "国内直连境外 DNS 单次解析可能 100ms 以上",
     "check.dns_server.note.owner_custom": "其中 {n} 个非已知公共 DNS",
     "check.dns_server.note.owner_known": "全部为已知公共 DNS",

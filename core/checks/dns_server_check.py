@@ -4,8 +4,8 @@
 两者分工明确，避免同一个失败被两处重复报错。
 
 判定口径：
-  * 没有 DNS 服务器 → CRITICAL（域名一个都解析不了，网页全打不开）；
-  * DNS 指向回环 / 0.0.0.0 但没有本机 DNS 服务在监听 → WARN（典型残留配置）；
+  * 未识别主网卡 → SKIP；已识别主网卡但无可用 DNS 配置 → CRITICAL；
+  * DNS 指向无效地址 → WARN；回环地址的 TCP 局部检查只作提示；
   * 只配了境外公共 DNS → INFO（国内直连 8.8.8.8 常见 100~300ms，能通但慢）。
 """
 from __future__ import annotations
@@ -72,18 +72,8 @@ class DnsServerCheck:
         severity = Severity.OK
 
         adapters = ctx.adapters
-        # 以 CIM 采集结果为主（同一次快照），netsh 结果用于交叉验证与「静态/自动」判定。
-        netsh_map, netsh_static = _netsh_servers(ctx)
-        cim_servers = list(primary.dns_v4) if primary else []
         interface = primary.name if primary else t("value.no_primary_adapter")
-        observed_netsh = netsh_map.get(interface, [])
-        servers = cim_servers or observed_netsh
-        # IPv4 address DHCP origin cannot identify DNS configuration mode.
-        # If independent observations disagree, show addresses but not their source.
-        static = (netsh_static.get(interface) if primary and
-                  (not cim_servers or cim_servers == observed_netsh) else None)
-        # CIM already collects both families. Keep IPv6 separate from IPv4 repair
-        # inputs, and don't pick a primary route based on DNS presence.
+        # Keep IPv6 evidence separate; it is not an input for choosing a repair target.
         ipv6_configured = _ipv6_configured([primary] if primary else [a for a in adapters if a.up])
         for item in ipv6_configured:
             metrics.append(Metric(
@@ -95,6 +85,25 @@ class DnsServerCheck:
 
         metrics.append(Metric("metric.interface", interface,
                               primary.description if primary else t("common.none")))
+        if primary is None:
+            # No repair target is not evidence of no configured DNS.
+            key = "check.dns_server.summary_no_primary"
+            return CheckResult(
+                check_id=self.check_id, title=self.title, category=self.category,
+                severity=Severity.SKIP, summary=t(key), summary_key=key,
+                metrics=metrics, evidence={"interface": interface, "servers": [],
+                                           "ipv6_configured": ipv6_configured,
+                                           "primary_identified": False},
+            )
+
+        # Prefer the CIM snapshot; netsh is a cross-check and identifies the source.
+        netsh_map, netsh_static = _netsh_servers(ctx)
+        cim_servers = list(primary.dns_v4)
+        observed_netsh = netsh_map.get(interface, [])
+        servers = cim_servers or observed_netsh
+        # IPv4 DHCP origin is not DNS source. Disagreeing observers do not confirm it.
+        static = (netsh_static.get(interface)
+                  if not cim_servers or cim_servers == observed_netsh else None)
         count_metric = "metric.dns_servers_ipv4_count" if ipv6_configured else "metric.dns_count"
         metrics.append(Metric(count_metric, str(len(servers)),
                               t("sep.summary").join(servers) if servers
@@ -107,7 +116,7 @@ class DnsServerCheck:
         # 主网卡是 VPN/虚拟网卡时，dns.restore_dhcp 在修复层会被跳过（改了会破坏
         # 隧道配置）。检测项就不该把它挂成"可执行动作"，否则用户点了得到一条
         # 注定被跳过的修复项。
-        can_fix = primary is None or not getattr(primary, "is_virtual", False)
+        can_fix = not getattr(primary, "is_virtual", False)
 
         if not servers and ipv6_configured:
             return CheckResult(
@@ -164,19 +173,16 @@ class DnsServerCheck:
                                           t("check.dns_server.note.loopback_skipped", ip=ip), ok=None))
                     continue
                 listening = _loopback_dns_listening(ip)
-                if listening:
-                    severity = _worse(severity, Severity.INFO)
-                    metrics.append(Metric("metric.loopback_dns", t("status.yes"),
-                                          t("check.dns_server.note.loopback_on", ip=ip), ok=True))
-                else:
-                    severity = _worse(severity, Severity.WARN)
+                severity = _worse(severity, Severity.INFO)
+                # A TCP connection (or its failure) does not test DNS responses
+                # or UDP. Do not propose a configuration change from TCP alone.
+                if not listening:
                     problems.append(t("check.dns_server.problem.loopback", ip=ip))
-                    advice.append(t("check.dns_server.advice.loopback"))
-                    if can_fix:
-                        actions.append("dns.restore_dhcp")
-                    metrics.append(Metric("metric.loopback_dns", t("status.no"),
-                                          t("check.dns_server.note.loopback_off", ip=ip),
-                                          ok=False))
+                note = ("check.dns_server.note.loopback_on" if listening
+                        else "check.dns_server.note.loopback_off")
+                metrics.append(Metric("metric.loopback_dns",
+                                      t("status.yes" if listening else "status.no"),
+                                      t(note, ip=ip), ok=True if listening else None))
 
         # ---- 数量 ----
         if len(servers) > DNS_COUNT_OK_MAX:
@@ -364,7 +370,7 @@ def _is_ipv4_loopback(host: str) -> bool:
 
 
 def _loopback_dns_listening(host: str) -> bool:
-    """Check the exact configured IPv4 loopback address, never a remote target."""
+    """Test a TCP connection to the configured IPv4 loopback; no DNS query."""
     if not _is_ipv4_loopback(host):
         return False
     try:
