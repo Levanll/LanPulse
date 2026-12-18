@@ -1,7 +1,7 @@
 {
-  "version": "1.6.1",
+  "version": "1.6.2",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "网关检查不再仅因存在多条 IPv4 默认路由而报警或扣分。候选仍可查看，显示跃点数最低的候选不代表实际出口。实测告警保留，不改变选卡、探测目标、修复动作或公共 DNS 建议的适用范围。",
-  "notes_en": "The gateway check no longer warns or deducts points solely because several IPv4 default routes exist. It still shows the candidates: the entry with the lowest displayed metric is not verified egress. Measured warnings remain, and adapter selection, probe targets, repair actions, and when public DNS is recommended are unchanged.",
+  "notes_zh": "网关检查区分 IPv4 直连默认路由、确认未发现和无法确认。仅有直连路由时不误报缺少网关，不探测 0.0.0.0，也不把直连配置当成可达或实际出口。普通网关探测保留，公共 DNS 建议不会放宽。",
+  "notes_en": "The gateway check distinguishes on-link IPv4 default routes from missing or unverified routes. It no longer reports an on-link-only default as missing or probes 0.0.0.0, and it does not infer reachability or actual egress from the configuration. Regular gateway probes and safeguards on public DNS suggestions remain in place.",
   "mandatory": false
 }
