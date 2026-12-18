@@ -48,8 +48,8 @@ def _validate_servers(servers: Sequence[str]) -> list[str]:
 def _dns_snapshot(ctx: Any, alias: str) -> tuple[list[str], bool]:
     """带缓存的 DNS 现状读取（preview 与 backup 共用，避免重复调 netsh）。"""
     cached = getattr(ctx, "cached", None)
-    snapshot = (cached(f"repair:dns:{alias}", lambda: read_dns_config(alias))
-                if callable(cached) else read_dns_config(alias))
+    snapshot = (cached(f"repair:dns:{alias}", lambda: read_dns_config(alias, strict_source=True))
+                if callable(cached) else read_dns_config(alias, strict_source=True))
     if not snapshot[0] and not snapshot[1]:
         raise RuntimeError("无法确认原 DNS 模式和地址，拒绝修改")
     return snapshot
