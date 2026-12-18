@@ -74,7 +74,10 @@ class TestRootCause:
     def test_dhcp_failure_detected(self):
         results = [
             _r("ip", Severity.CRITICAL, "拿到 169.254.13.83",
-               metrics=[Metric("metric.ipv4", "169.254.13.83")]),
+               metrics=[Metric("metric.ipv4", "169.254.13.83")],
+               action_ids=["adapter.renew_dhcp"],
+               evidence={"primary": {"name": "LAN", "status": "Up", "dhcp": True,
+                                     "is_virtual": False}}),
             _r("adapter", Severity.WARN, "链路异常"),
         ]
         a = analyze(results)
@@ -83,6 +86,11 @@ class TestRootCause:
         rc = next(x for x in a.root_causes if x.rule_id == "dhcp_failed")
         assert rc.action_ids == ["adapter.renew_dhcp"]
         assert rc.confidence == "high"
+
+        # Legacy reports without mode or adapter identity cannot revive that recommendation.
+        results[0].evidence.pop("primary")
+        analysis = analyze(results)
+        assert [(c.rule_id,c.action_ids) for c in analysis.root_causes] == [("ipv4_link_local", [])]
 
     def test_hosts_hijack_detected(self):
         a = analyze([_r("hosts", Severity.CRITICAL, "2 条劫持记录", evidence={"hijacked": [{}, {}]})])

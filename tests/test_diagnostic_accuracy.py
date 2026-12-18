@@ -359,10 +359,20 @@ def test_checks_do_not_offer_primary_mutations_for_virtual_adapter():
     r_adapter = AdapterCheck().run(adapter_ctx)
     assert r_adapter.severity == Severity.CRITICAL and not r_adapter.action_ids
 
-    physical = pw.AdapterInfo(name="LAN", ipv4=["169.254.9.9"], prefix_len=16)
-    r_physical = AdapterCheck().run(
-        SimpleNamespace(primary=physical, adapters=[physical], allow_probe=False))
-    assert r_physical.action_ids == ["adapter.renew_dhcp"]
+    from core.rootcause import suggested_repair_actions
+
+    for dhcp, is_virtual, expected in ((True, False, ["adapter.renew_dhcp"]),
+                                      (False, False, []), (None, False, []),
+                                      (True, True, [])):
+        primary = pw.AdapterInfo(name="LAN", status="Up", dhcp=dhcp, is_virtual=is_virtual,
+                                 ipv4=["169.254.9.9"], prefix_len=16)
+        ctx = SimpleNamespace(primary=primary, adapters=[primary], allow_probe=False)
+        results = [AdapterCheck().run(ctx), IpConfigCheck().run(ctx)]
+        assert all(r.severity is Severity.CRITICAL and r.action_ids == expected for r in results)
+        assert analyze(results).actions() == expected
+        assert suggested_repair_actions(DiagnosticReport(results=results)) == expected
+    no_primary = IpConfigCheck().run(SimpleNamespace(primary=None, adapters=[], allow_probe=False))
+    assert not no_primary.action_ids
 
 
 def test_plan_skips_virtual_primary_actions_and_keeps_the_rest(tmp_path):

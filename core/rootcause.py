@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
+from .dhcp_suggestions import can_suggest_ipv4_renew
 from .models import CheckResult, DiagnosticReport, Severity
 
 
@@ -147,6 +148,9 @@ def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
     seen: dict[str, None] = {}
     for result in report.problems():
         for action in result.action_ids:
+            if (action == "adapter.renew_dhcp"
+                    and (result.failed or not can_suggest_ipv4_renew(result.evidence.get("primary")))):
+                continue
             if (result.check_id == "dns_resolve" and action == "dns.set_public"
                     and (not allow_slow_dns_switch or result.failed or result.evidence.get("hijacked"))):
                 continue
@@ -273,29 +277,31 @@ def _rule_gateway_poor(results: dict[str, CheckResult]) -> RootCause | None:
 def _rule_dhcp_failed(results: dict[str, CheckResult]) -> RootCause | None:
     ip = results.get("ip")
     adapter = results.get("adapter")
-    affected: list[str] = []
+    affected: list[CheckResult] = []
     evidence: list[str] = []
     for r in (ip, adapter):
-        if r is None:
+        if r is None or r.failed:
             continue
         for m in r.metrics:
             if m.name == "metric.ipv4" and str(m.value).startswith("169.254."):
-                if r.check_id not in affected:
-                    affected.append(r.check_id)
+                if r not in affected:
+                    affected.append(r)
                 evidence.append(f"{m.name}: {m.value}")
     if not affected:
         return None
+    can_renew = all(can_suggest_ipv4_renew(r.evidence.get("primary"))
+                    and "adapter.renew_dhcp" in r.action_ids for r in affected)
     return RootCause(
-        rule_id="dhcp_failed",
+        rule_id="dhcp_failed" if can_renew else "ipv4_link_local",
         title_key="rootcause.dhcp_failed.title",
         impact_key="rootcause.dhcp_failed.impact",
-        advice_key="rootcause.dhcp_failed.advice",
+        advice_key="check.ip.advice.apipa" if can_renew else "rootcause.dhcp_failed.advice",
         confidence=Confidence.HIGH,
         evidence=evidence[:3],
-        excluded=["这不是 DNS 或 MTU 问题：地址本身就是无效的"],
-        action_ids=["adapter.renew_dhcp"],
-        check_ids=affected,
-        weight=98,       # 完全上不了网，优先级极高
+        excluded=[],
+        action_ids=["adapter.renew_dhcp"] if can_renew else [],
+        check_ids=[r.check_id for r in affected],
+        weight=98,
     )
 
 

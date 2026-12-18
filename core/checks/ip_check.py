@@ -14,6 +14,7 @@ import ipaddress
 
 from ..context import DiagnosticContext
 from ..i18n import t
+from ..dhcp_suggestions import can_suggest_ipv4_renew
 from ..i18n_args import resolve_args as _resolve_args
 from ..models import CheckResult, Metric, Severity
 
@@ -74,14 +75,13 @@ class IpConfigCheck:
                 metrics=[Metric("metric.up_adapters", str(len(up)),
                                 t("check.ip.note.up_adapters", n=len(adapters)))],
                 advice=[t("check.ip.advice.connect")],
-                action_ids=["adapter.renew_dhcp"],
+                action_ids=[],
                 evidence={"adapters": [a.to_dict() for a in adapters], "primary": None},
             )
 
         ip = primary.primary_ipv4
         prefix = primary.prefix_len
-        # 主网卡是 VPN/虚拟网卡时，renew_dhcp 在修复层会被跳过；检测项同样不挂它。
-        can_renew = not getattr(primary, "is_virtual", False)
+        can_renew = can_suggest_ipv4_renew(primary)
         metrics.append(Metric("metric.current_adapter", primary.name, primary.description))
         metrics.append(Metric("metric.acquire_mode",
                               t("value.dhcp_auto") if primary.dhcp else t("value.static_manual"),
@@ -91,14 +91,14 @@ class IpConfigCheck:
         if not ip:
             severity = Severity.CRITICAL
             problems.append(t("check.ip.problem.no_ipv4", name=primary.name))
-            advice.append(t("check.ip.advice.regain"))
+            advice.append(t("check.ip.advice.regain" if can_renew else "rootcause.dhcp_failed.advice"))
             if can_renew:
                 actions.append("adapter.renew_dhcp")
             metrics.append(Metric("metric.ipv4", t("common.none"), ok=False))
         elif ip.startswith(APIPA_PREFIX):
             severity = Severity.CRITICAL
             problems.append(t("check.ip.problem.apipa", ip=ip))
-            advice.append(t("check.ip.advice.apipa"))
+            advice.append(t("check.ip.advice.apipa" if can_renew else "rootcause.dhcp_failed.advice"))
             if can_renew:
                 actions.append("adapter.renew_dhcp")
             metrics.append(Metric("metric.ipv4", f"{ip}/{prefix}",
