@@ -62,10 +62,12 @@ class TestDiagnosticReport:
         ids = [r.check_id for r in rep.problems()]
         assert ids == ["c2", "c3"]
 
-    def test_skip_not_graded_in_score(self):
+    def test_skip_not_graded_in_score_and_displayed_coverage(self):
         only_ok = self._mk([Severity.OK])
         with_skip = self._mk([Severity.OK, Severity.SKIP])
         assert only_ok.score == with_skip.score
+        _assert_dashboard_coverage()
+        _assert_status_score_coverage()
 
     def test_serialization_roundtrip(self):
         rep = self._mk([Severity.WARN])
@@ -518,3 +520,97 @@ class TestUpdatePrivacyBoundary:
 
         assert DEFAULTS["check_updates"] is False
         assert DEFAULTS["update_prompt_seen"] is False
+
+
+def _result(severity, *, error=""):
+    return CheckResult(check_id="test", title="Synthetic", category="Lab",
+                       summary="", severity=severity, error=error)
+
+
+def _assert_dashboard_coverage():
+    from PySide6.QtCore import QObject, Signal
+    from PySide6.QtWidgets import QApplication
+    from app.ui.pages.dashboard import DashboardPage
+    from core.i18n import get_language, set_language, t
+
+    class _State(QObject):
+        report_changed = Signal(object)
+
+        def __init__(self):
+            super().__init__()
+            self.action_reads = 0
+
+        def suggested_actions(self):
+            self.action_reads += 1
+            return []
+
+    app = QApplication.instance() or QApplication(["dashboard-coverage", "-platform", "offscreen"])
+    language = get_language()
+    state = _State()
+    page = DashboardPage(state)
+    try:
+        for results, assessed, problems, score in [
+            ([], 0, 0, 0),
+            ([_result(Severity.SKIP), _result(Severity.SKIP, error="mock timeout")], 0, 0, 0),
+            ([_result(Severity.OK), _result(Severity.SKIP)], 1, 0, 100),
+            ([_result(Severity.CRITICAL), _result(Severity.SKIP)], 1, 1, 55),
+            ([_result(Severity.INFO)], 1, 0, 96),
+        ]:
+            report = DiagnosticReport(results=results)
+            set_language("en")
+            state.report_changed.emit(report)
+            reads = state.action_reads
+            for locale in ("en", "zh"):
+                set_language(locale)
+                page.retranslate()
+                unavailable = len(results) - assessed
+                if not assessed:
+                    expected = t("dashboard.coverage_unavailable", n=unavailable)
+                    assert page.gauge._sev == "skip"
+                elif unavailable:
+                    expected = t("dashboard.coverage_partial", n=assessed, k=unavailable, m=problems)
+                    assert page.gauge._caption == t("dashboard.assessed_score")
+                else:
+                    expected = t("dashboard.coverage_full", n=assessed)
+                assert page.headline.text() == expected
+                assert page.btn_fix.isEnabled() is False
+            assert state.action_reads == reads
+            assert report.evaluated_count == assessed
+            assert report.score == score
+    finally:
+        page.close()
+        page.deleteLater()
+        app.processEvents()
+        set_language(language)
+
+
+def _assert_status_score_coverage():
+    from app.ui.main_window import MainWindow
+    from core.i18n import t
+
+    class Surface:
+        status_chip = None
+
+        def __init__(self):
+            self.status_chip = self
+
+        def _set_status(self, text):
+            self.status = text
+
+        def setText(self, text):
+            self.label = text
+
+        def setStyleSheet(self, stylesheet):
+            pass
+
+    for results, key in [
+        ([_result(Severity.SKIP, error="mock timeout")], "dashboard.status_no_score"),
+        ([_result(Severity.INFO), _result(Severity.SKIP)], "dashboard.status_partial_score"),
+        ([_result(Severity.OK)], "dashboard.status_score"),
+    ]:
+        report = DiagnosticReport(results=results)
+        target = Surface()
+        MainWindow._render_scan_status(target, report)
+        assert target.label == t(key, score=report.score)
+        assert target.status == t("dashboard.status_coverage", n=report.evaluated_count,
+                                   k=len(results) - report.evaluated_count)

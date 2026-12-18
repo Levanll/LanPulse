@@ -621,9 +621,16 @@ class MainWindow(QMainWindow):
         self.start_scan()
 
     def _render_scan_status(self, report) -> None:
-        self._set_status(f"体检完成｜{len(report.results)} 项｜健康分 {report.score}")
-        self.status_chip.setText(f"健康分 {report.score}")
-        c = T.ACCENT if report.score >= 85 else (T.WARN if report.score >= 60 else T.DANGER)
+        evaluated = report.evaluated_count
+        unavailable = len(report.results) - evaluated
+        self._set_status(t("dashboard.status_coverage", n=evaluated, k=unavailable))
+        if not evaluated:
+            score_label, c = t("dashboard.status_no_score"), T.TEXT_DIM
+        else:
+            key = "dashboard.status_partial_score" if unavailable else "dashboard.status_score"
+            score_label = t(key, score=report.score)
+            c = T.ACCENT if report.score >= 85 else (T.WARN if report.score >= 60 else T.DANGER)
+        self.status_chip.setText(score_label)
         self.status_chip.setStyleSheet(
             f"color:{c};font-size:9pt;border:1px solid {c};border-radius:9px;padding:3px 11px;"
         )

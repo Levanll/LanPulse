@@ -114,7 +114,7 @@ class HealthGauge(QWidget):
 
         # 3) 进度弧（渐变）
         span = -270.0 * max(0.0, min(1.0, self._score / 100.0))
-        if abs(span) > 0.5:
+        if self._sev != "skip" and abs(span) > 0.5:
             grad = QConicalGradient(rect.center(), 225)
             c1 = QColor(color)
             c2 = QColor(T.CYAN)
@@ -130,7 +130,8 @@ class HealthGauge(QWidget):
         f = QFont("Consolas", 34, QFont.Weight.Bold)
         p.setFont(f)
         num_rect = QRectF(rect.center().x() - side / 2, rect.center().y() - 34, side, 48)
-        p.drawText(num_rect, Qt.AlignmentFlag.AlignCenter, str(int(round(self._score))))
+        score_text = "—" if self._sev == "skip" else str(int(round(self._score)))
+        p.drawText(num_rect, Qt.AlignmentFlag.AlignCenter, score_text)
 
         # 5) 分数标签
         p.setFont(ui_font(8))
