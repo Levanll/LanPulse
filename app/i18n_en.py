@@ -299,6 +299,9 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "backup.warn": "Rollback restores only the items recorded in the backup; changes you made "
                    "to the system afterwards are left untouched.",
+    "backup.restore_unavailable": "This backup contains no restorable items",
+    "backup.confirm_cancel": "Cancel",
+    "backup.confirm_hosts_created": "This will undo the recreated HOSTS file while keeping a copy of the template. If the file has changed, this item will be skipped.",
     "backup.pick_hint": "Select a backup on the left to see details",
     "backup.count": "{n} backup session(s)",
     "backup.col_time": "Time",

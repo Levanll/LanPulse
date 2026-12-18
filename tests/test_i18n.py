@@ -110,6 +110,7 @@ class TestResultRetranslation:
         assert "value.static" not in zh
         assert "value.static" not in en
         self._check_audit_page_language_switch(monkeypatch)
+        self._check_backup_language_switch(monkeypatch)
 
     def _check_audit_page_language_switch(self, monkeypatch):
         from PySide6.QtCore import QObject, Qt, Signal
@@ -170,6 +171,83 @@ class TestResultRetranslation:
                 assert page.table.item(0, 3).text() == (i18n.t(severity) if severity else "—")
             assert not page.audit_detail.toPlainText()
             assert reads == [300]  # Retranslation must not reread local audit data.
+        finally:
+            if page is not None:
+                page.close()
+                page.deleteLater()
+                app.processEvents()
+            i18n.set_language(orig)
+
+    def _check_backup_language_switch(self, monkeypatch):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        from PySide6.QtCore import QObject, Qt, Signal
+        from PySide6.QtWidgets import QApplication, QMessageBox
+        from app.ui.pages.backup import BackupPage
+        from core.backup import BackupItem, BackupSession
+
+        class State(QObject):
+            backups_changed = Signal()
+
+        app = QApplication.instance() or QApplication(["backup-language-test", "-platform", "offscreen"])
+        state = State()
+        restored = BackupSession("synthetic-restored", 1_700_000_000, "repair", "<synthetic folder>",
+                                 note="Synthetic note", restored_at=1_700_000_500)
+        restorable = BackupSession("synthetic-hosts", 1_700_000_001, "repair", "<synthetic folder>",
+                                   host="<synthetic host>", items=[
+                                       BackupItem("sample", "hosts", "<synthetic item>",
+                                                  {"created_file": True}),
+                                   ])
+        state.store = SimpleNamespace(list_sessions=Mock(return_value=[restored, restorable]))
+        orig = i18n.get_language()
+        page = None
+        emitted = []
+        shown = []
+        decision = QMessageBox.StandardButton.No
+
+        def fake_exec(box):
+            shown.append((box.windowTitle(), box.text(), box.defaultButton().text(), box.textFormat()))
+            return decision
+
+        monkeypatch.setattr(QMessageBox, "exec", fake_exec)
+        try:
+            i18n.set_language("zh")
+            page = BackupPage(state)
+            page.request_rollback.connect(emitted.append)
+            assert not page.btn_rollback.isEnabled()
+            page.table.selectRow(1)
+            for language in ("en", "zh"):
+                i18n.set_language(language)
+                page.retranslate()
+                assert page.table.horizontalHeaderItem(0).text() == i18n.t("backup.col_time")
+                assert page.count_label.text() == i18n.t("backup.count", n=2)
+                assert page.table.selectionModel().selectedRows()[0].row() == 1
+                assert page._current_session() is restorable
+                assert i18n.t("backup.host") in page.detail.toPlainText()
+                assert "<synthetic host>" in page.detail.toPlainText()
+                assert "<synthetic item>" in page.detail.toPlainText()
+                assert page.btn_rollback.isEnabled()
+                page._do_rollback()
+                title, body, default, fmt = shown[-1]
+                assert title == i18n.t("backup.confirm_title")
+                assert default == i18n.t("backup.confirm_cancel")
+                assert fmt == Qt.TextFormat.PlainText
+                assert i18n.t("backup.confirm_hosts_created") in body
+                assert i18n.t("backup.confirm_tail") in body
+                assert not emitted
+            decision = QMessageBox.StandardButton.Yes
+            page._do_rollback()
+            assert emitted == ["synthetic-hosts"]
+            state.store.list_sessions.assert_called_once_with()
+            state.store.list_sessions.return_value = []
+            page.refresh()
+            assert i18n.t("backup.empty_title") in page.detail.toPlainText()
+            assert not page.btn_rollback.isEnabled()
+            i18n.set_language("en")
+            page.retranslate()
+            assert i18n.t("backup.empty_title") in page.detail.toPlainText()
+            assert not page.btn_rollback.isEnabled()
+            assert state.store.list_sessions.call_count == 2
         finally:
             if page is not None:
                 page.close()

@@ -284,6 +284,9 @@ CATALOG: dict[str, str] = {
     # 备份页
     # ------------------------------------------------------------------ #
     "backup.warn": "回滚只会还原备份中记录的项目，不会影响备份之后你对系统做的其它修改。",
+    "backup.restore_unavailable": "该备份无可恢复内容",
+    "backup.confirm_cancel": "取消",
+    "backup.confirm_hosts_created": "将撤销本次重建的 HOSTS，保留模板副本。若文件已变更则停止该项。",
     "backup.pick_hint": "选择左侧备份查看详情",
     "backup.count": "共 {n} 个备份会话",
     "backup.col_time": "时间",
