@@ -1,7 +1,7 @@
 """检测单元：默认网关与路由表。
 
-「能上内网、上不了外网」最常见的原因就是默认路由缺失，或被 VPN / 虚拟网卡抢走。
-这里只读地解析 `route print -4`，再用 ping 量一次网关 RTT。
+只读地解析 `route print -4`，区分网关、直连与未确认的默认路由。
+启用探测时，仅对可用的 IPv4 网关测量 RTT。
 
 关于 ping 网关失败：大量家用路由器与安全网关默认禁 ICMP，ping 不通不代表链路坏。
 因此网关 ping 失败只给 INFO，绝不给 WARN——把「路由器不回 ping」误报成故障，
@@ -10,10 +10,9 @@
 from __future__ import annotations
 
 import ipaddress
-import re
+from dataclasses import dataclass, field
 from typing import Any
 
-from .. import platform_win as pw
 from ..context import DiagnosticContext
 from ..i18n import t
 from ..models import CheckResult, Metric, Severity
@@ -26,8 +25,8 @@ GW_RTT_SLOW_MS = 100.0
 ROUTE_METRIC_HIGH = 100
 
 _DEFAULT_DEST = "0.0.0.0"
-_ROW_RE = re.compile(
-    r"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+(\d{1,3}(?:\.\d{1,3}){3})\s+(\S+)\s+(\S+)\s+(\d+)\s*$")
+_ON_LINK_NAMES = frozenset(("on-link", "在链路上"))
+_PERSISTENT_HEADINGS = frozenset(("persistent routes", "永久路由", "永久性路由", "持久路由"))
 
 
 # Read only the local active table. Filter after the query so a host simply
@@ -122,12 +121,18 @@ class GatewayCheck:
 
         ipv6_routes = _observe_ipv6_default_routes(ctx)
         rc, out = ctx.cmd(("route", "print", "-4"), timeout=15)
-        routes = parse_default_routes(out)
+        ipv4 = _inspect_ipv4_routes(out) if rc == 0 else _IPv4Routes()
+        routes = ipv4.gateways
         metrics.append(Metric(
-            "metric.route_count", str(len(routes)),
-            t("check.gateway.note.route_count") if rc == 0
-            else t("check.gateway.note.route_count_fail"),
-            ok=bool(routes) and rc == 0))
+            "metric.route_count",
+            str(len(routes) + ipv4.on_link) if ipv4.observed and not ipv4.unparsed_default else "?",
+            t("check.gateway.note.route_count") if ipv4.observed and not ipv4.unparsed_default
+            else t("check.gateway.note.route_count_fail") if rc != 0
+            else t("check.gateway.summary_ipv4_unknown"),
+            ok=(True if routes and not ipv4.unparsed_default else False if ipv4.absent else None)))
+        if ipv4.on_link:
+            metrics.append(Metric("metric.ipv4_on_link_routes", str(ipv4.on_link),
+                                  t("check.gateway.summary_ipv4_on_link"), ok=None))
         metrics.append(_ipv6_route_metric(ipv6_routes))
 
         if primary is not None:
@@ -150,16 +155,26 @@ class GatewayCheck:
                           "ipv6_default_routes": ipv6_routes},
             )
 
-        # ---- 默认路由缺失 ----
         poor_link = False
-        if not routes and not (primary and primary.gateway):
+        unverified_key = ""
+        adapter_gateway = primary.gateway if primary else ""
+        adapter_fallback = (_is_ipv4_gateway(adapter_gateway)
+                            and not (ipv4.on_link or ipv4.unparsed_default))
+        if not routes and not (ipv4.absent or adapter_fallback):
+            # 直连条目没有可探测下一跳；无法解读的表也不是“无路由”。
+            severity = Severity.SKIP
+            unverified_key = ("check.gateway.summary_ipv4_on_link"
+                              if ipv4.on_link and not ipv4.unparsed_default
+                              else "check.gateway.summary_ipv4_unknown")
+            evidence_gw = ""
+        elif ipv4.absent and not adapter_fallback:
             severity = Severity.CRITICAL
             problems.append(t("check.gateway.problem.no_route"))
             advice.append(t("check.gateway.advice.no_route"))
             evidence_gw = ""
         else:
             best = min(routes, key=lambda r: r["metric"]) if routes else None
-            gateway = (best or {}).get("gateway") or (primary.gateway if primary else "")
+            gateway = (best or {}).get("gateway") or adapter_gateway
             evidence_gw = gateway
             if best is not None:
                 metrics.append(Metric(
@@ -183,7 +198,7 @@ class GatewayCheck:
                     ok=None))
 
             # ---- 网关 RTT ----
-            if ctx.allow_probe and gateway and pw.is_valid_ipv4(gateway):
+            if ctx.allow_probe and _is_ipv4_gateway(gateway):
                 stats = _netprobe.ping(gateway, count=2, wait_ms=1000, timeout=6)
                 rtt = stats.rtt_avg_ms
                 latency = Metric(
@@ -228,8 +243,15 @@ class GatewayCheck:
             t("check.gateway.detail.route", gw=r["gateway"],
               interface=r["interface"], metric=r["metric"])
             for r in routes
-        ] or [t("check.gateway.detail.no_route")]
-        ok_key, ok_args = _ok_summary(evidence_gw, len(routes))
+        ]
+        if ipv4.on_link:
+            detail_lines.append(t("check.gateway.summary_ipv4_on_link"))
+        if ipv4.unparsed_default or not ipv4.observed:
+            detail_lines.append(t("check.gateway.summary_ipv4_unknown"))
+        if not detail_lines:
+            detail_lines.append(t("check.gateway.detail.no_route"))
+        ok_key, ok_args = ((unverified_key, {}) if unverified_key
+                           else _ok_summary(evidence_gw, len(routes)))
         summary_text = (t("sep.summary").join(problems) if problems
                         else t(ok_key, **ok_args))
         return CheckResult(
@@ -246,6 +268,9 @@ class GatewayCheck:
             action_ids=[],
             evidence={
                 "default_routes": routes,
+                "ipv4_default_table_observed": ipv4.observed,
+                "ipv4_on_link_count": ipv4.on_link,
+                "ipv4_unparsed_default": ipv4.unparsed_default,
                 "ipv6_default_routes": ipv6_routes,
                 "gateway": evidence_gw,
                 "poor_link": poor_link,
@@ -255,31 +280,69 @@ class GatewayCheck:
         )
 
 
-def parse_default_routes(text: str) -> list[dict]:
-    """从 route print -4 输出里抽取默认路由（0.0.0.0/0.0.0.0）。
+@dataclass
+class _IPv4Routes:
+    gateways: list[dict] = field(default_factory=list)
+    on_link: int = 0
+    observed: bool = False
+    unparsed_default: bool = False
 
-    输出可能是中文表头（网络目标/网络掩码/网关/接口/跃点数），但数据行格式固定，
-    因此按列解析而不依赖表头文字。
-    """
-    routes: list[dict] = []
+    @property
+    def absent(self) -> bool:
+        return self.observed and not (self.gateways or self.on_link or self.unparsed_default)
+
+
+def _ipv4_address(value: object) -> ipaddress.IPv4Address | None:
+    if isinstance(value, str):
+        try:
+            return ipaddress.IPv4Address(value)
+        except ValueError:
+            pass
+    return None
+
+
+def _is_ipv4_gateway(value: object) -> bool:
+    address = _ipv4_address(value)
+    return address is not None and not address.is_unspecified
+
+
+def _is_metric(value: str) -> bool:
+    return 0 < len(value) <= 10 and value.isascii() and value.isdecimal()
+
+
+def _inspect_ipv4_routes(text: str) -> _IPv4Routes:
+    """Active IPv4 rows have five columns; persistent rows lack the interface column."""
+    result = _IPv4Routes()
     for line in text.splitlines():
-        m = _ROW_RE.match(line)
-        if not m:
+        if line.strip().rstrip(":：").casefold() in _PERSISTENT_HEADINGS:
+            # Only ignore entries after a recognized persistent-section heading.
+            break
+        parts = line.split()
+        is_default = parts[:2] == [_DEFAULT_DEST, "0.0.0.0"]
+        if len(parts) != 5:
+            result.unparsed_default |= is_default
             continue
-        dest, mask, gateway, interface, metric = m.groups()
-        if dest != _DEFAULT_DEST or mask != "0.0.0.0":
+        dest, mask, gateway, interface, metric = parts
+        hop = _ipv4_address(gateway)
+        on_link = gateway.casefold() in _ON_LINK_NAMES or (hop is not None and hop.is_unspecified)
+        if not (on_link or hop is not None) or not _is_metric(metric) or any(
+                _ipv4_address(value) is None for value in (dest, mask, interface)):
+            result.unparsed_default |= is_default
             continue
-        if gateway.lower() in ("on-link", "在链路上"):
+        result.observed = True
+        if not is_default:
             continue
-        if not pw.is_valid_ipv4(gateway):
-            continue
-        routes.append({
-            "gateway": gateway,
-            "interface": interface,
-            "metric": int(metric),
-        })
-    routes.sort(key=lambda r: r["metric"])
-    return routes
+        if on_link:
+            result.on_link += 1
+        else:
+            result.gateways.append({"gateway": gateway, "interface": interface, "metric": int(metric)})
+    result.gateways.sort(key=lambda r: r["metric"])
+    return result
+
+
+def parse_default_routes(text: str) -> list[dict]:
+    """Return active IPv4 default routes with a usable gateway, not on-link rows."""
+    return _inspect_ipv4_routes(text).gateways
 
 
 def _worse(current: Severity, candidate: Severity) -> Severity:

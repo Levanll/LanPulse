@@ -805,6 +805,9 @@ CATALOG: dict[str, str] = {
     "check.gateway.advice.gw_slow": "On wired networks check the cable and connector; on Wi-Fi "
                                     "move closer to the router or use 5GHz",
     "check.gateway.note.route_count": "0.0.0.0/0 entries in route print -4",
+    "metric.ipv4_on_link_routes": "On-link IPv4 default routes",
+    "check.gateway.summary_ipv4_on_link": "An on-link IPv4 default route was found; reachability and actual egress are unverified",
+    "check.gateway.summary_ipv4_unknown": "IPv4 default routes could not be confirmed; this does not mean they are absent",
     "metric.ipv6_default_routes": "IPv6 default-route candidates",
     "check.gateway.note.ipv6_unavailable": "Could not read IPv6 default-route candidates",
     "check.gateway.note.ipv6_observation": "Routing-table observation, not verified egress or reachability.",
