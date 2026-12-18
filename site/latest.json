@@ -1,7 +1,7 @@
 {
-  "version": "1.6.13",
+  "version": "1.6.14",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "体检首页、状态栏和报告现在区分已评估与未评估。没有可用结果时不显示健康分；部分结果注明评分只基于已评估项。HTML 和 TXT 导出也标明覆盖范围；原有评分规则、JSON 格式和修复流程不变。",
-  "notes_en": "The dashboard, status bar, and reports distinguish assessed checks from those that could not be assessed. No score is shown when no results are usable, and a partial score is marked as based on assessed checks only. HTML and TXT exports show coverage too. Scoring rules, the JSON format, and repair behavior are unchanged.",
+  "notes_zh": "Windows 防火墙状态缺失、无法识别或互相矛盾时，标为未核实，不再误报全部关闭或建议全局启用。读取 TCP/IP 参数失败时，也不再判定协议栈损坏或建议重置。明确读到的关闭状态和受限的 TCP 自动调节仍会提示；修复执行、备份与回滚不变。",
+  "notes_en": "Missing, unrecognized, or conflicting Windows Firewall states are reported as unverified, not as all profiles disabled. A failed TCP/IP settings read no longer implies stack damage or recommends a reset. Confirmed disabled profiles and explicitly restricted TCP auto-tuning remain visible. Repair execution, backups, and rollback are unchanged.",
   "mandatory": false
 }
