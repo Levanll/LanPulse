@@ -1,7 +1,7 @@
 {
-  "version": "1.6.11",
+  "version": "1.6.12",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "报告摘要、审计筛选和备份详情随界面切换中英文，回滚确认也会以当前语言说明风险，并仍默认取消。切换语言保留筛选和当前选择，不重新读取审计或备份。已保存的日志内容和备份标签原样保留，修复和回滚流程不变。",
-  "notes_en": "The report summary, audit filters, backup details, and rollback confirmation now follow the interface language. The confirmation still explains the risks and defaults to Cancel. Switching languages preserves filters and selection without rereading audit or backup data. Stored log messages and backup labels are unchanged, as are repair and rollback procedures.",
+  "notes_zh": "诊断报告为空或取消选择时，不再保留上一项的详情。切换语言会保留所选检查项，不重新检测。DNS 页面区分未核实和确认未配置，并显示已读取的 IPv6 DNS 地址；显示配置不代表 DNS 已能解析。不改变网络修复或回滚流程。",
+  "notes_en": "Diagnostic details now clear when the report is empty or no check is selected. Switching languages preserves the selected check without rerunning diagnostics. The DNS page distinguishes unverified settings from confirmed empty settings and displays observed IPv6 DNS addresses without implying DNS resolution works. Network repair and rollback are unchanged.",
   "mandatory": false
 }
