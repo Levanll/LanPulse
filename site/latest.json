@@ -1,7 +1,7 @@
 {
-  "version": "1.5.1",
+  "version": "1.5.2",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "关闭探测时，跳过 PAC 和本机 DNS 监听检查，不把未检查误判成故障。启用探测时，远程、映射或不明确的文件 PAC 地址标为未验证，避免误报本地文件缺失。",
-  "notes_en": "When probing is off, PAC and local DNS listener checks are skipped rather than reported as failures. With probing enabled, remote, mapped, or ambiguous file PAC paths are reported as unverified instead of missing local files.",
+  "notes_zh": "DNS 配置检查单独显示 Windows 已配置的 IPv6 DNS。仅发现 IPv6 配置时显示未验证，不再误报无 DNS、扣健康分或建议恢复 IPv4 DHCP。启用探测时，本机 IPv4 回环 DNS 检查使用实际配置的地址。",
+  "notes_en": "The DNS configuration check shows configured IPv6 DNS addresses separately. If it sees only IPv6 DNS, it reports reachability as unverified rather than claiming DNS is missing, lowering the score, or suggesting an IPv4 DHCP reset. With probing enabled, the IPv4 loopback DNS listener check uses the actual configured address.",
   "mandatory": false
 }
