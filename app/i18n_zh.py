@@ -890,8 +890,12 @@ CATALOG: dict[str, str] = {
     "check.proxy.detail_skip": "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\"
                                "Internet Settings 读取失败。"
                                "该键通常任何账户都可读，失败多为注册表被安全软件保护。",
-    "check.proxy.summary_direct": "未使用系统代理，网络直连（正常）",
-    "check.proxy.summary_auto_only": "系统代理已关闭，仅使用自动配置脚本",
+    "check.proxy.winhttp_unverified": "未核实传统 WinHTTP 代理",
+    "check.proxy.summary_winhttp_unverified": "用户手动代理未启用，但传统 WinHTTP 设置未核实",
+    "check.proxy.summary_winhttp_configured": "用户手动代理未启用；传统 WinHTTP 已配置代理",
+    "check.proxy.summary_winhttp_status_unverified": "已读取用户代理设置；传统 WinHTTP 未核实",
+    "check.proxy.summary_direct": "用户手动代理未启用；传统 WinHTTP 显示直连",
+    "check.proxy.summary_auto_only": "用户手动代理未启用且已设自动配置脚本；传统 WinHTTP 显示直连",
     "check.proxy.summary_ok": "系统代理已启用且对应服务在监听，配置正常",
     "check.proxy.problem.pac_fail": "PAC 自动配置脚本不可访问：{url}",
     "check.proxy.problem.dead": "系统代理指向本机 {addrs}，但该端口没有任何程序在监听；"
