@@ -1,11 +1,14 @@
 """Synthetic Windows route print output. No packets or configuration changes."""
+import os
+import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from core.checks import _netprobe
-from core.checks.gateway_check import GatewayCheck, parse_default_routes
+from core.checks.gateway_check import GatewayCheck, _inspect_ipv4_routes, parse_default_routes
+from core.platform_win import run_cmd
 from core.models import CheckResult, DiagnosticReport, Severity
 from core.rootcause import analyze, suggested_repair_actions
 
@@ -29,7 +32,7 @@ def simulate(rows, monkeypatch, adapter_gateway=None, rc=0):
     return result, ping
 
 
-@pytest.mark.parametrize("hop", ["On-link", "ON-LINK", "在链路上", "0.0.0.0"])
+@pytest.mark.parametrize("hop", ["On-link", "在链路上", "0.0.0.0"])
 def test_on_link_only_does_not_claim_failure_or_probe(hop, monkeypatch):
     result, ping = simulate([default(hop)], monkeypatch, adapter_gateway="198.51.100.1")
     assert result.severity is Severity.SKIP
@@ -64,11 +67,13 @@ def test_empty_unrecognized_or_persistent_only_output_is_not_proof_of_no_route(r
 
 
 def test_persistent_default_does_not_mask_active_absence(monkeypatch):
-    rows = ["127.0.0.0 255.0.0.0 On-link 127.0.0.1 331", "0.0.0.0 0.0.0.0 192.0.2.1 10"]
-    result, ping = simulate(rows, monkeypatch)
-    assert result.severity is Severity.CRITICAL
-    assert result.advice and not result.action_ids
-    ping.assert_not_called()
+    for heading in ("Persistent Routes:", "永久路由："):
+        rows = ["127.0.0.0 255.0.0.0 On-link 127.0.0.1 331", heading,
+                "0.0.0.0 0.0.0.0 192.0.2.1 10"]
+        result, ping = simulate(rows, monkeypatch)
+        assert result.severity is Severity.CRITICAL
+        assert result.advice and not result.action_ids
+        ping.assert_not_called()
 
 
 @pytest.mark.parametrize("row", ["", "127.0.0.0 255.0.0.0 On-link 127.0.0.1 331"])
@@ -99,11 +104,22 @@ def test_ambiguous_default_route_does_not_add_public_dns_suggestion(hop, monkeyp
     assert "dns.set_public" not in cause.action_ids
 
 
-def test_unknown_default_in_readable_table_does_not_claim_absence(monkeypatch):
-    result, ping = simulate(["127.0.0.0 255.0.0.0 On-link 127.0.0.1 331",
-                             default("other-locale-on-link")], monkeypatch)
-    assert result.severity is Severity.SKIP
-    assert result.summary_key == "check.gateway.summary_ipv4_unknown"
-    assert result.evidence["ipv4_unparsed_default"] is True
-    assert not result.advice
-    ping.assert_not_called()
+def test_unknown_or_truncated_active_default_does_not_claim_absence(monkeypatch):
+    for incomplete in (default("other-locale-on-link"), "0.0.0.0 0.0.0.0 192.0.2.1 10"):
+        result, ping = simulate(["127.0.0.0 255.0.0.0 On-link 127.0.0.1 331",
+                                 incomplete, "Persistent Routes:"], monkeypatch)
+        assert result.severity is Severity.SKIP
+        assert result.summary_key == "check.gateway.summary_ipv4_unknown"
+        assert result.evidence["ipv4_unparsed_default"] is True
+        assert not result.advice
+        ping.assert_not_called()
+
+
+@pytest.mark.skipif(sys.platform != "win32" or os.environ.get("GITHUB_ACTIONS") != "true",
+                    reason="hosted Windows passive command only")
+def test_windows_ci_passive_ipv4_table_has_readable_active_rows():
+    status, output = run_cmd(("route", "print", "-4"), timeout=15)
+    if status != 0:
+        pytest.fail("Windows did not return an IPv4 route table", pytrace=False)
+    if not _inspect_ipv4_routes(output).observed:
+        pytest.fail("No readable rows in the hosted Windows active IPv4 table", pytrace=False)

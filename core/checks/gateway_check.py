@@ -26,6 +26,7 @@ ROUTE_METRIC_HIGH = 100
 
 _DEFAULT_DEST = "0.0.0.0"
 _ON_LINK_NAMES = frozenset(("on-link", "在链路上"))
+_PERSISTENT_HEADINGS = frozenset(("persistent routes", "永久路由", "永久性路由", "持久路由"))
 
 
 # Read only the local active table. Filter after the query so a host simply
@@ -313,12 +314,11 @@ def _inspect_ipv4_routes(text: str) -> _IPv4Routes:
     """Active IPv4 rows have five columns; persistent rows lack the interface column."""
     result = _IPv4Routes()
     for line in text.splitlines():
+        if line.strip().rstrip(":：").casefold() in _PERSISTENT_HEADINGS:
+            # Only ignore entries after a recognized persistent-section heading.
+            break
         parts = line.split()
         is_default = parts[:2] == [_DEFAULT_DEST, "0.0.0.0"]
-        if (is_default and len(parts) == 4 and _ipv4_address(parts[2]) is not None
-                and _is_metric(parts[3])):
-            # Persistent entries alone do not prove any active route.
-            continue
         if len(parts) != 5:
             result.unparsed_default |= is_default
             continue
