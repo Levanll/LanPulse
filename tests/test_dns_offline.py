@@ -37,6 +37,6 @@ class DnsOfflineTests(unittest.TestCase):
     def test_enabled_loopback_keeps_existing_diagnosis(self):
         for listening, expected in ((True, Severity.INFO), (False, Severity.WARN)):
             with self.subTest(listening=listening):
-                result, probe = self.check(True, ["127.0.0.1"], listening)
-                probe.assert_called_once_with()
+                result, probe = self.check(True, ["127.0.0.53"], listening)
+                probe.assert_called_once_with("127.0.0.53")
                 self.assertIs(result.severity, expected)
