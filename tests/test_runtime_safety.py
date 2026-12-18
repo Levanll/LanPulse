@@ -250,7 +250,60 @@ def test_disable_network_remains_effective_on_disk_failure(app, tmp_path, monkey
     page.deleteLater()
 
 
+def _assert_action_buttons_show_keyboard_focus(app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QPushButton, QVBoxLayout, QWidget
+
+    from app.ui.theme import QSS
+
+    window = QWidget()
+    window.setObjectName("Root")
+    window.setStyleSheet(QSS)
+    layout = QVBoxLayout(window)
+    anchor = QPushButton("Starting point")
+    layout.addWidget(anchor)
+    buttons = []
+    for role in ("Primary", "Ghost", "Danger"):
+        button = QPushButton(role)
+        button.setObjectName(role)
+        layout.addWidget(button)
+        QWidget.setTabOrder(buttons[-1] if buttons else anchor, button)
+        buttons.append(button)
+    QWidget.setTabOrder(buttons[-1], anchor)
+    window.show()
+    try:
+        anchor.setFocus()
+        app.processEvents()
+        assert anchor.hasFocus()
+        previous = anchor
+        for button in buttons:
+            before = button.grab().toImage()
+            size_hint = button.sizeHint()
+            QTest.keyClick(previous, Qt.Key.Key_Tab)
+            assert button.hasFocus()
+            after = button.grab().toImage()
+            assert before.size() == after.size()
+            assert size_hint == button.sizeHint()
+            assert before != after, button.objectName()
+            clicked = Mock()
+            button.clicked.connect(clicked)
+            QTest.keyClick(button, Qt.Key.Key_Space)
+            clicked.assert_called_once()
+            previous = button
+
+        anchor.setFocus()
+        buttons[0].setEnabled(False)
+        QTest.keyClick(anchor, Qt.Key.Key_Tab)
+        assert not buttons[0].hasFocus()
+        assert buttons[1].hasFocus()
+    finally:
+        window.close()
+        window.deleteLater()
+
+
 def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, monkeypatch):
+    _assert_action_buttons_show_keyboard_focus(app)
     from app.ui import main_window as ui
     from PySide6.QtWidgets import QMessageBox
 
@@ -262,6 +315,7 @@ def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, mo
                      {"auto_scan_on_start": False, "allow_network_probe": False})
     state = state_mod.AppState(settings=prefs)
     window = ui.MainWindow(state, settings=prefs)
+    _assert_localized_glyph_button_accessibility(window)
     started, release = threading.Event(), threading.Event()
 
     def scan(**kwargs):
@@ -329,3 +383,39 @@ def test_feedback_preview_copies_only_after_click(app, monkeypatch):
         assert clipboard.text() == previews[1]
     finally:
         page.close()
+
+
+def _assert_localized_glyph_button_accessibility(window):
+    from PySide6.QtGui import QAccessible
+
+    from core import i18n
+
+    def name(widget):
+        interface = QAccessible.queryAccessibleInterface(widget)
+        assert interface is not None
+        return interface.text(QAccessible.Text.Name)
+
+    def check(scenario, settings, dismiss):
+        for button, (glyph, key) in zip(window._nav_buttons, window._nav_specs):
+            label = i18n.t(key)
+            assert name(button) == label
+            assert button.text() == f"{glyph}   {label}"
+        assert name(window._nav_buttons[0]) == scenario
+        assert name(window.btn_settings) == settings
+        assert window.btn_settings.text() == f"⚙   {settings}"
+        assert name(window.btn_update_dismiss) == dismiss
+        assert window.btn_update_dismiss.text() == "✕"
+
+    previous_language = i18n.get_language()
+    try:
+        window._on_language_changed("en")
+        check("Scenarios", "Settings", "Dismiss update notice")
+        window._on_language_changed("zh")
+        check("场景", "设置", "关闭更新提示")
+        window.update_bar.show()
+        assert not window.update_bar.isHidden()
+        window.btn_update_dismiss.click()
+        assert window.update_bar.isHidden()
+    finally:
+        i18n.set_language(previous_language)
+        window.retranslate()

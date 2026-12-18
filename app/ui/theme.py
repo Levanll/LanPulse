@@ -231,6 +231,14 @@ QPushButton#Danger:hover {{
     background: rgba(255, 92, 108, 0.2);
 }}
 
+/* Focus keeps the same border width, so the label and hit area do not shift. */
+QPushButton#Primary:focus:enabled {{
+    border: 1px dashed {T.BG_DEEP};
+}}
+QPushButton#Ghost:focus:enabled, QPushButton#Danger:focus:enabled {{
+    border: 1px dashed {T.TEXT};
+}}
+
 /* ---------------- 输入 ---------------- */
 QLineEdit, QPlainTextEdit, QTextEdit, QComboBox {{
     background: rgba(9, 14, 23, 0.9);
