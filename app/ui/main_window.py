@@ -297,6 +297,7 @@ class MainWindow(QMainWindow):
         self.hosts_page.request_save_text.connect(self._save_hosts_text)
 
         self.repair_page.request_execute.connect(self._do_execute)
+        self.repair_page.request_rescan.connect(self._rescan_previous_checkup)
 
         self.backup_page.request_rollback.connect(self._do_rollback)
         self.backup_page.request_create.connect(self._manual_backup)
@@ -596,6 +597,12 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     # 体检
     # ------------------------------------------------------------------ #
+    def _rescan_previous_checkup(self) -> None:
+        if self._closing or self._runner.busy or not self.state.report_historical:
+            return
+        self.switch_page(self.PAGE_OVERVIEW)
+        self.start_scan()
+
     def start_scan(self) -> None:
         if self._closing or self._runner.busy:
             return
