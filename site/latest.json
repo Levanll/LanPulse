@@ -1,7 +1,7 @@
 {
-  "version": "1.5.0",
+  "version": "1.5.1",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "新增脱敏反馈摘要：在报告页预览，只包含版本、检测项代号和状态；主动点击才复制，不上传。修复一键修复在上游链路或网关异常、未验证时，仍因慢解析建议更换公共 DNS 的问题。手动 DNS 功能不变。",
-  "notes_en": "The report screen can preview a redacted feedback summary containing only the app version, check IDs, and statuses. It copies only on request and never uploads. One-click repair no longer suggests switching to public DNS merely because lookups are slow when the link or gateway is unhealthy or unverified. Manual DNS controls are unchanged.",
+  "notes_zh": "关闭探测时，跳过 PAC 和本机 DNS 监听检查，不把未检查误判成故障。启用探测时，远程、映射或不明确的文件 PAC 地址标为未验证，避免误报本地文件缺失。",
+  "notes_en": "When probing is off, PAC and local DNS listener checks are skipped rather than reported as failures. With probing enabled, remote, mapped, or ambiguous file PAC paths are reported as unverified instead of missing local files.",
   "mandatory": false
 }
