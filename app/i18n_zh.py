@@ -335,6 +335,10 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "report.export_title": "导出本机体检报告",
     "report.export_sub": "完整报告可能包含主机名和网络配置。公开反馈时只粘贴相关脱敏片段，不要上传原始报告。",
+    "report.export_confirm.title": "保存完整报告？",
+    "report.export_confirm.message": "完整报告可能包含主机名和网络配置。文件保存在本机；公开反馈请改用脱敏摘要。",
+    "report.export_confirm.save": "保存完整报告",
+    "report.export_confirm.cancel": "取消",
     "report.not_yet": "尚未体检",
     "report.tip_html": "完整网页报告，仅供本地查看或私下排查。",
     "report.tip_json": "完整结构化数据，适合本地存档或处理。",
