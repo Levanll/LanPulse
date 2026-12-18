@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import ipaddress
 import socket
 
 from .. import platform_win as pw
@@ -77,19 +78,42 @@ class DnsServerCheck:
         interface = primary.name if primary else t("value.no_primary_adapter")
         servers = cim_servers or netsh_map.get(interface, [])
         static = netsh_static.get(interface, not (primary.dhcp if primary else True))
+        # CIM already collects both families. Keep IPv6 separate from IPv4 repair
+        # inputs, and don't pick a primary route based on DNS presence.
+        ipv6_configured = _ipv6_configured([primary] if primary else [a for a in adapters if a.up])
+        for item in ipv6_configured:
+            metrics.append(Metric(
+                "metric.dns_servers_ipv6",
+                t("sep.summary").join(item["servers"]),
+                t("check.dns_server.note.ipv6_unverified", interface=item["interface"]),
+                ok=None,
+            ))
 
         metrics.append(Metric("metric.interface", interface,
                               primary.description if primary else t("common.none")))
-        metrics.append(Metric("metric.dns_count", str(len(servers)),
+        count_metric = "metric.dns_servers_ipv4_count" if ipv6_configured else "metric.dns_count"
+        metrics.append(Metric(count_metric, str(len(servers)),
                               t("sep.summary").join(servers) if servers
                               else t("status.not_configured"),
-                              ok=0 < len(servers) <= DNS_COUNT_OK_MAX))
-        metrics.append(Metric("metric.config_mode",
-                              t("value.static_manual") if static else t("value.dhcp_issued")))
+                              ok=None if ipv6_configured and not servers
+                              else 0 < len(servers) <= DNS_COUNT_OK_MAX))
+        if servers or not ipv6_configured:
+            metrics.append(Metric("metric.config_mode",
+                                  t("value.static_manual") if static else t("value.dhcp_issued")))
         # 主网卡是 VPN/虚拟网卡时，dns.restore_dhcp 在修复层会被跳过（改了会破坏
         # 隧道配置）。检测项就不该把它挂成"可执行动作"，否则用户点了得到一条
         # 注定被跳过的修复项。
         can_fix = primary is None or not getattr(primary, "is_virtual", False)
+
+        if not servers and ipv6_configured:
+            return CheckResult(
+                check_id=self.check_id, title=self.title, category=self.category,
+                severity=Severity.SKIP,
+                summary=t("check.dns_server.summary_ipv6_unverified"),
+                summary_key="check.dns_server.summary_ipv6_unverified",
+                metrics=metrics,
+                evidence={"interface": interface, "servers": [], "ipv6_configured": ipv6_configured},
+            )
 
         # ---- 无 DNS ----
         if not servers:
@@ -119,7 +143,7 @@ class DnsServerCheck:
         # ---- 归属识别（存 key，渲染时翻译）----
         labeled: list[tuple[str, str]] = [(s, KNOWN_DNS.get(s) or _guess_owner_key(s))
                                           for s in servers]
-        overseas_only = all(s in OVERSEAS_DNS for s in servers)
+        overseas_only = not ipv6_configured and all(s in OVERSEAS_DNS for s in servers)
         custom = [s for s, owner in labeled if owner == OWNER_CUSTOM]
 
         # ---- 回环 / 无效地址 ----
@@ -130,7 +154,7 @@ class DnsServerCheck:
                 advice.append(t("check.dns_server.advice.invalid_addr"))
                 if can_fix:
                     actions.append("dns.restore_dhcp")
-            elif ip.startswith("127.") or ip == "::1":
+            elif ip.startswith("127."):
                 if not ctx.allow_probe:
                     metrics.append(Metric("metric.loopback_dns", t("status.not_run"),
                                           t("check.dns_server.note.loopback_skipped", ip=ip), ok=None))
@@ -201,11 +225,30 @@ class DnsServerCheck:
             evidence={
                 "interface": interface,
                 "servers": servers,
+                "ipv6_configured": ipv6_configured,
                 "static": static,
                 "labeled": [{"ip": s, "owner": o} for s, o in labeled],
                 "netsh": {k: v for k, v in netsh_map.items()},
             },
         )
+
+
+def _ipv6_configured(adapters: list[pw.AdapterInfo]) -> list[dict]:
+    configured = []
+    for adapter in adapters:
+        servers = []
+        for raw in getattr(adapter, "dns_v6", ()):
+            if not isinstance(raw, str):
+                continue
+            try:
+                address = ipaddress.IPv6Address(raw)
+            except (TypeError, ValueError):
+                continue
+            if not (address.is_unspecified or address.is_multicast):
+                servers.append(raw)
+        if servers:
+            configured.append({"interface": adapter.name, "servers": servers})
+    return configured
 
 
 def _netsh_servers(ctx: DiagnosticContext) -> tuple[dict[str, list[str]], dict[str, bool]]:
