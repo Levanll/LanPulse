@@ -375,6 +375,10 @@ CATALOG: dict[str, str] = {
     "report.ok": "Succeeded",
     "report.fail": "Failed",
     "btn.scan_again": "Run another checkup",
+    "report.comparison_scope_differs": "Before/after comparison unavailable: checkup settings or permissions differ, or were not recorded.",
+    "report.comparison_no_match": "Before/after comparison unavailable: no check has a usable result in both checkups.",
+    "report.comparison_counts": "Severity before/after: lower {lower}, higher {higher}, same {same}; {excluded} not comparable.",
+    "report.comparison_caution": "This compares recorded outcomes, not whether a repair worked.",
     "report.historical_short": "Previous checkup · scan again",
     "report.historical_hint": "Settings may have changed. Run another checkup before using these suggestions.",
     "report.summary": "Latest checkup: {time} | host {host} | {n} assessed, {un} unavailable | "

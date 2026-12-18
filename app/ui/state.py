@@ -13,9 +13,37 @@ from PySide6.QtCore import QObject, Signal
 from core.backup import BackupStore, BackupSession
 from core.context import DiagnosticContext
 from core.models import CheckResult, DiagnosticReport
+from core.checkup_comparison import CheckupComparison, compare_checkups
 from core.registry import load_checks, run_all
+from core.region import PROFILES, REGION_AUTO
 from core.rootcause import suggested_repair_actions
 from core.scenarios import checks_for
+
+
+def _checkup_scope(scenario_id: str, ctx: DiagnosticContext) -> tuple[str, bool, str, float] | None:
+    """Read explicit options only. An incomplete context is not comparable."""
+    probes = getattr(ctx, "allow_probe", None)
+    region = getattr(ctx, "region_override", None)
+    scale = getattr(ctx, "timeout_scale", None)
+    if (type(probes) is not bool or not isinstance(region, str) or not region
+            or type(scale) not in (float, int) or not 0 < scale < float("inf")):
+        return None
+    return scenario_id, probes, region, float(scale)
+
+
+def _completed_scope(
+    scenario_id: str, ctx: DiagnosticContext, start: tuple[str, bool, str, float] | None,
+) -> tuple[str, bool, str, float, str] | None:
+    """Record only the effective profile already available from this checkup."""
+    if start is None or start != _checkup_scope(scenario_id, ctx):
+        return None
+    region = start[2]
+    if region == REGION_AUTO:
+        if not isinstance(ctx, DiagnosticContext):
+            return None
+        cached = ctx.cached_region()
+        region = cached[0] if cached else ""
+    return (*start, region) if region in PROFILES else None
 
 
 class AppState(QObject):
@@ -33,6 +61,7 @@ class AppState(QObject):
         super().__init__(parent)
         self.report: DiagnosticReport | None = None
         self.report_historical = False
+        self.checkup_comparison: CheckupComparison | None = None
         #: 当前场景 id（决定跑哪些检测项）
         self.scenario_id: str = "full"
         #: 最近一次根因分析结果
@@ -70,6 +99,7 @@ class AppState(QObject):
         在任何场景下产出的数据完全一致，避免"换个场景结论就变"的困惑。
         """
         ctx = ctx if ctx is not None else self.create_context()
+        scope = _checkup_scope(scenario_id, ctx)
         wanted = set(checks_for(scenario_id))
         all_checks = load_checks()
         # 保持检测项的原始注册顺序（UI 表格顺序稳定），只做过滤
@@ -93,6 +123,7 @@ class AppState(QObject):
         report = DiagnosticReport(
             host=ctx.hostname, os_name=ctx.os_name, elevated=ctx.elevated,
             results=results,
+            checkup_scope=_completed_scope(scenario_id, ctx, scope),
         )
         report.finished_at = __import__("time").time()
         return report
@@ -102,6 +133,8 @@ class AppState(QObject):
         from core.rootcause import analyze
 
         analysis = analyze(report.results)
+        before = self.report if self.report_historical else None
+        self.checkup_comparison = compare_checkups(before, report) if before is not None else None
         self.report, self.analysis = report, analysis
         self.report_historical = False
         self.report_changed.emit(report)
@@ -111,6 +144,7 @@ class AppState(QObject):
         self.context = None
         if self.report is not None and not self.report_historical:
             self.report_historical = True
+            self.checkup_comparison = None
             self.report_invalidated.emit()
 
     # ------------------------------------------------------------------ #

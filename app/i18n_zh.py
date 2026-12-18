@@ -356,6 +356,10 @@ CATALOG: dict[str, str] = {
     "report.ok": "成功",
     "report.fail": "失败",
     "btn.scan_again": "重新体检",
+    "report.comparison_scope_differs": "无法对比前后体检：检测设置或运行权限不同，或未记录。",
+    "report.comparison_no_match": "无法对比前后体检：没有检查项在两轮均得到可用结果。",
+    "report.comparison_counts": "体检严重度对比：下降 {lower} 项，上升 {higher} 项，相同 {same} 项；{excluded} 项不可比较。",
+    "report.comparison_caution": "仅比较已记录结果，不代表修复验证。",
     "report.historical_short": "上一轮体检 · 请重新检测",
     "report.historical_hint": "网络设置可能已变更。请重新体检后再使用建议。",
     "report.summary": "最近一次体检：{time}｜主机 {host}｜已评估 {n} 项，{un} 项未评估｜"
