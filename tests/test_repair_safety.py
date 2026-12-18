@@ -12,7 +12,7 @@ from core import platform_win as pw
 from core.backup import BackupStore
 from core.context import DiagnosticContext
 from core.models import ActionState
-from core.repair import base, netbios_actions, proxy_actions, rollback, tcp_actions
+from core.repair import base, dns_actions, netbios_actions, proxy_actions, rollback, tcp_actions
 from core.repair.base import REGISTRY
 from core.repair.engine import RepairEngine, RepairPlan
 
@@ -131,6 +131,39 @@ def test_dns_mode_not_taken_from_alias(store, monkeypatch):
         output = f'Configuration for interface "dhcp 192.0.2.8"\n{mode}: 192.0.2.53'
         monkeypatch.setattr(base, "run_or_raise", Mock(return_value=output))
         assert base.read_dns_config("dhcp 192.0.2.8") == (["192.0.2.53"], expected)
+
+        assert base.read_dns_config("dhcp 192.0.2.8", strict_source=True) == (["192.0.2.53"], expected)
+
+    target = SimpleNamespace(primary=pw.AdapterInfo(name="Lab", status="Up", interface_guid="test-guid"))
+    write_static = Mock(side_effect=AssertionError("real writes are not needed"))
+    write_dhcp = Mock(side_effect=AssertionError("real writes are not needed"))
+    monkeypatch.setattr(dns_actions, "netsh_dns_static", write_static)
+    monkeypatch.setattr(dns_actions, "netsh_dns_dhcp", write_dhcp)
+    known = 'Configuration for interface "Lab"\n'
+    for response in (
+        known + "DNS Servers: 192.0.2.53",
+        known + "Statically Configured DNS Servers: 192.0.2.53\n"
+                "DNS servers configured through DHCP: 192.0.2.53",
+        known + "Statically Configured DNS Servers: 999.0.0.1",
+        'Configuration for interface "Other"\nStatically Configured DNS Servers: 192.0.2.53',
+    ):
+        monkeypatch.setattr(base, "run_or_raise", Mock(return_value=response))
+        for action in ("dns.set_public", "dns.restore_dhcp"):
+            report = RepairEngine(store=store).execute(RepairPlan(action_ids=[action]), target)
+            assert report.aborted and "无法确认原 DNS 模式和地址" in report.abort_reason
+    write_static.assert_not_called()
+    write_dhcp.assert_not_called()
+
+    monkeypatch.setattr(base, "run_or_raise", Mock(return_value=(
+        '接口 "Lab" 的配置\n    静态配置的 DNS 服务器：192.0.2.53\n'
+        '                               192.0.2.54\n    注册使用哪个后缀: 只有主要'
+    )))
+    report = RepairEngine(store=store, dry_run=True).execute(
+        RepairPlan(action_ids=["dns.set_public"]), target)
+    assert not report.aborted
+    backup = store.load(report.session_id).items[0]
+    assert backup.payload["was_dhcp"] is False
+    assert backup.payload["servers"] == ["192.0.2.53", "192.0.2.54"]
 
 
 def test_current_alias_requires_live_guid(store, monkeypatch):

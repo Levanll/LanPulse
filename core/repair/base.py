@@ -421,7 +421,7 @@ def _check_alias(alias: str) -> None:
 _DNS_IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
 
-def read_dns_config(alias: str) -> tuple[list[str], bool]:
+def read_dns_config(alias: str, *, strict_source: bool = False) -> tuple[list[str], bool]:
     """读取网卡的 DNS 现状，返回 (服务器列表, 是否由 DHCP 下发)。
 
     备份必须记下 was_dhcp：回滚时"原本是自动获取"和"原本是静态列表"
@@ -432,6 +432,8 @@ def read_dns_config(alias: str) -> tuple[list[str], bool]:
         timeout=_NETSH_TIMEOUT,
         what=f"读取「{alias}」的 DNS 配置",
     )
+    if strict_source:
+        return _parse_dns_backup_snapshot(out, alias)
     # 中英文输出里 DHCP 分支都会出现 "DHCP" 字样；静态分支不会。
     # 接口标题可能包含 DHCP 或 IPv4 文本，只分析配置行。
     out = "\n".join(line for line in out.splitlines()
@@ -442,6 +444,71 @@ def read_dns_config(alias: str) -> tuple[list[str], bool]:
         if match not in servers:
             servers.append(match)
     return servers, was_dhcp
+
+
+_DNS_BACKUP_HEADERS = {
+    "statically configured dns servers": False,
+    "静态配置的 dns 服务器": False,
+    "dns servers configured through dhcp": True,
+    "通过 dhcp 配置的 dns 服务器": True,
+}
+_DNS_BACKUP_INTERFACE = re.compile(r'^(?:Configuration for interface "([^"]+)"|接口 "([^"]+)" 的配置)$',
+                                   re.IGNORECASE)
+
+
+def _parse_dns_backup_snapshot(output: str, alias: str) -> tuple[list[str], bool]:
+    """Require an exact target and unambiguous source before writing DNS settings."""
+    lines = output.splitlines()
+    section_seen = False
+    mode: bool | None = None
+    servers: list[str] = []
+    address_continuation = False
+
+    def reject() -> None:
+        # Do not surface unparsed interface identifiers or address data.
+        raise RuntimeError("无法确认原 DNS 模式和地址，拒绝修改")
+
+    for raw in lines:
+        head = raw.strip()
+        if not head:
+            address_continuation = False
+            continue
+        if target := _DNS_BACKUP_INTERFACE.fullmatch(head):
+            found = target.group(1) or target.group(2)
+            if section_seen or found.casefold() != alias.casefold():
+                reject()
+            section_seen = True
+            address_continuation = False
+            continue
+        label, delim, value = head.replace("：", ":").partition(":")
+        normalized = label.strip().casefold()
+        if normalized in _DNS_BACKUP_HEADERS:
+            if not section_seen or mode is not None or not delim:
+                reject()
+            mode = _DNS_BACKUP_HEADERS[normalized]
+            value = value.strip()
+            address_continuation = False
+            if value.rstrip("。.").casefold() in {"none", "无"}:
+                continue
+            if not pw.is_valid_ipv4(value):
+                reject()
+            servers.append(value)
+            address_continuation = True
+            continue
+        if "dns" in normalized and ("server" in normalized or "服务器" in normalized):
+            reject()
+        if address_continuation and raw[:1].isspace() and pw.is_valid_ipv4(head):
+            if head not in servers:
+                servers.append(head)
+            continue
+        if _DNS_IPV4_RE.search(head) or '"' in head:
+            # An unsupported section/line can carry another interface's data
+            # or an address we cannot safely assign to the recognized source.
+            reject()
+        address_continuation = False
+    if not section_seen or mode is None:
+        reject()
+    return servers, mode
 
 
 def netsh_mtu_set(alias: str, mtu: int) -> str:
