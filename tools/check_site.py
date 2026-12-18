@@ -15,9 +15,15 @@ r"""站点自检：部署前挡住页面层面的常见错误。
 """
 from __future__ import annotations
 
+import argparse
+import json
 import re
 import sys
+from collections import Counter
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.error import URLError
+from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -37,6 +43,7 @@ SITE = ROOT / "site"
 REQUIRED = (
     "index.html",
     "style.css",
+    "latest.json",
     "en/index.html",
     "assets/favicon.svg",
 )
@@ -77,7 +84,75 @@ def resolve(page: Path, ref: str) -> Path | None:
     return target
 
 
-def main() -> int:
+REPO = "Levanll/LanPulse"
+RELEASES = f"https://github.com/{REPO}/releases"
+
+
+def release_urls(version: str) -> tuple[str, str, dict[str, str]]:
+    tag = f"v{version}"
+    names = (
+        f"LanPulse-{version}-Setup.exe",
+        f"LanPulse-{version}-win64-portable.zip",
+        "SHA256SUMS.txt",
+    )
+    return tag, f"{RELEASES}/tag/{tag}", {
+        name: f"{RELEASES}/download/{tag}/{name}" for name in names
+    }
+
+
+class DownloadLinks(HTMLParser):
+    """Collect actual anchors, not comments or other elements."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.urls: Counter[str] = Counter()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "a":
+            for key, value in attrs:
+                if key == "href" and value and "/releases/" in value and "/download/" in value:
+                    self.urls[value] += 1
+
+
+def release_asset_errors(data: object, version: str) -> list[str]:
+    """Validate metadata only: never fetch a release binary."""
+    tag, _, urls = release_urls(version)
+    if (not isinstance(data, dict) or data.get("tag_name") != tag
+            or data.get("draft") is not False or data.get("prerelease") is not False
+            or not isinstance(data.get("assets"), list)):
+        return [f"{tag} is not a published stable release"]
+    errors = []
+    for name, url in urls.items():
+        matches = [asset for asset in data["assets"]
+                   if isinstance(asset, dict) and asset.get("name") == name]
+        if len(matches) != 1:
+            errors.append(f"{name}: expected exactly one asset")
+            continue
+        asset = matches[0]
+        size = asset.get("size")
+        if (asset.get("state") != "uploaded" or type(size) is not int or size <= 0
+                or asset.get("browser_download_url") != url):
+            errors.append(f"{name}: not uploaded, empty, or URL mismatch")
+    return errors
+
+
+def published_release_errors(version: str) -> list[str]:
+    tag, _, _ = release_urls(version)
+    url = f"https://api.github.com/repos/{REPO}/releases/tags/{tag}"
+    try:
+        with urlopen(url, timeout=15) as response:
+            return release_asset_errors(json.load(response), version)
+    except (URLError, OSError, ValueError) as exc:
+        return [f"Could not verify {tag}: {exc}"]
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check-release", action="store_true",
+                        help="Require uploaded assets for the pinned stable release")
+    args = parser.parse_args(argv)
+    global failures
+    failures = 0
     print("=" * 60)
     print("LanPulse 站点自检")
     print("=" * 60)
@@ -113,8 +188,7 @@ def main() -> int:
 
     # ---- 3. 版本号一致 ----
     print("\n[3] 版本号")
-    # Pages 用 /releases/latest/download/<固定文件名>，文件名带版本号，
-    # 因此页面里的版本必须与 branding 完全一致，否则下载会 404。
+    tag, _, urls = release_urls(VERSION)
     want_setup = f"LanPulse-{VERSION}-Setup.exe"
     want_zip = f"LanPulse-{VERSION}-win64-portable.zip"
     for page in pages:
@@ -133,12 +207,29 @@ def main() -> int:
         check(f"安装包名与 installer 一致（{base}.exe）",
               want_setup == f"{base}.exe",
               f"页面写的是 {want_setup}")
+    expected_downloads = Counter({urls[want_setup]: 2, urls[want_zip]: 2})
     for page in pages:
         html = page.read_text(encoding="utf-8")
-        if "releases/latest/download" in html:
-            check(f"{page.relative_to(ROOT)} 的下载链接含当前版本",
-                  (want_setup in html) and (want_zip in html),
-                  f"期望 {want_setup} 与 {want_zip}")
+        links = DownloadLinks()
+        links.feed(html)
+        links.close()
+        actual = links.urls
+        check(f"{page.relative_to(ROOT)} 的下载链接固定到 {tag}",
+              actual == expected_downloads, f"发现：{dict(actual)}")
+
+    try:
+        manifest = json.loads((SITE / "latest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        check("site/latest.json 可解析", False, str(exc))
+    else:
+        check("更新清单版本正确且保留旧客户端兼容地址",
+              isinstance(manifest, dict) and manifest.get("version") == VERSION
+              and manifest.get("url") == f"{RELEASES}/latest", f"期望 {RELEASES}/latest")
+
+    if args.check_release and failures == 0:
+        errors = published_release_errors(VERSION)
+        check(f"{tag} 的安装包、绿色包和校验文件已发布",
+              not errors, "；".join(errors))
 
     # ---- 4. 双语互链 ----
     print("\n[4] 双语互链")
