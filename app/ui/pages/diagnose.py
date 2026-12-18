@@ -164,7 +164,11 @@ class DiagnosePage(QWidget):
             name.setData(Qt.ItemDataRole.UserRole, row)
             self.table.setItem(row, 0, name)
 
-            self.table.setItem(row, 1, QTableWidgetItem(""))
+            # Keep the colored badge visual, but expose its label to the
+            # table accessibility interface as well.
+            severity_item = QTableWidgetItem()
+            severity_item.setData(Qt.ItemDataRole.AccessibleTextRole, t(f"sev.{r.severity.value}"))
+            self.table.setItem(row, 1, severity_item)
             cell = self._badge_cell(r.severity.value)
             badge_width = max(badge_width, cell.layout().itemAt(0).widget().width() + 10)
             self.table.setCellWidget(row, 1, cell)
