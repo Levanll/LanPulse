@@ -141,14 +141,17 @@ class TestBudgetAccounting:
         def budget_tcp(host, port, *, timeout):
             nonlocal now
             attempts.append(("tcp", timeout))
-            now += min(timeout, 3.0)
-            ok = len(attempts) == 1 if tcp_ok == "first" else tcp_ok
+            now += min(timeout, .3 if tcp_ok == "first_then_fast_failure" and len(attempts) == 2 else 3.0)
+            ok = len(attempts) == 1 if isinstance(tcp_ok, str) else tcp_ok
             return _netprobe.TcpProbe(host, port, ok=ok, connect_ms=7.0, error="synthetic")
 
         def budget_dns(name, *, timeout):
             nonlocal now
             attempts.append(("dns", timeout))
             now += timeout
+            if tcp_ok == "first_then_fast_failure":
+                return _netprobe.ResolveProbe(name=name, ok=True, ms=1.0,
+                                             addresses=["192.0.2.53"])
             return _netprobe.ResolveProbe(name=name, ok=False, error="synthetic")
 
         monkeypatch.setattr(_netprobe, "ping", budget_ping)
@@ -159,6 +162,8 @@ class TestBudgetAccounting:
             (5.8, False, Severity.SKIP, 1, True, [("tcp", 3.0), ("tcp", 1.2)]),
             (5.8, True, Severity.OK, 0, True, [("tcp", 3.0), ("tcp", 1.2)]),
             (5.8, "first", Severity.OK, 1, True, [("tcp", 3.0), ("tcp", 1.2)]),
+            (5.0, "first_then_fast_failure", Severity.OK, 1, False,
+             [("tcp", 3.0), ("tcp", 2.0), ("dns", 1.7)]),
             (3.4, True, Severity.OK, 0, True, [("tcp", 3.0), ("tcp", 3.0), ("dns", .6)]),
             (0.0, False, Severity.CRITICAL, 0, False, [("tcp", 3.0), ("tcp", 3.0), ("dns", 2.0)]),
             (10.0, False, Severity.SKIP, 2, False, []),
@@ -178,7 +183,7 @@ class TestBudgetAccounting:
                 assert result.evidence["tcp"][-1]["status"] == "budget_limited"
                 assert result.metrics[3].ok is None
 
-            if (tcp_ok == "first" or ping_duration == 3.4):
+            if isinstance(tcp_ok, str) or ping_duration == 3.4:
                 from core.models import CheckResult, DiagnosticReport
                 from core.rootcause import analyze, suggested_repair_actions
 
