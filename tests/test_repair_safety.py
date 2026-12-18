@@ -2,8 +2,9 @@
 import hashlib
 import json
 import os
+import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -200,6 +201,8 @@ def test_winhttp_preserved(store, monkeypatch):
 
 
 def test_netbios_round_trip_and_read_failure(store, monkeypatch):
+    # Existing-value rollback uses the mocked helpers, not native registry APIs.
+    monkeypatch.setitem(sys.modules, "winreg", ModuleType("winreg"))
     guid = "{00000000-0000-0000-0000-000000000001}"
     ctx = SimpleNamespace(primary=SimpleNamespace(
         name="LAN", interface_guid=guid, is_virtual=False))
