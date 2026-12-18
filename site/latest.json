@@ -1,7 +1,7 @@
 {
-  "version": "1.6.5",
+  "version": "1.6.6",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "无法从 Windows 确认 IPv4 DNS 的配置来源时，报告显示「未确认」，不再根据 IP 地址来源猜测。切换或恢复 DNS 前，如果无法确认原配置或地址列表不完整，LanPulse 会停止这次修复，不写入 DNS 设置。未识别的系统语言或输出格式可能触发此保护；既有备份和回滚不变。",
-  "notes_en": "When Windows does not provide a verifiable IPv4 DNS configuration source, the report shows it as unknown instead of inferring it from the IP address source. Before switching or restoring DNS, LanPulse stops without writing DNS settings if it cannot confirm the original configuration or the address list is incomplete. Unrecognized system languages or output formats may trigger this safeguard. Existing backups and rollback are unchanged.",
+  "notes_zh": "连通检测分开报告 IPv4 ping、抽样 TCP 连接和 IPv4 名称解析，不再把 TCP 连接当作 HTTPS 或整网验证。TCP 与 DNS 探测按剩余时间分配，预算不足的失败显示为「未验证」，不会因此建议更换公网 DNS。系统解析可能超时，10 秒是参考预算，不是硬上限。",
+  "notes_en": "The connectivity check reports IPv4 ping, sampled TCP connections, and IPv4 name resolution separately. TCP connections no longer imply verified HTTPS or internet-wide reachability. TCP and DNS probes use the remaining time budget; failures with insufficient time are marked unverified and do not trigger a public DNS recommendation. The 10-second target is a soft budget, not a hard limit.",
   "mandatory": false
 }
