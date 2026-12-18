@@ -1,7 +1,7 @@
 {
-  "version": "1.6.4",
+  "version": "1.6.5",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "IP 检查从 Windows 只读查询 IPv4 DHCP 设置，分别显示启用、禁用和未知，不再根据当前地址推断为静态。明确禁用时不建议续租；启用本身不增加续租建议。手动修复、执行检查和回滚不变。",
-  "notes_en": "The IP check reads Windows IPv4 DHCP settings and shows enabled, disabled, or unknown. It no longer infers static configuration from the current address. An explicitly disabled setting suppresses renewal advice; enabled alone does not add it. Manual repairs, execution safeguards, and rollback are unchanged.",
+  "notes_zh": "无法从 Windows 确认 IPv4 DNS 的配置来源时，报告显示「未确认」，不再根据 IP 地址来源猜测。切换或恢复 DNS 前，如果无法确认原配置或地址列表不完整，LanPulse 会停止这次修复，不写入 DNS 设置。未识别的系统语言或输出格式可能触发此保护；既有备份和回滚不变。",
+  "notes_en": "When Windows does not provide a verifiable IPv4 DNS configuration source, the report shows it as unknown instead of inferring it from the IP address source. Before switching or restoring DNS, LanPulse stops without writing DNS settings if it cannot confirm the original configuration or the address list is incomplete. Unrecognized system languages or output formats may trigger this safeguard. Existing backups and rollback are unchanged.",
   "mandatory": false
 }
