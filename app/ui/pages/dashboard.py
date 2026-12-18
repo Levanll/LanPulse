@@ -31,6 +31,7 @@ class DashboardPage(QWidget):
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.state = state
+        self._last_report: DiagnosticReport | None = None
         self._build()
         self.state.report_changed.connect(self.on_report)
 
@@ -144,7 +145,18 @@ class DashboardPage(QWidget):
             self.btn_fix.setEnabled(False)
 
     # ------------------------------------------------------------------ #
+    def retranslate(self) -> None:
+        if self._last_report is not None:
+            self._render_report(self._last_report)
+        else:
+            self.headline.setText(t("dashboard.not_scanned"))
+
     def on_report(self, report: DiagnosticReport) -> None:
+        self._last_report = report
+        self._render_report(report)
+        self.btn_fix.setEnabled(bool(self.state.suggested_actions()))
+
+    def _render_report(self, report: DiagnosticReport) -> None:
         sev = report.overall
         captions = {
             Severity.OK: t("dashboard.severity_ok"),
@@ -153,17 +165,25 @@ class DashboardPage(QWidget):
             Severity.CRITICAL: t("dashboard.severity_critical"),
             Severity.SKIP: t("dashboard.severity_skip"),
         }
-        self.gauge.set_result(report.score, captions.get(sev, "—"), sev.value)
-
+        evaluated = report.evaluated_count
+        unavailable = len(report.results) - evaluated
         problems = report.problems()
-        if not problems:
-            self.headline.setText(t("dashboard.all_ok", n=len(report.results)))
-            self.headline.setStyleSheet(f"color:{T.ACCENT};")
+        caption = captions.get(sev, "—")
+        if not evaluated:
+            self.headline.setText(t("dashboard.coverage_unavailable", n=unavailable))
+            color = T.TEXT_DIM
+        elif unavailable:
+            self.headline.setText(t("dashboard.coverage_partial", n=evaluated, k=unavailable, m=len(problems)))
+            caption = t("dashboard.assessed_score")
+            color = sev_color(sev.value) if problems else T.TEXT_DIM
+        elif problems:
+            self.headline.setText(t("dashboard.with_problems", n=evaluated, m=len(problems)))
+            color = sev_color(sev.value)
         else:
-            self.headline.setText(t("dashboard.with_problems", n=len(report.results), m=len(problems)))
-            self.headline.setStyleSheet(f"color:{sev_color(sev.value)};")
-
-        self.btn_fix.setEnabled(bool(self.state.suggested_actions()))
+            self.headline.setText(t("dashboard.coverage_full", n=evaluated))
+            color = T.ACCENT
+        self.gauge.set_result(report.score, caption, sev.value)
+        self.headline.setStyleSheet(f"color:{color};")
         self._render_metrics(report)
         self._render_problems(report)
 
@@ -211,8 +231,10 @@ class DashboardPage(QWidget):
         causes = analysis.root_causes if analysis is not None else []
 
         if not causes and not report.problems():
-            lbl = self._empty_hint(t("dashboard.no_problems"))
-            lbl.setStyleSheet(f"color:{T.ACCENT};")
+            evaluated = report.evaluated_count
+            key = ("dashboard.coverage_none_found" if evaluated else "dashboard.coverage_unavailable_hint")
+            lbl = self._empty_hint(t(key))
+            lbl.setStyleSheet(f"color:{T.TEXT_DIM};")
             self.problems_card.body.addWidget(lbl)
             self.problems_card.body.addStretch(1)
             return

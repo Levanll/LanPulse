@@ -171,6 +171,11 @@ class DiagnosticReport:
         return Severity.worst([r.severity for r in self.results if not r.failed])
 
     @property
+    def evaluated_count(self) -> int:
+        """Number of results with a usable grading outcome, not just a record."""
+        return sum(not r.failed and r.severity is not Severity.SKIP for r in self.results)
+
+    @property
     def score(self) -> int:
         """0-100 的健康分（扣分制）。存在 CRITICAL 时绝不可能得到绿灯高分。"""
         graded = [r for r in self.results if r.severity is not Severity.SKIP and not r.failed]
