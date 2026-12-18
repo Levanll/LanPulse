@@ -110,6 +110,7 @@ class ReportPage(QWidget):
         top.addStretch(1)
 
         self.filter = QComboBox()
+        self.filter.setAccessibleDescription(t("report.filter.accessible_description"))
         for key, events in _FILTERS:
             self.filter.addItem(t(key), events)
         self.filter.currentIndexChanged.connect(self._apply_filter)
@@ -221,6 +222,7 @@ class ReportPage(QWidget):
             self.export_buttons[fmt].setToolTip(t(tip))
         self.feedback_button.setText(t("report.feedback.preview"))
         self.audit_title.setText(t("report.audit_title"))
+        self.filter.setAccessibleDescription(t("report.filter.accessible_description"))
         self.btn_refresh.setText(t("btn.refresh"))
         for i, (key, _) in enumerate(_FILTERS):
             self.filter.setItemText(i, t(key))
