@@ -131,6 +131,10 @@ class DnsServerCheck:
                 if can_fix:
                     actions.append("dns.restore_dhcp")
             elif ip.startswith("127.") or ip == "::1":
+                if not ctx.allow_probe:
+                    metrics.append(Metric("metric.loopback_dns", t("status.not_run"),
+                                          t("check.dns_server.note.loopback_skipped", ip=ip), ok=None))
+                    continue
                 listening = _loopback_dns_listening()
                 if listening:
                     severity = _worse(severity, Severity.INFO)

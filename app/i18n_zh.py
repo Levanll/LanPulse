@@ -766,6 +766,7 @@ CATALOG: dict[str, str] = {
     "check.dns_server.advice.loopback": "DNS 残留多见于卸载过的代理/加速软件；改为自动获取即可恢复",
     "check.dns_server.advice.too_many": "保留 2 个常用 DNS 即可",
     "check.dns_server.advice.overseas": "如感觉网页打开慢，可换成阿里 223.5.5.5 或腾讯 119.29.29.29",
+    'check.dns_server.note.loopback_skipped': '已关闭探测，未检查本机 DNS {ip} 的监听状态',
     "check.dns_server.note.loopback_on": "{ip}:53 有服务",
     "check.dns_server.note.loopback_off": "{ip}:53 无服务",
     "check.dns_server.note.overseas": "国内直连境外 DNS 单次解析可能 100ms 以上",
