@@ -971,11 +971,8 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.proxy.title": "System proxy settings",
     "check.proxy.category": "Proxy",
-    "check.proxy.summary_skip": "Cannot read system proxy settings (registry not accessible); "
-                                "check skipped",
-    "check.proxy.detail_skip": "Reading HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\"
-                               "Internet Settings failed. This key is normally readable by any "
-                               "account, so failure usually means security software protects it.",
+    "check.proxy.summary_skip": "User proxy settings could not be verified; this check was skipped",
+    "check.proxy.detail_skip": "The user proxy key or a required value could not be read or recognized.",
     "check.proxy.winhttp_unverified": "Classic WinHTTP proxy not verified",
     "check.proxy.summary_winhttp_unverified": "The manual user proxy is off, but classic WinHTTP settings could not be verified",
     "check.proxy.summary_winhttp_configured": "The manual user proxy is off; a classic WinHTTP proxy is configured",
