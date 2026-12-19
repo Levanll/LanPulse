@@ -141,7 +141,8 @@ class BackupPage(QWidget):
         # Only explicit refresh reloads stored backup data.
         self.count_label.setText(t("backup.count", n=len(self._sessions)))
         with QSignalBlocker(self.table):
-            self.table.clearSelection()
+            model = self.table.selectionModel()
+            model.clear()
             self.table.setRowCount(len(self._sessions))
 
             for row, s in enumerate(self._sessions):
@@ -161,6 +162,8 @@ class BackupPage(QWidget):
                     cell.setForeground(QColor(T.TEXT_FAINT))
                 self.table.setItem(row, 2, cell)
                 self.table.setRowHeight(row, 34)
+            # Resizing can move the current index to a different backup.
+            model.clear()
             if selection is not None and 0 <= selection < len(self._sessions):
                 self.table.selectRow(selection)
         self._on_select()

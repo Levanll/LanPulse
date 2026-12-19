@@ -422,15 +422,16 @@ class TestResultRetranslation:
             assert emitted == ["synthetic-hosts"]
             assert "<synthetic item>" in shown[-1][1] and "<different item>" not in shown[-1][1]
             state.store.list_sessions.return_value = [newest, restored]
-            page.refresh()
-            page.refresh()
-            assert page._current_session() is None
-            assert not page.table.selectionModel().selectedRows()
-            assert not page.btn_rollback.isEnabled()
-            assert "<synthetic item>" not in page.detail.toPlainText()
             n_dialogs = len(shown)
-            page._do_rollback()
-            assert len(shown) == n_dialogs and emitted == ["synthetic-hosts"]
+            for _ in range(2):
+                page.refresh()
+                assert page._current_session() is None
+                assert not page.table.selectionModel().selectedRows()
+                assert not page.table.currentIndex().isValid()
+                assert not page.btn_rollback.isEnabled()
+                assert "<synthetic item>" not in page.detail.toPlainText()
+                page._do_rollback()
+                assert len(shown) == n_dialogs and emitted == ["synthetic-hosts"]
             state.store.list_sessions.return_value = []
             page.refresh()
             assert i18n.t("backup.empty_title") in page.detail.toPlainText()
