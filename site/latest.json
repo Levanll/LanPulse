@@ -1,7 +1,7 @@
 {
-  "version": "1.6.28",
+  "version": "1.6.29",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "Windows Ping 统计将真实回显与TTL 已过期、目标不可达等错误回复分开，避免把错误回复算作探测成功。HTML 和文本报告不再写入本机备份目录的绝对路径，改为指向应用内「备份与回滚」。报告仍可能含有设备或网络信息，分享前请检查。",
-  "notes_en": "Windows Ping statistics distinguish timed echo replies from explicit TTL-expired or unreachable responses, so those errors no longer count as successful probes. HTML and text reports no longer print the absolute local backup directory. They point to Backups & Rollback in the app instead. Full reports may still contain device or network details; review before sharing.",
+  "notes_zh": "放弃 HOSTS 编辑后，点一次「高级编辑」即可重新打开。未保存的内容不会恢复，保存确认不变。审核日志筛选或刷新后会清除旧的键盘焦点，按向下键从新列表第一条开始。",
+  "notes_en": "After discarding a HOSTS draft, one click on Advanced edit reopens the editor. Unsaved changes stay discarded and save confirmation is unchanged. Filtering or refreshing the audit log resets the old keyboard position. Press Down to select the first entry in the new list.",
   "mandatory": false
 }
