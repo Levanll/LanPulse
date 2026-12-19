@@ -1,7 +1,7 @@
 {
-  "version": "1.6.20",
+  "version": "1.6.21",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "审计事件筛选向辅助技术提供中英文说明，随界面语言切换。用键盘切换审计表格中的选中行时，详情跟随当前行。保存完整的 HTML、JSON 或 TXT 报告前会提示其中可能包含主机名和网络配置，确认框默认取消。报告仍只保存在本机，用于公开反馈的脱敏摘要保持不变。",
-  "notes_en": "The audit event filter exposes a description in the current interface language to assistive technology. Audit details follow the selected row during keyboard navigation. Saving a full HTML, JSON, or TXT report now prompts for confirmation and defaults to Cancel, since the report may contain hostnames and network configuration. Reports are still saved locally, and the redacted summary for public feedback is unchanged.",
+  "notes_zh": "保存历史体检报告前会提示：报告可能不反映当前设置。 首次体检前，完整报告的导出按钮不可用。 刷新备份列表时保留原选中的备份；若它已不存在，清除选择并禁用还原，不会切到另一份备份。",
+  "notes_en": "When saving an earlier checkup report, LanPulse warns that it may not reflect current settings. Full-report export is unavailable before the first checkup. Refreshing the backup list keeps the selected backup if it is still present. If it disappears, LanPulse clears the selection and disables restore rather than switching to another backup.",
   "mandatory": false
 }
