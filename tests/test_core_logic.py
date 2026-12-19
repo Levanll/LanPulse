@@ -459,6 +459,59 @@ class TestReportEscape:
         assert output["json"] == original_json == snapshot.to_json(indent=2)
 
         self._assert_human_metric_labels_preserve_raw_fields(tmp_path, monkeypatch)
+        self._assert_default_report_paths_do_not_overwrite(monkeypatch)
+
+    def _assert_default_report_paths_do_not_overwrite(self, monkeypatch):
+        import ntpath
+        import time
+        from types import SimpleNamespace
+        from app import report as mod
+
+        folder = r"C:\Synthetic\Reports"
+        stem = ntpath.join(folder, "LanPulse报告_20260101_120000")
+        occupied = {stem + "_2.html": "existing two", stem + "_3.html": "existing three"}
+        output = dict(occupied)
+        mkdir = []
+        checked = []
+
+        def exists(path):
+            checked.append(path)
+            return path in output
+
+        fake_path = SimpleNamespace(abspath=ntpath.abspath, expanduser=ntpath.expanduser,
+                                    dirname=ntpath.dirname, join=ntpath.join, lexists=exists)
+        epoch = 1767268800
+        with monkeypatch.context() as patch:
+            patch.setattr(mod, "os", SimpleNamespace(path=fake_path,
+                                                     makedirs=lambda path, exist_ok: mkdir.append((path, exist_ok))))
+            patch.setattr(mod, "time", SimpleNamespace(
+                time=lambda: epoch, localtime=time.gmtime,
+                strftime=lambda fmt, *args: time.strftime(fmt, *(args or (time.gmtime(epoch),))),
+            ))
+            patch.setattr(mod.pw, "atomic_write", output.__setitem__)
+            exporter = mod.ReportExporter(out_dir=folder)
+            one = DiagnosticReport(host="synthetic-first")
+            two = DiagnosticReport(host="synthetic-second")
+            assert exporter.export(one, "html") == stem + ".html"
+            assert exporter.export(two, "html") == stem + "_4.html"
+            assert "synthetic-first" in output[stem + ".html"]
+            assert "synthetic-second" in output[stem + "_4.html"]
+            assert all(output[path] == body for path, body in occupied.items())
+
+            target = ntpath.join(folder, "chosen.json")
+            output[target] = "intentionally replace this explicit file"
+            assert exporter.export_json(two, target) == target
+            assert output[target] == two.to_json(indent=2)
+            assert target not in checked
+            assert mkdir == [(folder, True)] * 3
+
+            checked.clear()
+            before = dict(output)
+            fake_path.lexists = lambda path: checked.append(path) or True
+            with pytest.raises(FileExistsError, match="报告文件过多"):
+                exporter.export(two, "html")
+            assert 1 < len(checked) <= 1000
+            assert output == before and mkdir == [(folder, True)] * 3
 
     def _assert_human_metric_labels_preserve_raw_fields(self, tmp_path, monkeypatch):
         from app import report as mod
