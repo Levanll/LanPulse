@@ -1154,6 +1154,7 @@ CATALOG: dict[str, str] = {
     "check.connectivity.title": "Internet connectivity and latency",
     "check.connectivity.category": "Connectivity",
     "check.connectivity.summary_ok": "Sampled TCP connections succeeded: IPv4 ping {ping}; TCP {handshake}. HTTPS and page loads were not verified.",
+    "check.connectivity.summary_ok_partial": "At least one TCP connection succeeded. Inconclusive TCP targets: {n}. HTTPS and page loads were not verified.",
     "check.connectivity.ping_no_icmp": "no ICMP reply; this does not prove the target is unreachable",
     "check.connectivity.ping_text": "{ms}ms ({grade})",
     "check.connectivity.ping_detail": "average {avg}ms (min {min} / max {max}, loss {loss}%)",

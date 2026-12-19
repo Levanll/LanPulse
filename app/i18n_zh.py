@@ -1044,6 +1044,7 @@ CATALOG: dict[str, str] = {
     "check.connectivity.title": "外网连通性与延迟",
     "check.connectivity.category": "连通性",
     "check.connectivity.summary_ok": "抽样目标 TCP 连接正常：IPv4 ping {ping}，TCP {handshake}。未验证 HTTPS 或网页。",
+    "check.connectivity.summary_ok_partial": "至少一个 TCP 目标连接成功，另有 {n} 个目标未获有效结果。未验证 HTTPS 或网页。",
     "check.connectivity.ping_no_icmp": "未收到 ICMP 回应，不等于目标不可达",
     "check.connectivity.ping_text": "{ms}ms（{grade}）",
     "check.connectivity.ping_detail": "平均 {avg}ms"
