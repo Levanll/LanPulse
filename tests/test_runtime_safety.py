@@ -537,6 +537,53 @@ def test_hosts_discard_restores_edit_toggle(app, monkeypatch):
         write.assert_not_called()
 
 
+def test_hosts_reload_clears_the_empty_placeholder_span(app, monkeypatch):
+    from PySide6.QtCore import QObject, QPoint, Qt, Signal
+    from PySide6.QtTest import QTest
+
+    from app.ui.pages.hosts import HostsPage
+    from core import platform_win
+
+    class State(QObject):
+        report_changed = Signal(object)
+
+    empty = "# Synthetic comment only"
+    read = Mock(return_value=empty)
+    write = Mock(side_effect=AssertionError("unexpected filesystem write"))
+    monkeypatch.setattr(platform_win, "read_text_file", read)
+    monkeypatch.setattr(platform_win, "atomic_write", write)
+    page = HostsPage(State())
+    page.resize(1100, 600)
+    page.show()
+    try:
+        app.processEvents()
+        grid = page.table
+        assert grid.rowCount() == 1 and grid.columnSpan(0, 0) == 4
+        for records in (
+            "192.0.2.7 first.example",
+            "192.0.2.7 first.example\n192.0.2.8 second.example",
+        ):
+            read.return_value = records
+            QTest.mouseClick(page.btn_reload, Qt.MouseButton.LeftButton)
+            app.processEvents()
+            assert grid.rowCount() == len(records.splitlines())
+            assert grid.columnSpan(0, 0) == 1
+            assert grid.item(0, 1).text() == "192.0.2.7"
+            assert grid.item(0, 2).text() == "first.example"
+            for column in (1, 2, 3):
+                point = QPoint(grid.columnViewportPosition(column) + 4, grid.rowViewportPosition(0) + 4)
+                actual = grid.indexAt(point)
+                assert (actual.row(), actual.column()) == (0, column)
+            read.return_value = empty
+            QTest.mouseClick(page.btn_reload, Qt.MouseButton.LeftButton)
+            assert grid.rowCount() == 1 and grid.columnSpan(0, 0) == 4
+    finally:
+        page.close()
+        page.deleteLater()
+        app.processEvents()
+    write.assert_not_called()
+
+
 def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, monkeypatch):
     _assert_action_buttons_show_keyboard_focus(app)
     from app.ui import main_window as ui
