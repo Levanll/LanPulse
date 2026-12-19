@@ -536,6 +536,9 @@ class MainWindow(QMainWindow):
         self.toast.show_message(t("settings.region.rerun_hint"))
 
     def _on_setting_changed(self, key: str) -> None:
+        if key == "*":
+            # 恢复默认设置不清理备份，也不沿用旧的待处理保留数更改。
+            self._prune_pending = False
         if key in ("*", "allow_network_probe", "check_updates"):
             probes_off = not self.settings.get_bool("allow_network_probe")
             if probes_off or not self.settings.get_bool("check_updates"):
@@ -544,11 +547,11 @@ class MainWindow(QMainWindow):
                 self._update_info = None
                 if self._pending_kind == "update" or (probes_off and self._pending_kind == "scan"):
                     self._runner.cancel()
-        if key in ("*", "backup_keep"):
+        if key == "backup_keep":
             if self._runner.busy:
                 self._prune_pending = True
                 return
-            # 备份保留数变化后立刻执行一次清理，否则要等下次修复才生效
+            # 只有单独更改备份保留数时才执行清理。
             try:
                 removed = self.state.store.prune(keep=self.settings.get_int("backup_keep"))
             except OSError as exc:
