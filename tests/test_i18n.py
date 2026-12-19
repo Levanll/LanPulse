@@ -113,8 +113,138 @@ class TestResultRetranslation:
         self._check_audit_read_failure(monkeypatch)
         self._check_audit_keyboard_navigation(monkeypatch)
         self._check_full_report_confirmation(monkeypatch)
+        self._check_export_audit_write_failure(monkeypatch)
         self._check_report_export_preference(monkeypatch)
         self._check_backup_language_switch(monkeypatch)
+
+    def _check_export_audit_write_failure(self, monkeypatch):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        from PySide6.QtCore import QObject, QTimer, Signal
+        from PySide6.QtWidgets import QApplication, QMessageBox
+
+        from app import report as exporter_module
+        from app.ui import main_window
+        from app.ui.pages import report as page_module
+        from core.models import DiagnosticReport
+
+        class State(QObject):
+            report_changed = Signal(object)
+            report = DiagnosticReport(host="synthetic")
+
+        app = QApplication.instance() or QApplication(["report-export-audit", "-platform", "offscreen"])
+        original_language = i18n.get_language()
+        saved_path = "synthetic-report.html"
+        audit_marker = "synthetic-private-audit-path"
+        try:
+            for outcome, language in (
+                ("saved", "en"), ("audit-denied", "en"), ("audit-denied", "zh"),
+                ("export-denied", "en"), ("audit-unexpected", "en"),
+            ):
+                i18n.set_language(language)
+                with monkeypatch.context() as fixture:
+                    reads = []
+                    fixture.setattr(page_module, "read_audit", lambda limit: reads.append(limit) or [])
+                    fake_export = Mock(return_value=saved_path)
+                    if outcome == "export-denied":
+                        fake_export.side_effect = PermissionError("synthetic export destination")
+                    fixture.setattr(exporter_module, "ReportExporter", lambda: SimpleNamespace(export=fake_export))
+
+                    audit = Mock()
+                    if outcome == "audit-denied":
+                        audit.side_effect = PermissionError(audit_marker)
+                    elif outcome == "audit-unexpected":
+                        audit.side_effect = RuntimeError("synthetic unexpected audit error")
+                    fixture.setattr(main_window, "write_audit", audit)
+                    logger = Mock()
+                    fixture.setattr(main_window, "log", logger)
+
+                    success = Mock()
+                    success.exec.return_value = QMessageBox.StandardButton.Ok
+                    result_box = Mock(return_value=success)
+                    result_box.StandardButton = QMessageBox.StandardButton
+                    fixture.setattr(main_window, "QMessageBox", result_box)
+                    forbidden = Mock(side_effect=AssertionError("unexpected Explorer launch"))
+                    fixture.setattr(main_window.pw, "run_cmd", forbidden)
+
+                    page = page_module.ReportPage(State())
+                    window = SimpleNamespace(
+                        state=page.state, settings=SimpleNamespace(get_bool=lambda _key: True), report_page=page,
+                    )
+                    dispatch_errors = []
+
+                    def dispatch(fmt):
+                        try:
+                            main_window.MainWindow._export_report(window, fmt)
+                        except Exception as exc:
+                            dispatch_errors.append(exc)
+
+                    def visible_box():
+                        return next((b for b in page.findChildren(QMessageBox) if b.isVisible()), None)
+
+                    def select_save():
+                        box = visible_box()
+                        if box is not None:
+                            save = next((b for b in box.buttons()
+                                         if box.buttonRole(b) == QMessageBox.ButtonRole.AcceptRole), None)
+                            (save.click if save is not None else box.reject)()
+
+                    def reject_unexpected_modal():
+                        box = visible_box()
+                        if box is not None:
+                            box.reject()
+
+                    watchdog = QTimer(page)
+                    watchdog.setSingleShot(True)
+                    watchdog.timeout.connect(reject_unexpected_modal)
+                    try:
+                        page.request_export.connect(dispatch)
+                        watchdog.start(2000)
+                        QTimer.singleShot(0, select_save)
+                        page.export_buttons["html"].click()
+                        fake_export.assert_called_once_with(page.state.report, "html")
+                        forbidden.assert_not_called()
+                        if outcome == "export-denied":
+                            audit.assert_not_called()
+                            result_box.assert_not_called()
+                            result_box.warning.assert_called_once()
+                        else:
+                            audit.assert_called_once_with(
+                                event="export", target="HTML 报告", detail=saved_path, ok=True,
+                            )
+                            result_box.warning.assert_not_called()
+                        if outcome in ("saved", "audit-denied"):
+                            result_box.assert_called_once_with(window)
+                            success.setWindowTitle.assert_called_once_with("导出成功")
+                            success.setText.assert_called_once_with(f"报告已保存到：\n{saved_path}")
+                            success.setStandardButtons.assert_called_once_with(
+                                QMessageBox.StandardButton.Open | QMessageBox.StandardButton.Ok,
+                            )
+                            success.exec.assert_called_once()
+                            logger.assert_not_called()
+                            if outcome == "audit-denied":
+                                success.setInformativeText.assert_called_once_with({
+                                    "en": "The report was saved, but the export could not be recorded in the audit log.",
+                                    "zh": "报告已保存，但未能将本次导出记录写入审计日志。",
+                                }[language])
+                                assert audit_marker not in str(success.mock_calls)
+                            else:
+                                success.setInformativeText.assert_not_called()
+                        elif outcome == "audit-unexpected":
+                            result_box.assert_not_called()
+                        if outcome == "audit-unexpected":
+                            assert len(dispatch_errors) == 1 and type(dispatch_errors[0]) is RuntimeError
+                        else:
+                            assert not dispatch_errors
+                        assert reads == ([300, 300] if outcome == "saved" else [300])
+                    finally:
+                        watchdog.stop()
+                        page.close()
+                        page.deleteLater()
+                        app.processEvents()
+        finally:
+            i18n.set_language(original_language)
 
     def _check_report_export_preference(self, monkeypatch):
         from types import SimpleNamespace

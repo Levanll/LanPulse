@@ -860,11 +860,18 @@ class MainWindow(QMainWindow):
             log.exception("报告导出失败")
             QMessageBox.warning(self, "导出失败", f"无法生成报告：\n{exc}")
             return
-        write_audit(event="export", target=f"{fmt.upper()} 报告", detail=path, ok=True)
-        self.report_page.refresh_audit()
+        audit_failed = False
+        try:
+            write_audit(event="export", target=f"{fmt.upper()} 报告", detail=path, ok=True)
+        except OSError:
+            audit_failed = True
+        else:
+            self.report_page.refresh_audit()
         box = QMessageBox(self)
         box.setWindowTitle("导出成功")
         box.setText(f"报告已保存到：\n{path}")
+        if audit_failed:
+            box.setInformativeText(t("report.export.audit_write_failed"))
         box.setStandardButtons(QMessageBox.StandardButton.Open | QMessageBox.StandardButton.Ok)
         if box.exec() == QMessageBox.StandardButton.Open:
             pw.run_cmd(["explorer", "/select,", path], timeout=5)
