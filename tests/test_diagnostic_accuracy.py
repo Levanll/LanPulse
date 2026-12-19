@@ -523,8 +523,36 @@ def test_mtu_check_never_offers_optimize_for_virtual_or_unreadable_mtu(monkeypat
     assert mtu.MtuCheck().run(physical).action_ids == ["mtu.optimize"]
 
 
-def test_checks_do_not_offer_primary_mutations_for_virtual_adapter():
-    """dns_server / ip / adapter 三个检测项都不为虚拟主网卡挂系统修改动作。"""
+def _assert_adapter_link_speed_indicator_respects_rate_units_and_decimal(subtests):
+    cases = (
+        ("72.2 Mbps", False), ("256 Kbps", False), ("99999999 bps", False),
+        ("100000000 bps", True), ("100000 kbps", True), ("100 Mbps", True),
+        ("0.09999999999999 Gbps", False), ("0.1 Gbps", True), ("2.5 Gbps", True),
+        ("10 Gbps", True), ("300 Mbps", True), ("1 Tbps", True),
+        (" 100 Mbps ", True), ("72,2 Mbps", None), ("1,000 Mbps", None),
+        ("unknown (100)", None), ("0.5 MBps", None), ("Infinity Gbps", None),
+        ("NaN Mbps", None), ("1e309 Gbps", None), ("9" * 400 + " Gbps", None),
+    )
+    for speed, expected in cases:
+        with subtests.test(speed=speed):
+            adapter = pw.AdapterInfo(name="synthetic", status="Up", link_speed=speed,
+                                     ipv4=["192.0.2.1"], prefix_len=24)
+            ctx = SimpleNamespace(primary=adapter, adapters=[adapter])
+            result = AdapterCheck().run(ctx)
+            metric = next(m for m in result.metrics if m.name == "metric.link_speed")
+            assert metric.value == speed
+            assert result.evidence["primary"]["link_speed"] == speed
+            assert result.severity is Severity.OK
+            assert DiagnosticReport(results=[result]).score == 100
+            assert not result.action_ids and not result.advice
+            assert metric.ok is expected
+
+
+def test_adapter_display_metrics_and_repair_action_boundaries(subtests):
+    """Adapter display metrics do not affect scoring or eligibility for repair actions."""
+    _assert_adapter_link_speed_indicator_respects_rate_units_and_decimal(subtests)
+
+    # dns_server / ip / adapter 不为虚拟主网卡挂系统修改动作。
     virtual = _virtual_primary(dns_v4=[], ipv4=[], gateway="",
                                dns_v4_confirmed_empty=True, dns_v6_confirmed_empty=True)
 

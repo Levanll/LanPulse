@@ -8,6 +8,9 @@ i18n 约定：`title` / `category` / `Metric.name` 存 key（UI 与报告渲染�
 """
 from __future__ import annotations
 
+import re
+from decimal import Decimal
+
 from ..context import DiagnosticContext
 from ..i18n import t
 from ..dhcp_suggestions import can_suggest_ipv4_renew
@@ -105,15 +108,21 @@ class AdapterCheck:
         )
 
 
-def _speed_ok(speed: str) -> bool:
-    """链路速率 >= 100 Mbps 视为正常；无法解析时返回 True（不误报）。"""
-    digits = "".join(ch for ch in speed if ch.isdigit())
-    if not digits:
-        return True
-    value = int(digits)
-    if "gbps" in speed.lower():
-        value *= 1000
-    return value >= 100
+# 同一 100 Mbps 门槛按各单位表示；不把位与字节混用，也不猜测逗号含义。
+_MIN_RATE_FOR_UNIT = {
+    "bps": 100_000_000, "kbps": 100_000, "mbps": 100,
+    "gbps": Decimal("0.1"), "tbps": Decimal("0.0001"),
+}
+_LINK_RATE = re.compile(r"([0-9]{1,20}(?:\.[0-9]{1,20})?)\s*([kKmMgGtT]?bps)")
+
+
+def _speed_ok(speed: str) -> bool | None:
+    """按十进制链路速率标记指标，无法识别时不显示通过或失败。"""
+    rate = _LINK_RATE.fullmatch(speed.strip())
+    if rate is None:
+        return None
+    value, unit = rate.groups()
+    return Decimal(value) >= _MIN_RATE_FOR_UNIT[unit.lower()]
 
 
 __all__ = ["AdapterCheck"]
