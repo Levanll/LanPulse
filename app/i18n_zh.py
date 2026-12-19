@@ -1603,6 +1603,7 @@ CATALOG: dict[str, str] = {
                                     "报告不包含任何外部链接、脚本或图片，断网状态下可正常查看。",
     "report.html.footnote_snapshot": "报告内容是导出时刻的状态快照，"
                                      "网络配置随环境变化，重新体检可能得到不同结论。",
+    "report.backups_in_app": "如需核对或还原本机备份，请打开 LanPulse 中的“{page}”。",
     "report.html.backup_dir": "配置备份目录：{path}"
                               "（修复前的原始状态按会话保存在此，可直接打开核对或手工还原）",
     "report.html.no_backup": "本次尚未产生任何备份 —— 该目录只会在执行修复前自动创建。",
