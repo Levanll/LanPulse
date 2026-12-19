@@ -352,6 +352,7 @@ CATALOG: dict[str, str] = {
     "report.feedback.copy": "复制摘要",
     "report.feedback.cancel": "取消",
     "report.audit_title": "操作审计流水",
+    "report.audit_detail_accessible_name": "审计事件详情",
     "report.filter.all": "全部事件",
     "report.filter.repair": "修复执行",
     "report.filter.rollback": "回滚",

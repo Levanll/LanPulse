@@ -373,6 +373,7 @@ CATALOG: dict[str, str] = {
     "report.feedback.copy": "Copy summary",
     "report.feedback.cancel": "Cancel",
     "report.audit_title": "Operation audit trail",
+    "report.audit_detail_accessible_name": "Audit event details",
     "report.filter.all": "All events",
     "report.filter.repair": "Repairs",
     "report.filter.rollback": "Rollbacks",
