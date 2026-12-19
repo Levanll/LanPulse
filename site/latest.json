@@ -1,7 +1,7 @@
 {
-  "version": "1.6.23",
+  "version": "1.6.24",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "关闭设置中的「导出的报告包含原始证据」后，新导出的 HTML、TXT 和 JSON 报告会省略原始证据内容。此设置不会修改已导出的文件，也不等于脱敏：其他字段仍可能包含设备或网络信息。",
-  "notes_en": "Turning off “Include raw evidence in exported reports” now excludes raw evidence from newly exported HTML, TXT, and JSON reports. Previously exported files are not changed, and this setting does not anonymize reports: other fields may still include device or network details.",
+  "notes_zh": "恢复默认设置时不会清理现有备份，也会取消仍在等待执行的旧备份清理。单独修改备份保留数量的行为不变。",
+  "notes_en": "Resetting settings to defaults no longer deletes existing backups. It also cancels any pending cleanup queued by an earlier retention change. Changing the backup retention count directly still works as before.",
   "mandatory": false
 }
