@@ -481,6 +481,62 @@ def _assert_action_buttons_show_keyboard_focus(app):
         window.deleteLater()
 
 
+def test_hosts_discard_restores_edit_toggle(app, monkeypatch):
+    from PySide6.QtCore import QObject, Qt, Signal
+    from PySide6.QtTest import QTest
+
+    from app.ui.pages.hosts import HostsPage
+    from core import i18n, platform_win
+
+    class State(QObject):
+        report_changed = Signal(object)
+
+    original = "192.0.2.1 fixture.example\n"
+    with monkeypatch.context() as patch:
+        read = Mock(return_value=original)
+        write = Mock(side_effect=AssertionError("unexpected filesystem write"))
+        patch.setattr(platform_win, "read_text_file", read)
+        patch.setattr(platform_win, "atomic_write", write)
+        before = i18n.get_language()
+        try:
+            for lang, enter, exit_text, discard in (
+                    ("en", "Advanced edit", "Exit editing", "Discard"),
+                    ("zh", "高级编辑", "退出编辑", "放弃修改")):
+                i18n.set_language(lang)
+                state = State()
+                page = HostsPage(state)
+                emitted = []
+                page.request_save_text.connect(emitted.append)
+                page.show()
+                try:
+                    app.processEvents()
+                    assert not page.btn_edit.isChecked()
+                    assert page.btn_edit.text() == enter
+                    QTest.mouseClick(page.btn_edit, Qt.MouseButton.LeftButton)
+                    assert page.btn_edit.isChecked() and page.editor_panel.isVisible()
+                    assert page.btn_edit.text() == exit_text
+                    assert page.btn_cancel_edit.text() == discard
+                    assert page.btn_save.isEnabled() and not page.btn_reload.isEnabled()
+                    page.editor.setPlainText("synthetic discard draft")
+                    QTest.mouseClick(page.btn_cancel_edit, Qt.MouseButton.LeftButton)
+                    assert not page.editor_panel.isVisible() and not page.btn_save.isEnabled()
+                    assert page.btn_reload.isEnabled()
+                    assert not page.btn_edit.isChecked()
+                    assert page.btn_edit.text() == enter
+                    QTest.mouseClick(page.btn_edit, Qt.MouseButton.LeftButton)
+                    assert page.btn_edit.isChecked() and page.editor_panel.isVisible()
+                    assert page.editor.toPlainText() == original
+                    assert page.btn_save.isEnabled() and not page.btn_reload.isEnabled()
+                    assert emitted == []
+                finally:
+                    page.close()
+                    page.deleteLater()
+        finally:
+            i18n.set_language(before)
+        assert read.call_count == 2
+        write.assert_not_called()
+
+
 def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, monkeypatch):
     _assert_action_buttons_show_keyboard_focus(app)
     from app.ui import main_window as ui
