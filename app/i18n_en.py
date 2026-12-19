@@ -216,6 +216,8 @@ CATALOG: dict[str, str] = {
     "page.dns.current_title": "Current DNS configuration",
     "page.dns.current_sub": "Read from the adapter currently carrying your traffic",
     "page.dns.ipv4_servers": "IPv4 DNS servers",
+    "dns.plan_apply_hint": "Change DNS on the current Internet adapter to {servers}. The current configuration will be backed up and can be restored in Backups.",
+    "dns.plan_dhcp_hint": "Restore automatic DNS from DHCP. The current configuration will be backed up first.",
     "page.dns.current_hint": "Current DNS servers appear here after a checkup",
     "page.dns.section_plans": "Choose a plan",
     "page.dns.apply_servers": "DNS for the active adapter will be set to {servers}. "

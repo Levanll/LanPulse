@@ -195,13 +195,10 @@ class DnsPage(QWidget):
     def _refresh_plan_hint(self) -> None:
         plan = next(p for p in DNS_PLANS if p["id"] == self._selected_plan)
         if plan["servers"]:
-            self.plan_hint.setText(
-                f"将把当前上网网卡的 DNS 改为 {' / '.join(plan['servers'])}。"
-                f"修改前会自动备份原配置，可在「备份与回滚」中还原。"
-            )
-            self.btn_apply.setText("应用所选方案")
+            self.plan_hint.setText(t("dns.plan_apply_hint", servers=" / ".join(plan["servers"])))
+            self.btn_apply.setText(t("btn.apply_plan"))
         else:
-            self.plan_hint.setText("将把 DNS 恢复为由 DHCP 自动下发。修改前会自动备份原配置。")
+            self.plan_hint.setText(t("dns.plan_dhcp_hint"))
             self.btn_apply.setText(t("btn.restore_dhcp"))
 
     def _emit_apply(self) -> None:
@@ -219,6 +216,7 @@ class DnsPage(QWidget):
         if self.cur_card.subtitle_label is not None:
             self.cur_card.subtitle_label.setText(t("report.historical_hint" if historical else "dns.current_desc"))
         self._render_configuration()
+        self._refresh_plan_hint()
 
     def _render_configuration(self) -> None:
         while self.cur_body.count():

@@ -211,6 +211,8 @@ CATALOG: dict[str, str] = {
     "page.dns.current_title": "当前 DNS 配置",
     "page.dns.current_sub": "读取自当前承载上网流量的网卡",
     "page.dns.ipv4_servers": "IPv4 DNS 服务器",
+    "dns.plan_apply_hint": "将把当前上网网卡的 DNS 改为 {servers}。修改前会自动备份原配置，可在「备份与回滚」中还原。",
+    "dns.plan_dhcp_hint": "将把 DNS 恢复为由 DHCP 自动下发。修改前会自动备份原配置。",
     "page.dns.current_hint": "体检后显示当前 DNS 服务器",
     "page.dns.section_plans": "选择方案",
     "page.dns.apply_servers": "将把当前上网网卡的 DNS 改为 {servers}。"

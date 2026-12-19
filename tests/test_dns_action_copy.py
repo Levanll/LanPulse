@@ -1,0 +1,55 @@
+"""Verify the DNS action label and hint through the Qt controls, offline."""
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtTest import QSignalSpy
+from PySide6.QtWidgets import QApplication
+
+from app.ui.pages.dns import DNS_PLANS, DnsPage
+from core import i18n
+
+
+class _State(QObject):
+    report_changed = Signal(object)
+    report = None
+
+
+def test_dns_action_copy_tracks_language_and_keeps_the_selected_plan():
+    app = QApplication.instance() or QApplication(["dns-action-copy", "-platform", "offscreen"])
+    old_language = i18n.get_language()
+    page = None
+    try:
+        i18n.set_language("en")
+        page = DnsPage(_State())
+        spy = QSignalSpy(page.request_apply_plan)
+        assert page.btn_apply.text() == "Apply selected plan"
+
+        for index, plan in enumerate(DNS_PLANS):
+            page._select_plan(plan["id"])
+            for language in ("zh", "en"):
+                i18n.set_language(language)
+                page.retranslate()
+                assert spy.count() == index
+                if plan["servers"]:
+                    assert page.btn_apply.text() == {
+                        "zh": "应用所选方案", "en": "Apply selected plan",
+                    }[language]
+                    assert " / ".join(plan["servers"]) in page.plan_hint.text()
+                    assert page.plan_hint.text().startswith({
+                        "zh": "将把当前上网网卡", "en": "Change DNS on the current Internet adapter",
+                    }[language])
+                else:
+                    assert page.btn_apply.text() == {
+                        "zh": "恢复自动获取", "en": "Restore automatic DNS",
+                    }[language]
+                    assert page.plan_hint.text().startswith({
+                        "zh": "将把 DNS 恢复为由 DHCP", "en": "Restore automatic DNS from DHCP",
+                    }[language])
+
+            # No actual change handler is connected; only observe the signal.
+            page.btn_apply.click()
+            assert spy.at(index) == [plan["id"], plan["servers"]]
+    finally:
+        i18n.set_language(old_language)
+        if page is not None:
+            page.close()
+            page.deleteLater()
+        app.processEvents()
