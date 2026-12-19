@@ -286,8 +286,9 @@ class ReportPage(QWidget):
         events = self.filter.currentData()
         data = self._audit if events is None else [r for r in self._audit if r.get("event") in events]
 
-        # A filter or refresh changes the displayed row identities.
-        self.table.clearSelection()
+        # A filter or refresh changes row identities. Clear the keyboard's
+        # current row as well as selection so the old index cannot carry over.
+        self.table.selectionModel().clear()
         self.audit_detail.clear()
         self.table.setRowCount(len(data))
         self.audit_count.setText(t("report.count", n=len(data)))
