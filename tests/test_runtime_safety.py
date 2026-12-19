@@ -619,9 +619,10 @@ def test_hosts_discard_restores_edit_toggle(app, monkeypatch):
 
 def test_hosts_reload_clears_the_empty_placeholder_span(app, monkeypatch):
     from PySide6.QtCore import QObject, QPoint, Qt, Signal
-    from PySide6.QtTest import QTest
+    from PySide6.QtTest import QSignalSpy, QTest
 
     from app.ui.pages.hosts import HostsPage
+    from core.i18n import t
     from core import platform_win
 
     class State(QObject):
@@ -657,6 +658,31 @@ def test_hosts_reload_clears_the_empty_placeholder_span(app, monkeypatch):
             read.return_value = empty
             QTest.mouseClick(page.btn_reload, Qt.MouseButton.LeftButton)
             assert grid.rowCount() == 1 and grid.columnSpan(0, 0) == 4
+
+        # A read failure must not leave cleanup offered for old evidence.
+        cleanup = QSignalSpy(page.request_clean)
+        read.return_value = "0.0.0.0 blocked.example"
+        QTest.mouseClick(page.btn_reload, Qt.MouseButton.LeftButton)
+        assert grid.rowCount() == 1 and page.btn_clean.isEnabled()
+        assert page.btn_clean.text() != t("btn.clean_hosts")
+
+        read.side_effect = PermissionError("synthetic unavailable")
+        QTest.mouseClick(page.btn_reload, Qt.MouseButton.LeftButton)
+        assert grid.rowCount() == 0 and "synthetic unavailable" in page.status_label.text()
+        assert not page._records
+        assert not page.btn_clean.isEnabled() and page.btn_clean.text() == t("btn.clean_hosts")
+        page.btn_clean.click()
+        assert cleanup.count() == 0
+
+        read.side_effect = None
+        read.return_value = "192.0.2.42 normal.example"
+        QTest.mouseClick(page.btn_reload, Qt.MouseButton.LeftButton)
+        assert grid.rowCount() == 1 and not page.btn_clean.isEnabled()
+        read.return_value = "0.0.0.0 new-blocked.example"
+        QTest.mouseClick(page.btn_reload, Qt.MouseButton.LeftButton)
+        assert grid.rowCount() == 1 and page.btn_clean.isEnabled()
+        page.btn_clean.click()
+        assert cleanup.count() == 1
     finally:
         page.close()
         page.deleteLater()
