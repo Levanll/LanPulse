@@ -1,7 +1,7 @@
 {
-  "version": "1.6.24",
+  "version": "1.6.25",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "恢复默认设置时不会清理现有备份，也会取消仍在等待执行的旧备份清理。单独修改备份保留数量的行为不变。",
-  "notes_en": "Resetting settings to defaults no longer deletes existing backups. It also cancels any pending cleanup queued by an earlier retention change. Changing the backup retention count directly still works as before.",
+  "notes_zh": "更改网络区域设置后，原有体检报告仅作为历史记录，不再用于当前修复建议。按旧区域完成的体检不会覆盖已有报告。请重新体检以使用当前区域。",
+  "notes_en": "Changing the configured network region keeps the previous checkup as history rather than using it for current repair suggestions. A checkup completed for the old region does not replace the previous report. Run a new checkup to use the current region.",
   "mandatory": false
 }
