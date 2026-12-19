@@ -197,7 +197,7 @@ class DashboardPage(QWidget):
             if item.widget():
                 item.widget().deleteLater()
 
-        self.metrics_body.addWidget(kv_row(t("dashboard.hostname"), report.host or "—"))
+        self.metrics_body.addWidget(kv_row(t("dashboard.hostname"), report.host or "—", plain_text=True))
         self.metrics_body.addWidget(
             kv_row(t("dashboard.privilege"),
                    t("dashboard.elevated_yes") if report.elevated else t("dashboard.elevated_no"),
@@ -214,7 +214,7 @@ class DashboardPage(QWidget):
                 continue
             for m in r.metrics[:limit]:
                 name_text, note_text = tr_metric(m)
-                self.metrics_body.addWidget(kv_row(name_text, m.value, ok=m.ok))
+                self.metrics_body.addWidget(kv_row(name_text, m.value, ok=m.ok, plain_text=True))
         self.metrics_body.addStretch(1)
 
     def _render_problems(self, report: DiagnosticReport) -> None:
