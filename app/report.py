@@ -428,7 +428,7 @@ def _build_html(report: DiagnosticReport) -> str:
   <footer>
     <p><b>本报告仅在本机生成，未上传任何数据。</b>
        报告不包含任何外部链接、脚本或图片，断网状态下可正常查看。</p>
-    <p>报告内容是导出时刻的状态快照，网络配置随环境变化，重新体检可能得到不同结论。</p>
+    <p>本报告记录体检期间观察到的结果，不代表导出时的网络状态。重新体检可能得到不同结论。</p>
     <p>{backup_hint}</p>
     <p>LanPulse · 报告编号 <span class="mono">{_e(report.report_id)}</span>
        · 生成于 <span class="mono">{_e(_time_text(time.time()))}</span></p>
@@ -552,7 +552,7 @@ def _build_text(report: DiagnosticReport) -> str:
         "",
         " 说明:",
         "   本报告仅在本机生成，未上传任何数据。",
-        "   报告内容是导出时刻的状态快照，重新体检可能得到不同结论。",
+        "   本报告记录体检期间观察到的结果，不代表导出时的网络状态。重新体检可能得到不同结论。",
         "   " + t("report.backups_in_app", page=t("nav.backup")),
         f"   生成于 {_time_text(time.time())}",
         "",
