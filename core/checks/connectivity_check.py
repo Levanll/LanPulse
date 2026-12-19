@@ -171,14 +171,6 @@ class ConnectivityCheck:
             names = t("sep.list").join(f"{p.host}:{p.port}" for p in failed_tcp)
             problems.append(t("check.connectivity.problem.tcp_partial", names=names))
         elif ok_tcp:
-            # 只取「最慢」会放大单次抖动：某个 CDN 边缘节点偶发慢握手很常见。
-            # 因此慢的判定要求**所有**成功目标都慢，单点慢只给 INFO。
-            slowest = max((p.connect_ms or 0) for p in ok_tcp)
-            fastest = min((p.connect_ms or 0) for p in ok_tcp)
-            hs_slow = max(400.0, profile.rtt_slow_ms * 2.5)
-            all_slow = all((p.connect_ms or 0) > hs_slow for p in ok_tcp)
-            hs_good = max(120.0, profile.rtt_normal_ms * 1.6)
-            all_fair = all((p.connect_ms or 0) > hs_good for p in ok_tcp)
             avg_ping = ping_stats.rtt_avg_ms
             if avg_ping is not None:
                 if avg_ping > profile.rtt_slow_ms:
@@ -189,21 +181,33 @@ class ConnectivityCheck:
                     severity = _worse(severity, Severity.INFO)
                     problems.append(t("check.connectivity.problem.latency_mid",
                                       ms=f"{avg_ping:.0f}"))
-            if all_slow:
-                severity = _worse(severity, Severity.WARN)
-                problems.append(t("check.connectivity.problem.handshake_slow",
-                                  fast=f"{fastest:.0f}", slow=f"{slowest:.0f}"))
-            elif all_fair and severity.rank < Severity.INFO.rank:
-                severity = Severity.INFO
-                problems.append(t("check.connectivity.problem.handshake_fair",
-                                  fast=f"{fastest:.0f}", slow=f"{slowest:.0f}"))
+            if not tcp_incomplete:
+                # 只有完整样本才能判定各目标普遍偏慢；预算不足时保留单点实测。
+                slowest = max((p.connect_ms or 0) for p in ok_tcp)
+                fastest = min((p.connect_ms or 0) for p in ok_tcp)
+                hs_slow = max(400.0, profile.rtt_slow_ms * 2.5)
+                all_slow = all((p.connect_ms or 0) > hs_slow for p in ok_tcp)
+                hs_good = max(120.0, profile.rtt_normal_ms * 1.6)
+                all_fair = all((p.connect_ms or 0) > hs_good for p in ok_tcp)
+                if all_slow:
+                    severity = _worse(severity, Severity.WARN)
+                    problems.append(t("check.connectivity.problem.handshake_slow",
+                                      fast=f"{fastest:.0f}", slow=f"{slowest:.0f}"))
+                elif all_fair and severity.rank < Severity.INFO.rank:
+                    severity = Severity.INFO
+                    problems.append(t("check.connectivity.problem.handshake_fair",
+                                      fast=f"{fastest:.0f}", slow=f"{slowest:.0f}"))
 
         if dns_probe is not None and not dns_probe.ok and severity is not Severity.SKIP:
             severity = _worse(severity, Severity.WARN)
             problems.append(t("check.connectivity.problem.dns_fail"))
             advice.append(t("check.connectivity.advice.dns"))
 
-        if severity is Severity.OK:
+        if severity is Severity.OK and tcp_incomplete:
+            summary_key = "check.connectivity.summary_ok_partial"
+            summary_args = {"n": tcp_incomplete}
+            summary = t(summary_key, **summary_args)
+        elif severity is Severity.OK:
             summary_key = "check.connectivity.summary_ok"
             # ping / handshake 是已翻译的动态描述（含 ms 数值），
             # 保持为文本而非 key——数值部分无法用模板表达。

@@ -96,8 +96,11 @@ class TestBudgetAccounting:
         assert result.evidence["tcp"], "区域识别耗时应被排除，TCP 探测必须跑得到"
         assert len(result.evidence["tcp"]) == 2
 
-    def test_budget_still_applies_to_own_probes(self, stub_probes, monkeypatch):
+    def test_budget_still_applies_to_own_probes(self, stub_probes, monkeypatch, subtests):
         """在 TCP 前或首个 TCP 后耗尽预算，均不得把未测的 DNS 判为失败。"""
+        with monkeypatch.context() as probes:
+            self._assert_tcp_latency_samples(probes, subtests)
+
         import core.checks.connectivity_check as C
         from dataclasses import replace
         from types import SimpleNamespace
@@ -214,6 +217,86 @@ class TestBudgetAccounting:
         assert result.evidence["elapsed_s"] > 10
         assert result.evidence["tcp"][0]["ok"] is None
         assert result.evidence["dns"] is None
+
+    def _assert_tcp_latency_samples(self, monkeypatch, subtests):
+        from dataclasses import replace
+        from types import SimpleNamespace
+
+        import core.checks.connectivity_check as C
+        from core.i18n import get_language, set_language, t
+
+        cases = (
+            ("skipped", 900.0, 6.0, Severity.OK, None),
+            ("limited", 900.0, 6.0, Severity.OK, None),
+            ("skipped", 300.0, 6.0, Severity.OK, None),
+            ("limited", 300.0, 6.0, Severity.OK, None),
+            ("skipped", 900.0, 450.0, Severity.WARN, "latency_high"),
+            ("complete", 900.0, 6.0, Severity.WARN, "handshake_slow"),
+            ("complete", 300.0, 6.0, Severity.INFO, "handshake_fair"),
+            ("complete", 40.0, 6.0, Severity.OK, None),
+        )
+        for remaining_targets, connect_ms, ping_ms, expected, message in cases:
+            with subtests.test(targets=remaining_targets, tcp_ms=connect_ms, ping_ms=ping_ms):
+                now = 0.0
+                calls = []
+                ctx = _SlowProfileCtx()
+                monkeypatch.setattr(C, "time", SimpleNamespace(perf_counter=lambda: now))
+
+                def ping(target, **kwargs):
+                    nonlocal now
+                    now = {"skipped": 7.0, "limited": 5.8, "complete": 0.0}[remaining_targets]
+                    return replace(_ok_ping(target), rtt_avg_ms=ping_ms,
+                                   rtt_min_ms=ping_ms, rtt_max_ms=ping_ms)
+
+                def tcp(host, port, *, timeout):
+                    nonlocal now
+                    calls.append((host, port, timeout))
+                    if remaining_targets == "limited" and len(calls) == 2:
+                        now += timeout
+                        return _netprobe.TcpProbe(host, port, ok=False, error="synthetic timeout")
+                    now += 3.0 if remaining_targets != "complete" else connect_ms / 1000
+                    return _netprobe.TcpProbe(host, port, ok=True, connect_ms=connect_ms)
+
+                monkeypatch.setattr(_netprobe, "ping", ping)
+                monkeypatch.setattr(_netprobe, "tcp_connect", tcp)
+                result = ConnectivityCheck().run(ctx)
+                incomplete = remaining_targets != "complete"
+                assert len(calls) == (1 if remaining_targets == "skipped" else 2)
+                assert result.evidence["tcp_budget_incomplete"] == int(incomplete)
+                assert result.evidence["tcp"][0]["connect_ms"] == connect_ms
+                if remaining_targets == "limited":
+                    assert result.evidence["tcp"][1]["status"] == "budget_limited"
+                if incomplete:
+                    assert t("check.connectivity.detail.tcp_incomplete", n=1) in result.detail
+                assert result.severity is expected
+                messages = {
+                    "latency_high": t("check.connectivity.problem.latency_high", ms=f"{ping_ms:.0f}"),
+                    "handshake_slow": t("check.connectivity.problem.handshake_slow",
+                                        fast=f"{connect_ms:.0f}", slow=f"{connect_ms:.0f}"),
+                    "handshake_fair": t("check.connectivity.problem.handshake_fair",
+                                        fast=f"{connect_ms:.0f}", slow=f"{connect_ms:.0f}"),
+                }
+                assert {key for key, text in messages.items() if text in result.summary} == (
+                    {message} if message else set())
+                assert result.action_ids == []
+                if expected is Severity.OK and incomplete:
+                    assert result.summary_key == "check.connectivity.summary_ok_partial"
+                    assert result.summary_args == {"n": 1}
+                    old_language = get_language()
+                    try:
+                        for language, count, scope in (
+                            ("en", "Inconclusive TCP targets: 1", "HTTPS and page loads were not verified"),
+                            ("zh", "1 个目标未获有效结果", "未验证 HTTPS 或网页"),
+                        ):
+                            set_language(language)
+                            localized = result.localized_summary(lambda key, args: t(key, **args))
+                            assert count in localized and scope in localized
+                    finally:
+                        set_language(old_language)
+                elif expected is Severity.OK:
+                    assert result.summary_key == "check.connectivity.summary_ok"
+                else:
+                    assert result.summary_key == ""
 
     def test_elapsed_excludes_profile_preparation(self, stub_probes):
         """报告里的 elapsed_s 是用户可读的耗时，也必须是本项真实探测耗时。"""
