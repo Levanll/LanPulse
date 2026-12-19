@@ -282,7 +282,7 @@ def test_inno_setup_remove_logs_logic_not_inverted():
     assert "CustomMessage('RemoveLogsPrompt'), [LogsDir]),\n         mbConfirmation, MB_YESNO, IDNO) = IDYES then" in iss
 
 
-def test_cancel_direct_repair_never_submits(monkeypatch):
+def test_repair_confirmation_guards_direct_cancel_and_changed_page_plan(monkeypatch):
     from unittest.mock import Mock
     from app.ui import main_window as ui
 
@@ -296,6 +296,92 @@ def test_cancel_direct_repair_never_submits(monkeypatch):
     window._execute_ids(["hosts.clean_bad_lines"])
     assert confirm.call_count == 3
     window._do_execute.assert_not_called()
+    _check_repair_page_confirmation_requires_the_same_plan(monkeypatch)
+
+
+def _check_repair_page_confirmation_requires_the_same_plan(monkeypatch):
+    from PySide6.QtCore import QObject, QTimer, Signal
+    from PySide6.QtTest import QSignalSpy
+    from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
+
+    from app.ui.pages.repair import RepairPage
+    from core import i18n
+
+    class _State(QObject):
+        report_changed = Signal(object)
+        report_historical = False
+
+    app = QApplication.instance() or QApplication(["repair-confirmation", "-platform", "offscreen"])
+    state = _State()
+    page = RepairPage(state)
+    spy = QSignalSpy(page.request_execute)  # No connection to any system-changing handler.
+    notices = []
+    confirms = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _parent, title, body: notices.append((title, body)))
+    aid = "mtu.optimize"
+
+    def install(mtu=1472):
+        page.show_actions([aid], {aid: {"target_mtu": mtu}})
+        page._rows[aid].set_selected(True)
+
+    def confirmation(mutate, accept=True):
+        def run(ids):
+            confirms.append(tuple(ids))
+            dialog = QDialog(page)
+            def while_open():
+                mutate()
+                (dialog.accept if accept else dialog.reject)()
+            QTimer.singleShot(0, while_open)
+            return dialog.exec() == QDialog.DialogCode.Accepted
+        monkeypatch.setattr(page, "_confirm", run)
+
+    def toggle_twice():
+        for _ in range(2):
+            page._rows[aid].check.click()
+
+    def running_roundtrip():
+        page.set_running(True)
+        page.set_running(False)
+
+    try:
+        for index, mutate in enumerate((
+            lambda: install(1400),
+            lambda: page.show_actions([]),
+            toggle_twice,
+            lambda: setattr(state, "report_historical", True),
+            running_roundtrip,
+            lambda: page._row_params[aid].update(target_mtu=1460),
+        ), start=1):
+            state.report_historical = False
+            install()
+            confirmation(mutate)
+            page.btn_run.click()
+            assert spy.count() == 0
+            assert len(notices) == index
+            assert notices[-1] == (i18n.t("repair.plan_changed_title"), i18n.t("repair.plan_changed"))
+
+        state.report_historical = False
+        install()
+        confirmation(lambda: install(1400), accept=False)
+        page.btn_run.click()
+        assert spy.count() == 0 and len(notices) == 6
+
+        install()
+        confirmation(lambda: None)
+        page.btn_run.click()
+        assert spy.count() == 1 and spy.at(0) == [[aid], False, {aid: {"target_mtu": 1472}}]
+
+        before_dry = list(confirms)
+        page.btn_dry.click()
+        assert confirms == before_dry
+        assert spy.count() == 2 and spy.at(1) == [[aid], True, {aid: {"target_mtu": 1472}}]
+        page.set_running(True)
+        page._emit(False)
+        assert spy.count() == 2 and len(notices) == 6
+    finally:
+        page.close()
+        page.deleteLater()
+        app.processEvents()
 
 
 def test_elevation_guard_on_cancel_failure_and_success(monkeypatch):
