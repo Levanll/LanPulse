@@ -393,6 +393,58 @@ def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, mo
     window.deleteLater()
 
 
+def test_full_report_export_respects_raw_evidence_setting(monkeypatch, subtests):
+    from PySide6.QtWidgets import QMessageBox
+
+    from app import report as export_module
+    from app.ui import main_window
+    from core.models import DiagnosticReport, Metric
+
+    marker = "SYNTHETIC-RAW-EVIDENCE"
+    report = DiagnosticReport(host="SYNTHETIC-HOST", results=[
+        CheckResult(check_id="lab", title="Lab", category="Fixture", severity=Severity.WARN,
+                    summary="SYNTHETIC-SUMMARY", detail="SYNTHETIC-DETAIL",
+                    metrics=[Metric("Metric", "SYNTHETIC-METRIC")],
+                    evidence={"command": {"stdout": [marker]}}),
+    ])
+    original = report.to_dict()
+    atomic_write = Mock()
+    success_box = Mock()
+    success_box.exec.return_value = QMessageBox.StandardButton.Ok
+    message_box = Mock(return_value=success_box)
+    message_box.StandardButton = QMessageBox.StandardButton
+    monkeypatch.setattr(main_window, "QMessageBox", message_box)
+    monkeypatch.setattr(main_window, "write_audit", Mock())
+    monkeypatch.setattr(export_module.ReportExporter, "_resolve",
+                        lambda self, ext, path: f"synthetic.{ext}")
+    monkeypatch.setattr(export_module.ReportExporter, "backup_dir", "synthetic-backup")
+    monkeypatch.setattr(export_module.pw, "atomic_write", atomic_write)
+
+    for label, data, include in (
+        ("default", {}, True), ("opt-out", {"report_include_evidence": False}, False),
+        ("text-opt-out", {"report_include_evidence": "false"}, False),
+        ("opt-in", {"report_include_evidence": True}, True),
+    ):
+        settings = Settings("synthetic-settings-not-written.json", data)
+        window = SimpleNamespace(settings=settings, state=SimpleNamespace(report=report),
+                                 report_page=SimpleNamespace(refresh_audit=Mock()))
+        for fmt in ("html", "json", "text"):
+            with subtests.test(preference=label, format=fmt):
+                atomic_write.reset_mock()
+                main_window.MainWindow._export_report(window, fmt)
+                atomic_write.assert_called_once()
+                _, body = atomic_write.call_args.args
+                assert (marker in body) is include
+                for expected in ("SYNTHETIC-HOST", "SYNTHETIC-SUMMARY",
+                                 "SYNTHETIC-DETAIL", "SYNTHETIC-METRIC"):
+                    assert expected in body
+                if fmt == "json":
+                    expected = (original if include else
+                                original | {"results": [original["results"][0] | {"evidence": {}}]})
+                    assert json.loads(body) == expected
+                assert window.state.report is report and report.to_dict() == original
+
+
 def test_feedback_preview_copies_only_after_click(app, monkeypatch):
     from PySide6.QtWidgets import QDialog, QPlainTextEdit, QPushButton
     from app.ui.pages import report as report_page

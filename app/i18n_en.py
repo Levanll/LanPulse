@@ -445,9 +445,9 @@ CATALOG: dict[str, str] = {
     "settings.reportfmt.html": "HTML (single-file page)",
     "settings.reportfmt.json": "JSON (structured data)",
     "settings.reportfmt.text": "TXT (plain text)",
-    "settings.evidence.title": "Include raw evidence in reports",
-    "settings.evidence.desc": "Turning this off gives a shorter report but hides raw command "
-                              "output when troubleshooting",
+    "settings.evidence.title": "Include raw evidence in exported reports",
+    "settings.evidence.desc": "Turning this off omits the raw evidence section from exported reports. "
+                              "Other fields may still contain device or network details.",
     "settings.open_data": "Open data folder",
     "settings.open_settings": "Open config file",
     "settings.reset": "Reset to defaults",
