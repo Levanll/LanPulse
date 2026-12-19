@@ -458,6 +458,44 @@ class TestReportEscape:
             assert "报告内容是导出时刻的状态快照" not in output[fmt]
         assert output["json"] == original_json == snapshot.to_json(indent=2)
 
+        self._assert_human_metric_labels_preserve_raw_fields(tmp_path, monkeypatch)
+
+    def _assert_human_metric_labels_preserve_raw_fields(self, tmp_path, monkeypatch):
+        from app import report as mod
+        from core.i18n import get_language, set_language
+
+        report = DiagnosticReport(results=[CheckResult(
+            check_id="synthetic", title="Synthetic", category="Test",
+            metrics=[
+                Metric("metric.current_adapter", "metric.link_speed", "btn.refresh"),
+                Metric("btn.refresh", "<literal>", "metric.current_adapter"),
+                Metric("metric.not_a_real_catalog_key", "raw", "original note"),
+            ],
+        )])
+        expected_json = report.to_json(indent=2)
+        exporter = mod.ReportExporter(out_dir=str(tmp_path))
+        out = {}
+        monkeypatch.setattr(exporter, "_resolve", lambda ext, _path: ext)
+        monkeypatch.setattr(mod.pw, "atomic_write", out.__setitem__)
+        original = get_language()
+        try:
+            for lang, label in (("en", "Current adapter"), ("zh", "当前网卡")):
+                set_language(lang)
+                for fmt in ("html", "text", "json"):
+                    exporter.export(report, fmt)
+                assert f"<td>{label}</td>" in out["html"]
+                assert label in out["txt"]
+                for raw in ("metric.link_speed", "btn.refresh", "metric.current_adapter",
+                            "metric.not_a_real_catalog_key", "original note"):
+                    assert raw in out["html"] and raw in out["txt"]
+                assert "<td>metric.current_adapter</td>" not in out["html"]
+                assert "<td>btn.refresh</td>" in out["html"]
+                assert "&lt;literal&gt;" in out["html"] and "<literal>" not in out["html"]
+                assert "<literal>" in out["txt"]
+                assert out["json"] == expected_json == report.to_json(indent=2)
+        finally:
+            set_language(original)
+
     def test_html_has_no_external_resources(self, tmp_path, monkeypatch):
         from app.report import ReportExporter
 

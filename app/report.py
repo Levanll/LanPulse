@@ -21,7 +21,7 @@ from typing import Any
 try:  # 作为 netpulse.app.report 导入（打包入口 / 顶层包为 netpulse 时）
     from core import platform_win as pw
     from core.backup import BACKUP_ROOT_NAME
-    from core.models import ChangePreview, CheckResult, DiagnosticReport, Severity
+    from core.models import ChangePreview, CheckResult, DiagnosticReport, Metric, Severity
 except ImportError:  # 以 PYTHONPATH=<项目根> 导入 app.report 时，上一层包不存在
     from core import platform_win as pw  # type: ignore[no-redef]
     from core.backup import BACKUP_ROOT_NAME  # type: ignore[no-redef]
@@ -29,9 +29,11 @@ except ImportError:  # 以 PYTHONPATH=<项目根> 导入 app.report 时，上一
         ChangePreview,
         CheckResult,
         DiagnosticReport,
+        Metric,
         Severity,
     )
 
+from app.ui.i18n_ui import tr_or_raw
 from app.ui.theme import T
 from core.i18n import t
 
@@ -284,14 +286,18 @@ footer .mono { color: var(--text-dim); word-break: break-all; }
 """
 
 
-def _metrics_html(metrics: list[Any]) -> str:
+def _metric_name(metric: Metric) -> str:
+    return tr_or_raw(metric.name) if metric.name.startswith("metric.") else metric.name
+
+
+def _metrics_html(metrics: list[Metric]) -> str:
     if not metrics:
         return ""
     rows = []
     for m in metrics:
         cls = "ok" if m.ok is True else ("bad" if m.ok is False else "na")
         rows.append(
-            f"<tr><td>{_e(m.name)}</td>"
+            f"<tr><td>{_e(_metric_name(m))}</td>"
             f'<td class="mono {cls}">{_e(m.value)}</td>'
             f'<td class="note">{_e(m.note)}</td></tr>'
         )
@@ -539,7 +545,7 @@ def _build_text(report: DiagnosticReport) -> str:
             lines.extend(f"    {ln}" for ln in r.detail.splitlines())
         if r.metrics:
             lines.append("")
-            lines.append(_kv_table([(m.name, m.value, m.note) for m in r.metrics]))
+            lines.append(_kv_table([(_metric_name(m), m.value, m.note) for m in r.metrics]))
         if r.advice:
             lines.append("  建议:")
             lines.extend(f"    - {a}" for a in r.advice)
