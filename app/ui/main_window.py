@@ -529,8 +529,8 @@ class MainWindow(QMainWindow):
         write_audit(event="settings", target="language", detail=lang, ok=True)
 
     def _on_region_changed(self, region: str) -> None:
-        """区域改变后，已缓存的环境快照必须失效——否则还在用旧区域的探测集。"""
-        self.state.context = None
+        """换了区域后，旧报告只能作为历史记录，不再提供当前修复建议。"""
+        self.state.mark_report_historical()
         self.toast.show_message(t("settings.region.saved"))
         write_audit(event="settings", target="region", detail=region, ok=True)
         self.toast.show_message(t("settings.region.rerun_hint"))
@@ -880,8 +880,12 @@ class MainWindow(QMainWindow):
         if kind == "scan":
             self.dashboard.set_busy(False)
             ctx, self._scan_context = self._scan_context, None
-            self.state.context = (ctx if ctx is not None and
-                                  ctx.region_override == self.settings.get("region", "auto") else None)
+            # 比较启动时选择的配置区域，而不是自动识别出的实际区域。
+            if ctx is not None and ctx.region_override != str(self.settings.get("region", "auto")):
+                self.state.mark_report_historical()
+                self._set_status(t("settings.region.rerun_hint"))
+                return
+            self.state.context = ctx
             self.state.set_report(value)
             return
 

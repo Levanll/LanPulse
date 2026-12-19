@@ -1650,7 +1650,7 @@ CATALOG: dict[str, str] = {
     'btn.selfcheck': '环境自检',
     'dns.vendor.unknown': '自定义 / 运营商',
     'settings.region.saved': '区域设置已保存',
-    'settings.region.rerun_hint': '重新体检后生效；当前显示的是上次结果',
+    'settings.region.rerun_hint': '请重新体检以使用当前区域。',
     'settings.cleaned': '已清理 {n} 个旧备份会话',
     "status.checking": '正在检测：{name}',
 

@@ -459,6 +459,7 @@ class SettingsPage(QWidget):
         box.setDefaultButton(QMessageBox.StandardButton.No)
         if box.exec() != QMessageBox.StandardButton.Yes:
             return
+        previous_region = self.settings.get("region", region_mod.REGION_AUTO)
         try:
             self.settings.reset()
         except OSError:
@@ -469,6 +470,9 @@ class SettingsPage(QWidget):
         i18n.set_language(lang)
         self.language_changed.emit(lang)
         self.settings_changed.emit("*")
+        region = self.settings.get("region", region_mod.REGION_AUTO)
+        if region != previous_region:
+            self.region_changed.emit(region)
 
     def _effective_language(self) -> str:
         from core.settings import effective_language
