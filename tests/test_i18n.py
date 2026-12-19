@@ -302,6 +302,10 @@ class TestResultRetranslation:
             page.close()
 
     def _check_audit_page_language_switch(self, monkeypatch):
+        import io
+        import json
+        from types import SimpleNamespace
+        from app import logging_setup
         from PySide6.QtCore import QObject, Qt, Signal
         from PySide6.QtGui import QAccessible
         from PySide6.QtTest import QTest
@@ -320,10 +324,32 @@ class TestResultRetranslation:
             {"event": "backup", "target": "synthetic backup", "ok": None},
         ]
         reads = []
+        path = "synthetic-audit.jsonl"
+        lines = [
+            json.dumps(audit[2]), 'null', json.dumps(audit[1]), '42',
+            '["not a record"]', '{"truncated":', json.dumps(audit[0]), '"text"',
+        ]
+
+        def fixture_open(file, mode, *, encoding, errors):
+            assert (file, mode, encoding, errors) == (path, "r", "utf-8", "replace")
+            return io.StringIO("\n".join(lines))
+
+        def read_fixture(limit):
+            with monkeypatch.context() as fixture:
+                fixture.setattr(logging_setup, "audit_path", lambda: path)
+                fixture.setattr(logging_setup, "os", SimpleNamespace(
+                    path=SimpleNamespace(isfile=lambda file: file == path),
+                ))
+                fixture.setattr(logging_setup, "open", fixture_open, raising=False)
+                return logging_setup.read_audit(limit)
+
+        # The limit counts real audit objects, not valid JSON scalars/arrays.
+        for limit in (0, 1, 2, 300):
+            assert read_fixture(limit) == audit[:limit]
 
         def read(limit):
             reads.append(limit)
-            return audit
+            return read_fixture(limit)
 
         monkeypatch.setattr(page_module, "read_audit", read)
         app = QApplication.instance() or QApplication(["report-language-test", "-platform", "offscreen"])

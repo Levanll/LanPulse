@@ -97,10 +97,12 @@ def read_audit(limit: int = 200) -> list[dict[str, Any]]:
             if not line:
                 continue
             try:
-                out.append(json.loads(line))
+                record = json.loads(line)
             except json.JSONDecodeError:
                 # 单行损坏（例如断电截断）不影响其余记录
                 continue
+            if isinstance(record, dict):
+                out.append(record)
     out.reverse()
     return out[:limit]
 
