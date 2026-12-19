@@ -271,7 +271,7 @@ def main(argv: list[str] | None = None) -> int:
         check(f"安装包名与 installer 一致（{base}.exe）",
               want_setup == f"{base}.exe",
               f"页面写的是 {want_setup}")
-    expected_downloads = Counter({urls[want_setup]: 2, urls[want_zip]: 2})
+    expected_downloads = Counter({urls[want_setup]: 2, urls[want_zip]: 2, urls["SHA256SUMS.txt"]: 1})
     for page in pages:
         html = page.read_text(encoding="utf-8")
         links = DownloadLinks()

@@ -48,7 +48,9 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 | `LanPulse-1.6.21-Setup.exe` | You want a normal install with a Start-menu shortcut |
 | `LanPulse-1.6.21-win64-portable.zip` | You want the portable build — unzip and run, no registry writes |
 
-> **First launch will trip SmartScreen ("Windows protected your PC").** Click **More info → Run anyway**. Current builds are unsigned; that is all it means.
+Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
+
+> Current builds are unsigned, and SmartScreen may flag the app as unrecognized. A matching checksum only shows that the download matches the file listed on the release page; it does not authenticate the publisher or guarantee safety. Do not disable or bypass Windows protections. On managed devices, follow your organization’s policy.
 
 ### 2. Results, immediately
 
@@ -394,7 +396,7 @@ Full history in **[CHANGELOG.md](CHANGELOG.md)**; binaries and per-release notes
 
 ### In progress
 
-- [ ] **Code signing** — currently unsigned, so SmartScreen warns once on first launch; an OV/EV certificate is the plan
+- [ ] **Code signing** — currently unsigned, so SmartScreen may show a warning; an OV/EV certificate is the plan
 - [ ] **Full elevated end-to-end validation** — the current suite covers pure logic and read-only paths; the full apply → rollback loop is still verified by manual dry runs and needs a real administrator environment
 - [x] **More region profiles** — done in v1.2.0: 3 coarse profiles split into 12
 

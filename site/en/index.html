@@ -236,6 +236,22 @@
     <div class="wrap">
       <h2>Install</h2>
 
+      <div class="note-box warn install-verification">
+        <h3>Verify the download before running or extracting it</h3>
+        <p>
+          Download <a class="checksum-link" href="https://github.com/Levanll/LanPulse/releases/download/v1.6.21/SHA256SUMS.txt">SHA256SUMS.txt for this release</a>.
+          Open PowerShell in your download folder and run <code>Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"</code>,
+          replacing the name with the downloaded EXE or ZIP name. Compare the result with the line
+          for that file. Do not use the download if the checksum is missing or does not match.
+        </p>
+        <p>
+          Current builds are unsigned, and SmartScreen may flag the app as unrecognized. A matching
+          checksum only shows that the download matches the file listed on the release page; it does
+          not authenticate the publisher or guarantee safety. Do not disable or bypass Windows
+          protections. On managed devices, follow your organization’s policy.
+        </p>
+      </div>
+
       <div class="grid-2">
         <div class="install-col">
           <h3>Installer (recommended)</h3>
@@ -255,15 +271,6 @@
           </ol>
           <a class="btn btn-ghost btn-sm" href="https://github.com/Levanll/LanPulse/releases/download/v1.6.21/LanPulse-1.6.21-win64-portable.zip">Download portable</a>
         </div>
-      </div>
-
-      <div class="note-box warn">
-        <h3>SmartScreen will warn you on first run</h3>
-        <p>
-          This project does not carry a code-signing certificate, so Windows shows
-          "Unknown publisher". Choose "More info" → "Run anyway".
-          You can verify the file against <code>SHA256SUMS.txt</code> on the Release page.
-        </p>
       </div>
 
       <h3 class="sysreq-h">Requirements</h3>
