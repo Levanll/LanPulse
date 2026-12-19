@@ -124,6 +124,10 @@ QPushButton#NavButton:checked {{
     font-weight: 600;
 }}
 
+QPushButton#NavButton:focus:enabled {{
+    border: 1px dashed {T.TEXT};
+}}
+
 /* ---------------- 面板 ---------------- */
 #Panel {{
     background: rgba(16, 23, 37, 0.92);

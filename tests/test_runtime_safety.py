@@ -577,6 +577,77 @@ def _assert_action_buttons_show_keyboard_focus(app):
         window.close()
         window.deleteLater()
 
+    _assert_sidebar_focus_differs_from_selected_state(app)
+
+
+def _assert_sidebar_focus_differs_from_selected_state(app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QSignalSpy, QTest
+    from PySide6.QtWidgets import QButtonGroup, QPushButton, QVBoxLayout, QWidget
+
+    from app.ui.theme import QSS
+
+    window = QWidget()
+    window.setObjectName("Root")
+    window.setStyleSheet(QSS)
+    layout = QVBoxLayout(window)
+    before = QPushButton("Before navigation")
+    layout.addWidget(before)
+    group = QButtonGroup(window)
+    group.setExclusive(True)
+    first, second = QPushButton("Overview"), QPushButton("Diagnostics")
+    for index, button in enumerate((first, second)):
+        button.setObjectName("NavButton")
+        button.setCheckable(True)
+        group.addButton(button, index)
+        layout.addWidget(button)
+    first.setChecked(True)
+    clicks = QSignalSpy(group.idClicked)
+    after = QPushButton("After navigation")
+    layout.addWidget(after)
+    window.resize(260, 260)
+    window.show()
+
+    def face_color(image):
+        # Sample the blank button face away from the left-aligned text and border.
+        return image.pixelColor(image.width() - 12, image.height() // 2)
+
+    try:
+        before.setFocus()
+        app.processEvents()
+        assert before.hasFocus()
+        normal_first = first.grab().toImage()
+        unchecked_second = second.grab().toImage()
+        hint = first.sizeHint()
+
+        QTest.keyClick(before, Qt.Key.Key_Tab)
+        assert first.hasFocus() and first.isChecked() and clicks.count() == 0
+        focused_first = first.grab().toImage()
+        assert focused_first.size() == normal_first.size() and first.sizeHint() == hint
+        assert focused_first != normal_first
+        assert face_color(focused_first) == face_color(normal_first)
+
+        QTest.keyClick(first, Qt.Key.Key_Down)
+        assert second.hasFocus() and second.isChecked() and not first.isChecked()
+        assert clicks.count() == 1 and clicks.at(0) == [1]
+        focused_second = second.grab().toImage()
+        QTest.keyClick(second, Qt.Key.Key_Tab)
+        assert after.hasFocus() and second.isChecked() and clicks.count() == 1
+        normal_second = second.grab().toImage()
+        assert normal_second.size() == focused_second.size() and normal_second != focused_second
+        assert face_color(normal_second) == face_color(focused_second)
+        assert face_color(normal_second) != face_color(unchecked_second)
+
+        QTest.keyClick(after, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+        assert second.hasFocus() and second.isChecked() and clicks.count() == 1
+        normal_unchecked = first.grab().toImage()
+        first.setFocus()
+        assert first.hasFocus() and not first.isChecked() and clicks.count() == 1
+        assert first.grab().toImage() != normal_unchecked
+    finally:
+        window.close()
+        window.deleteLater()
+
 
 def test_hosts_discard_restores_edit_toggle(app, monkeypatch):
     from PySide6.QtCore import QObject, Qt, Signal
