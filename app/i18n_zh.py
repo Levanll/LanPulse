@@ -1807,6 +1807,8 @@ CATALOG: dict[str, str] = {
     'dns.choose_plan': '选择方案',
     'hosts.no_change': '内容未变化，无需保存。',
     'repair.subtitle': '根据体检结果自动勾选，你可以逐项调整；高危项默认不勾选',
+    'repair.plan_changed_title': '修复计划已变更',
+    'repair.plan_changed': '请重新核对修复项目后再确认执行。',
     'repair.empty_hint': '先做一次网络体检，系统会在这里列出建议的修复项。',
     'scenario.intro': '先选一个最接近你遇到的情况，系统会只跑相关的检查项',
     'scenario.checks_count': '{n} 项检查',

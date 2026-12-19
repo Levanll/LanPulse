@@ -255,6 +255,7 @@ class RepairPage(QWidget):
         self._running = False
         self._rows: dict[str, ActionRow] = {}
         self._row_params: dict[str, dict] = {}
+        self._plan_revision = 0
         self._build()
         self.state.report_changed.connect(self.on_report)
 
@@ -395,19 +396,33 @@ class RepairPage(QWidget):
         self.btn_dry.setEnabled(True)
         self.btn_run.setText("执行修复" if not high else f"执行修复（含 {len(high)} 项高风险）")
 
+    def _selection_changed(self, _state: int) -> None:
+        self._plan_revision += 1
+        self._refresh_info()
+
+    def _selected_params(self, ids: list[str]) -> dict[str, dict]:
+        return {aid: dict(self._row_params[aid]) for aid in ids if aid in self._row_params}
+
     def _emit(self, dry: bool) -> None:
         ids = self.selected_ids()
-        if not ids or getattr(self.state, "report_historical", False):
+        if not ids or self._running or getattr(self.state, "report_historical", False):
             return
-        if not dry and not self._confirm(ids):
-            return
-        if getattr(self.state, "report_historical", False):
-            return
-        selected_params = {
-            aid: dict(self._row_params[aid])
-            for aid in ids
-            if aid in self._row_params
-        }
+        revision = self._plan_revision
+        selected_params = self._selected_params(ids)
+        if not dry:
+            if not self._confirm(ids):
+                return
+            # The confirmation dialog may run a nested event loop while a new
+            # report replaces the original action list or its parameters.
+            if (
+                self._running
+                or getattr(self.state, "report_historical", False)
+                or self._plan_revision != revision
+                or self.selected_ids() != ids
+                or self._selected_params(ids) != selected_params
+            ):
+                QMessageBox.information(self, t("repair.plan_changed_title"), t("repair.plan_changed"))
+                return
         self.request_execute.emit(ids, dry, selected_params)
 
     def _confirm(self, ids: list[str]) -> bool:
@@ -437,6 +452,8 @@ class RepairPage(QWidget):
         self._rebuild(filtered, params)
 
     def _rebuild(self, action_ids: list[str], params: dict[str, dict] | None = None) -> None:
+        self._plan_revision += 1
+        self._row_params = {aid: dict(p) for aid, p in (params or {}).items()}
         while self.list_lay.count():
             item = self.list_lay.takeAt(0)
             if item.widget():
@@ -452,13 +469,11 @@ class RepairPage(QWidget):
             self._refresh_info()
             return
 
-        params = params or {}
         for aid in action_ids:
             row = ActionRow(action_meta_safe(aid))
-            row.check.stateChanged.connect(lambda _=0: self._refresh_info())
+            row.check.stateChanged.connect(self._selection_changed)
             self._rows[aid] = row
             self.list_lay.addWidget(row)
-        self._row_params = dict(params)
         self.list_lay.addStretch(1)
         self._refresh_info()
 
@@ -475,6 +490,8 @@ class RepairPage(QWidget):
                 row.set_preview(p)
 
     def set_running(self, running: bool, label: str = "") -> None:
+        if running != self._running:
+            self._plan_revision += 1
         self._running = running
         self.btn_rescan.setEnabled(not running and getattr(self.state, "report_historical", False))
         self.btn_run.setEnabled(not running)

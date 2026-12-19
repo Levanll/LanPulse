@@ -2006,6 +2006,8 @@ CATALOG: dict[str, str] = {
     'dns.choose_plan': 'Choose a plan',
     'hosts.no_change': 'No changes to save.',
     'repair.subtitle': 'Preselected from the scan; adjust as you like — high-risk items start unchecked',
+    'repair.plan_changed_title': 'Repair plan changed',
+    'repair.plan_changed': 'Review the repair plan and confirm again.',
     'repair.empty_hint': 'Run a scan first and the suggested fixes will appear here.',
     'scenario.intro': 'Pick whatever matches your situation; only the relevant checks will run',
     'scenario.checks_count': '{n} checks',
