@@ -12,6 +12,7 @@ from unittest.mock import Mock
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from app.ui import main_window as ui_main
 from app.ui import state as state_mod
 from app.ui.main_window import MainWindow
 from app.ui.worker import TaskRunner
@@ -66,7 +67,7 @@ def test_manifest_fetch_never_follows_redirects(monkeypatch):
     assert update.check_for_update("1.0") is None
 
 
-def test_rejected_update_not_throttled(tmp_path):
+def test_rejected_update_not_throttled(tmp_path, monkeypatch):
     window = Mock()
     window.settings = Settings(str(tmp_path / "settings.json"))
     window._runner.busy = False
@@ -74,6 +75,32 @@ def test_rejected_update_not_throttled(tmp_path):
     MainWindow._run_update_check(window)
     assert window._pending_kind == ""
     assert window.settings.get_int("last_update_check") == 0
+
+    # A corrected clock may leave a future timestamp in Settings.
+    now = 1_760_000_000
+    monkeypatch.setattr(ui_main, "time", SimpleNamespace(time=lambda: now))
+    interval = update.CHECK_INTERVAL
+    for label, last, overrides, closing, expected in (
+        ("future timestamp", now + 30 * 86400, {}, False, "check"),
+        ("at the interval", now - interval, {}, False, "check"),
+        ("inside the interval", now - interval + 1, {}, False, None),
+        ("same second", now, {}, False, None),
+        ("not checked yet", 0, {}, False, "check"),
+        ("closing", now + 1, {"update_prompt_seen": False}, True, None),
+        ("no network probes", now + 1, {"allow_network_probe": False, "update_prompt_seen": False}, False, None),
+        ("needs consent", now + 1, {"update_prompt_seen": False, "check_updates": False}, False, "ask"),
+        ("updates disabled", now + 1, {"check_updates": False}, False, None),
+    ):
+        flags = {"allow_network_probe": True, "update_prompt_seen": True, "check_updates": True, **overrides}
+        actions = []
+        entry = SimpleNamespace(
+            _closing=closing,
+            settings=SimpleNamespace(get_bool=flags.__getitem__, get_int=lambda key: last),
+            _run_update_check=lambda: actions.append("check"),
+            _ask_update_consent=lambda: actions.append("ask"),
+        )
+        MainWindow._maybe_check_updates(entry)
+        assert actions == ([] if expected is None else [expected]), label
 
 
 def test_concurrent_writes_do_not_drop_settings(tmp_path):
