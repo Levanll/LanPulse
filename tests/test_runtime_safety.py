@@ -229,6 +229,61 @@ def test_opening_settings_never_probes_or_rewrites_preferences(app, tmp_path, mo
     page.deleteLater()
 
 
+def test_settings_checkbox_and_spinbox_accessibility_is_localized(app, tmp_path, monkeypatch, subtests):
+    from PySide6.QtGui import QAccessible
+    from PySide6.QtWidgets import QCheckBox
+
+    from app.ui.pages.settings import SettingsPage, region_mod
+    from core import i18n
+
+    monkeypatch.setattr(region_mod, "detect_region", lambda **_: ("cn", {}))
+    prefs = Settings(str(tmp_path / "prefs.json"), {"allow_network_probe": False})
+    previous_language = i18n.get_language()
+    page = None
+    try:
+        i18n.set_language("en")
+        page = SettingsPage(SimpleNamespace(context=None), prefs)
+        controls = (
+            (page.chk_autoscan, "autoscan"), (page.chk_probe, "probe"),
+            (page.chk_update, "update"), (page.timeout_spin, "timeout"),
+            (page.keep_spin, "backupkeep"), (page.chk_highrisk, "highrisk"),
+            (page.chk_evidence, "evidence"),
+        )
+
+        assert not page.chk_probe.isChecked()
+        assert not page.chk_update.isEnabled()
+        assert not page.timeout_spin.isEnabled()
+        for language in ("en", "zh"):
+            if language != "en":
+                i18n.set_language(language)
+                page.retranslate()
+            for widget, field in controls:
+                with subtests.test(language=language, field=field):
+                    if isinstance(widget, QCheckBox):
+                        assert widget.text() == ""
+                    interface = QAccessible.queryAccessibleInterface(widget)
+                    assert interface is not None
+                    name = i18n.t(f"settings.{field}.title")
+                    description = i18n.t(f"settings.{field}.desc")
+                    assert name and not name.startswith("⟦")
+                    assert description and not description.startswith("⟦")
+                    assert interface.text(QAccessible.Text.Name) == name
+                    assert interface.text(QAccessible.Text.Description) == description
+            for combo in (page.lang_combo, page.region_combo, page.fmt_combo):
+                assert (combo.accessibleName(), combo.accessibleDescription()) == ("", "")
+                interface = QAccessible.queryAccessibleInterface(combo)
+                assert interface is not None
+                assert interface.text(QAccessible.Text.Name) == combo.currentText()
+        assert not page.chk_probe.isChecked()
+        assert not page.chk_update.isEnabled()
+        assert not page.timeout_spin.isEnabled()
+        assert not Path(prefs.path).exists()
+    finally:
+        if page is not None:
+            page.deleteLater()
+        i18n.set_language(previous_language)
+
+
 def test_disable_network_remains_effective_on_disk_failure(app, tmp_path, monkeypatch):
     from app.ui.pages import settings as controls
 
