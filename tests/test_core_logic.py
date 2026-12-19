@@ -400,7 +400,7 @@ class TestSafeName:
 # 报告渲染（转义是真实风险：hosts 内容不可信）
 # --------------------------------------------------------------------------- #
 class TestReportEscape:
-    def test_html_escapes_untrusted_hosts_content(self, tmp_path):
+    def test_html_escapes_untrusted_hosts_content(self, tmp_path, monkeypatch):
         from app.report import ReportExporter
 
         rep = DiagnosticReport(host="PC", os_name="Win", elevated=True)
@@ -436,6 +436,27 @@ class TestReportEscape:
                 assert ("仅基于已评估检查项" in body) == (bool(evaluated) and len(results) > evaluated)
             assert f'<div class="score">{score if evaluated else "—"}' in Path(html_out).read_text(encoding="utf-8")
             assert json.loads(Path(json_out).read_text(encoding="utf-8")) == report.to_dict()
+
+        from app import report as report_module
+        from time import gmtime, strftime
+        from types import SimpleNamespace
+
+        snapshot = DiagnosticReport(host="synthetic", started_at=1704067170, finished_at=1704067200)
+        original_json = snapshot.to_json(indent=2)
+        output = {}
+        monkeypatch.setattr(report_module, "time", SimpleNamespace(
+            time=lambda: 1704153600, localtime=gmtime, strftime=strftime,
+        ))
+        monkeypatch.setattr(exporter, "_resolve", lambda ext, _path: ext)
+        monkeypatch.setattr(report_module.pw, "atomic_write", output.__setitem__)
+        for fmt in ("html", "text", "json"):
+            exporter.export(snapshot, fmt)
+        for fmt in ("html", "txt"):
+            assert "2024-01-01 00:00:00" in output[fmt]
+            assert "2024-01-02 00:00:00" in output[fmt]
+            assert "本报告记录体检期间观察到的结果，不代表导出时的网络状态。" in output[fmt]
+            assert "报告内容是导出时刻的状态快照" not in output[fmt]
+        assert output["json"] == original_json == snapshot.to_json(indent=2)
 
     def test_html_has_no_external_resources(self, tmp_path, monkeypatch):
         from app.report import ReportExporter
