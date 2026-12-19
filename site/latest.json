@@ -1,7 +1,7 @@
 {
-  "version": "1.6.30",
+  "version": "1.6.31",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "DNS 方案的操作说明和按钮会随中英文切换，所选方案、DNS 地址和修改确认不变。场景卡片可用 Tab 键聚焦、空格键选择，并带有可见的焦点边框和中英文辅助功能标签。",
-  "notes_en": "The DNS action button and explanatory text follow the selected language. The selected plan, DNS addresses and change confirmation are unchanged. Use Tab to focus scenario cards and Space to choose one. Cards have a visible focus border and accessible labels in English and Chinese.",
+  "notes_zh": "HOSTS 表格从空表刷新到有记录后，首条映射的 IP、域名和判定可正常显示。修复确认窗口打开期间，如果计划已变更，应用会取消这次执行并请你重新核对。",
+  "notes_en": "Reloading a previously empty HOSTS table shows the first mapping’s IP address, domain, and verdict in their own columns. If the repair plan changes while confirmation is open, the app cancels that execution and asks you to review the plan again.",
   "mandatory": false
 }
