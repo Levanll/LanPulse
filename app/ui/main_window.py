@@ -394,7 +394,7 @@ class MainWindow(QMainWindow):
             return
 
         last = self.settings.get_int("last_update_check")
-        if last and (time.time() - last) < update_mod.CHECK_INTERVAL:
+        if last and 0 <= time.time() - last < update_mod.CHECK_INTERVAL:
             return
         self._run_update_check()
 
