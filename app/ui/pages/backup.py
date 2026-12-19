@@ -33,6 +33,7 @@ class BackupPage(QWidget):
         super().__init__(parent)
         self.state = state
         self._sessions: list[BackupSession] = []
+        self._populated_once = False
         self._build()
         self.state.backups_changed.connect(self.refresh)
 
@@ -114,8 +115,17 @@ class BackupPage(QWidget):
 
     # ------------------------------------------------------------------ #
     def refresh(self) -> None:
+        selected = self._current_session()
         self._sessions = self.state.store.list_sessions()
-        self._render_sessions(0 if self._sessions else None)
+        selection = None
+        if selected is not None:
+            selection = next((row for row, session in enumerate(self._sessions)
+                              if session.session_id == selected.session_id), None)
+        elif not self._populated_once and self._sessions:
+            selection = 0
+        if self._sessions:
+            self._populated_once = True
+        self._render_sessions(selection)
 
     def retranslate(self) -> None:
         self.btn_open.setText(t("btn.open_backup_dir"))

@@ -388,6 +388,7 @@ class TestResultRetranslation:
             page = BackupPage(state)
             page.request_rollback.connect(emitted.append)
             assert not page.btn_rollback.isEnabled()
+            assert page._current_session() is restored
             page.table.selectRow(1)
             for language in ("en", "zh"):
                 i18n.set_language(language)
@@ -409,9 +410,27 @@ class TestResultRetranslation:
                 assert i18n.t("backup.confirm_tail") in body
                 assert not emitted
             decision = QMessageBox.StandardButton.Yes
+            newest = BackupSession("synthetic-newest", 1_700_000_002, "repair", "<synthetic folder>",
+                                   items=[BackupItem("sample", "hosts", "<different item>", {})])
+            state.store.list_sessions.assert_called_once_with()
+            state.store.list_sessions.return_value = [newest, restored, restorable]
+            state.backups_changed.emit()
+            assert page.table.selectionModel().selectedRows()[0].row() == 2
+            assert page._current_session() is restorable
+            assert "<synthetic item>" in page.detail.toPlainText()
             page._do_rollback()
             assert emitted == ["synthetic-hosts"]
-            state.store.list_sessions.assert_called_once_with()
+            assert "<synthetic item>" in shown[-1][1] and "<different item>" not in shown[-1][1]
+            state.store.list_sessions.return_value = [newest, restored]
+            page.refresh()
+            page.refresh()
+            assert page._current_session() is None
+            assert not page.table.selectionModel().selectedRows()
+            assert not page.btn_rollback.isEnabled()
+            assert "<synthetic item>" not in page.detail.toPlainText()
+            n_dialogs = len(shown)
+            page._do_rollback()
+            assert len(shown) == n_dialogs and emitted == ["synthetic-hosts"]
             state.store.list_sessions.return_value = []
             page.refresh()
             assert i18n.t("backup.empty_title") in page.detail.toPlainText()
@@ -420,7 +439,11 @@ class TestResultRetranslation:
             page.retranslate()
             assert i18n.t("backup.empty_title") in page.detail.toPlainText()
             assert not page.btn_rollback.isEnabled()
-            assert state.store.list_sessions.call_count == 2
+            assert state.store.list_sessions.call_count == 5
+            state.store.list_sessions.return_value = [newest]
+            page.refresh()
+            assert page._current_session() is None
+            assert not page.btn_rollback.isEnabled()
         finally:
             if page is not None:
                 page.close()
