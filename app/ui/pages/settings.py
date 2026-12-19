@@ -48,10 +48,15 @@ class SettingRow(QWidget):
 
         control.setMinimumWidth(180)
         lay.addWidget(control, 0, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self._control = control
 
     def retranslate(self, title: str, desc: str) -> None:
         self.title_label.setText(title)
         self.desc_label.setText(desc)
+        # 复选框和数值框不会从旁边的标签取得标题和说明。保留下拉框的 Qt 默认语义。
+        if isinstance(self._control, (QCheckBox, QSpinBox, QDoubleSpinBox)):
+            self._control.setAccessibleName(title)
+            self._control.setAccessibleDescription(desc)
 
 
 class SettingsPage(QWidget):
