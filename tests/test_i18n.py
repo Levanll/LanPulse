@@ -115,6 +115,8 @@ class TestResultRetranslation:
         self._check_backup_language_switch(monkeypatch)
 
     def _check_full_report_confirmation(self, monkeypatch):
+        from copy import deepcopy
+
         from PySide6.QtCore import QObject, Qt, QTimer, Signal
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QApplication, QMessageBox
@@ -130,7 +132,10 @@ class TestResultRetranslation:
         state = State()
         page = page_module.ReportPage(state)
         emitted = []
+        notices = []
         page.request_export.connect(emitted.append)
+        monkeypatch.setattr(QMessageBox, "information",
+                            lambda parent, title, message: notices.append((title, message)))
         original_language = i18n.get_language()
         fixture = DiagnosticReport(host="synthetic-private.local", elevated=False)
         cases = (("en", False), ("en", True), ("zh", True))
@@ -148,12 +153,15 @@ class TestResultRetranslation:
 
             for language, historical in cases:
                 i18n.set_language(language)
-                state.report = fixture
-                state.report_historical = historical
-                state.report_changed.emit(fixture)
                 for fmt in ("html", "json", "text"):
-                    assert page.export_buttons[fmt].isEnabled()
-                    for action in ("return", "escape", "save"):
+                    actions = ("return", "escape", "save", "replace", "clear")
+                    if not historical:
+                        actions += ("invalidate",)
+                    for action in actions:
+                        state.report = fixture
+                        state.report_historical = historical
+                        state.report_changed.emit(fixture)
+                        assert page.export_buttons[fmt].isEnabled()
                         errors = []
                         seen = []
 
@@ -180,6 +188,15 @@ class TestResultRetranslation:
                                 elif action == "escape":
                                     QTest.keyClick(box, Qt.Key.Key_Escape)
                                 else:
+                                    if action == "replace":
+                                        state.report = deepcopy(fixture)
+                                        assert state.report == fixture and state.report is not fixture
+                                        state.report_changed.emit(state.report)
+                                    elif action == "invalidate":
+                                        state.report_historical = True
+                                        assert state.report is fixture
+                                    elif action == "clear":
+                                        state.report = None
                                     save = next(b for b in box.buttons() if b is not cancel)
                                     QTest.mouseClick(save, Qt.MouseButton.LeftButton)
                                 assert not box.isVisible()
@@ -204,8 +221,13 @@ class TestResultRetranslation:
                         if errors:
                             raise errors[0]
                         assert seen == [True]
-                        assert emitted == ([fmt] if action == "save" else [])
+                        assert emitted == ([fmt] if action == "save" else []), action
+                        expected_notice = (i18n.t("report.export_title"),
+                                           i18n.t("report.export_confirm.changed"))
+                        assert notices == ([expected_notice]
+                                           if action in ("replace", "invalidate", "clear") else [])
                         emitted.clear()
+                        notices.clear()
         finally:
             i18n.set_language(original_language)
             page.close()
