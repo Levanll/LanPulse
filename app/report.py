@@ -633,8 +633,15 @@ class ReportExporter:
             target = os.path.abspath(os.path.expanduser(path))
         else:
             base = self.out_dir
-            name = f"LanPulse报告_{time.strftime('%Y%m%d_%H%M%S')}.{ext}"
-            target = os.path.join(base, name)
+            stem = f"LanPulse报告_{time.strftime('%Y%m%d_%H%M%S')}"
+            # Sequential automatic exports must not replace an existing report.
+            for suffix in range(1, 1001):
+                number = "" if suffix == 1 else f"_{suffix}"
+                target = os.path.join(base, f"{stem}{number}.{ext}")
+                if not os.path.lexists(target):
+                    break
+            else:
+                raise FileExistsError("同一时间戳下的报告文件过多，请稍后重试。")
         parent = os.path.dirname(target)
         if parent:
             os.makedirs(parent, exist_ok=True)
