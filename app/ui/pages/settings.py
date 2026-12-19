@@ -57,6 +57,9 @@ class SettingRow(QWidget):
         if isinstance(self._control, (QCheckBox, QSpinBox, QDoubleSpinBox)):
             self._control.setAccessibleName(title)
             self._control.setAccessibleDescription(desc)
+        elif isinstance(self._control, QComboBox):
+            # Keep the native current-option name/value and provide the setting's purpose.
+            self._control.setAccessibleDescription(f"{title}\n{desc}")
 
 
 class SettingsPage(QWidget):

@@ -327,13 +327,14 @@ def test_opening_settings_never_probes_or_rewrites_preferences(app, tmp_path, mo
 
 def test_settings_checkbox_and_spinbox_accessibility_is_localized(app, tmp_path, monkeypatch, subtests):
     from PySide6.QtGui import QAccessible
+    from PySide6.QtTest import QSignalSpy
     from PySide6.QtWidgets import QCheckBox
 
     from app.ui.pages.settings import SettingsPage, region_mod
     from core import i18n
 
     monkeypatch.setattr(region_mod, "detect_region", lambda **_: ("cn", {}))
-    prefs = Settings(str(tmp_path / "prefs.json"), {"allow_network_probe": False})
+    prefs = Settings(str(tmp_path / "prefs.json"), {"allow_network_probe": False, "report_format": "json"})
     previous_language = i18n.get_language()
     page = None
     try:
@@ -346,6 +347,14 @@ def test_settings_checkbox_and_spinbox_accessibility_is_localized(app, tmp_path,
             (page.chk_evidence, "evidence"),
         )
 
+        combos = (
+            (page.lang_combo, "language"), (page.region_combo, "region"), (page.fmt_combo, "reportfmt"),
+        )
+        chosen = tuple(combo.currentData() for combo, _ in combos)
+        assert page.fmt_combo.currentData() == "json"
+        write = Mock(side_effect=AssertionError("retranslation wrote preferences"))
+        monkeypatch.setattr(prefs, "_write", write)
+        changes = QSignalSpy(page.settings_changed)
         assert not page.chk_probe.isChecked()
         assert not page.chk_update.isEnabled()
         assert not page.timeout_spin.isEnabled()
@@ -365,9 +374,17 @@ def test_settings_checkbox_and_spinbox_accessibility_is_localized(app, tmp_path,
                     assert description and not description.startswith("⟦")
                     assert interface.text(QAccessible.Text.Name) == name
                     assert interface.text(QAccessible.Text.Description) == description
-            for combo in (page.lang_combo, page.region_combo, page.fmt_combo):
-                # Qt's computed ComboBox name depends on the platform backend.
-                assert (combo.accessibleName(), combo.accessibleDescription()) == ("", "")
+            for combo, field in combos:
+                # Qt computes the native ComboBox Name; we only supply Description.
+                assert combo.accessibleName() == ""
+                description = i18n.t(f"settings.{field}.title") + "\n" + i18n.t(f"settings.{field}.desc")
+                interface = QAccessible.queryAccessibleInterface(combo)
+                assert interface is not None
+                assert interface.text(QAccessible.Text.Description) == description
+                assert interface.text(QAccessible.Text.Value) == combo.currentText()
+            assert tuple(combo.currentData() for combo, _ in combos) == chosen
+        assert changes.count() == 0
+        write.assert_not_called()
         assert not page.chk_probe.isChecked()
         assert not page.chk_update.isEnabled()
         assert not page.timeout_spin.isEnabled()
