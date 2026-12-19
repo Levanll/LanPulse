@@ -1849,7 +1849,7 @@ CATALOG: dict[str, str] = {
     'btn.selfcheck': 'Environment check',
     'dns.vendor.unknown': 'Custom / ISP',
     'settings.region.saved': 'Region setting saved',
-    'settings.region.rerun_hint': 'Takes effect on the next checkup; current view shows the previous result',
+    'settings.region.rerun_hint': 'Run a new checkup to apply this region.',
     'settings.cleaned': 'Cleaned {n} old backup session(s)',
     "status.checking": 'Checking: {name}',
 

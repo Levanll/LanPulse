@@ -206,6 +206,71 @@ def test_probes_disabled_mid_scan_stops_before_next_check(app, tmp_path, monkeyp
     assert state.report is None
 
 
+def test_region_change_does_not_publish_old_profile_result(app, tmp_path, monkeypatch, subtests):
+    from app.ui import main_window
+    from app.ui.pages import settings as controls
+    from core.context import DiagnosticContext
+    from core.i18n import t
+    from core.models import DiagnosticReport
+
+    monkeypatch.setattr(controls.region_mod, "detect_region", lambda **_: ("cn", {}))
+    monkeypatch.setattr(main_window, "write_audit", Mock())
+    monkeypatch.setattr(state_mod, "BackupStore", Mock())
+    monkeypatch.setattr(state_mod, "suggested_repair_actions", lambda report: ["fixture-action"])
+    monkeypatch.setattr(pw, "atomic_write", Mock())
+
+    for phase in ("old-profile", "no-prior", "matching-auto", "matching-typed-config"):
+        with subtests.test(phase=phase):
+            old_region = None if phase == "matching-typed-config" else "hk"
+            prefs = Settings(str(tmp_path / "prefs.json"), {"region": old_region})
+            state = state_mod.AppState(settings=prefs)
+            context = DiagnosticContext(region_override=str(old_region), allow_probe=False,
+                                        hostname="fixture", elevated=False, os_name="TEST", build=1)
+            prior = DiagnosticReport(host="fixture-prior") if phase != "no-prior" else None
+            state.context = context
+            if prior is not None:
+                state.set_report(prior)
+                assert state.suggested_actions() == ["fixture-action"]
+            window = SimpleNamespace(
+                settings=prefs, state=state, toast=Mock(), dashboard=Mock(),
+                _pending_kind="scan", _scan_context=context, _set_status=Mock(),
+            )
+            page = controls.SettingsPage(state, prefs)
+            published = []
+            state.report_changed.connect(published.append)
+            page.region_changed.connect(lambda code: MainWindow._on_region_changed(window, code))
+            try:
+                if phase != "matching-typed-config":
+                    page.region_combo.setCurrentIndex(page.region_combo.findData("auto"))
+                    assert prefs.get("region") == "auto"
+                    after_switch = (state.report, state.report_historical,
+                                    state.context, state.suggested_actions())
+                    if phase == "matching-auto":
+                        window._scan_context = DiagnosticContext(
+                            region_override="auto", allow_probe=False,
+                            hostname="fixture", elevated=False, os_name="TEST", build=1)
+                scanned = DiagnosticReport(host="fixture-completed",
+                                           checkup_scope=("full", False, "configured", 1.0, "cn"))
+                expected_context = window._scan_context
+                MainWindow._dispatch_task_done(window, scanned)
+                window.dashboard.set_busy.assert_called_once_with(False)
+                assert window._pending_kind == "" and window._scan_context is None
+                if phase in ("old-profile", "no-prior"):
+                    assert state.report is prior and state.report_historical is (prior is not None)
+                    assert state.context is None and not state.suggested_actions()
+                    assert published == []
+                    window._set_status.assert_called_once_with(t("settings.region.rerun_hint"))
+                else:
+                    assert state.report is scanned and not state.report_historical
+                    assert state.context is expected_context and published == [scanned]
+                    assert state.suggested_actions() == ["fixture-action"]
+                if phase != "matching-typed-config":
+                    assert after_switch[0] is prior
+                    assert after_switch[1:] == (prior is not None, None, [])
+            finally:
+                page.deleteLater()
+
+
 def test_opening_settings_never_probes_or_rewrites_preferences(app, tmp_path, monkeypatch):
     from app.ui.pages.settings import SettingsPage, region_mod
     from core.context import DiagnosticContext
@@ -297,7 +362,9 @@ def test_settings_reset_does_not_prune_backups(app, tmp_path, monkeypatch, subte
 
     for case in ("idle", "busy", "pending-retention", "cancel-pending-retention"):
         with subtests.test(case=case):
-            prefs = Settings(str(tmp_path / "prefs.json"), {"backup_keep": 100})
+            region = "auto" if case == "idle" else "hk"
+            prefs = Settings(str(tmp_path / "prefs.json"),
+                             {"backup_keep": 100, "region": region})
             prune = Mock(return_value=[])
             state = SimpleNamespace(context=None, store=SimpleNamespace(prune=prune))
             runner = SimpleNamespace(busy=case != "idle")
@@ -312,6 +379,8 @@ def test_settings_reset_does_not_prune_backups(app, tmp_path, monkeypatch, subte
             try:
                 page = controls.SettingsPage(state, prefs)
                 page.settings_changed.connect(window._on_setting_changed)
+                region_changes = []
+                page.region_changed.connect(region_changes.append)
                 if case.endswith("pending-retention"):
                     page.keep_spin.setValue(75)
                     assert prefs.get_int("backup_keep") == 75 and window._prune_pending
@@ -321,6 +390,7 @@ def test_settings_reset_does_not_prune_backups(app, tmp_path, monkeypatch, subte
                                              else QMessageBox.StandardButton.No)
                 page.btn_reset.click()
                 confirm.setDefaultButton.assert_called_with(QMessageBox.StandardButton.No)
+                assert region_changes == (["auto"] if confirmed and region != "auto" else [])
                 runner.busy = False
                 MainWindow._flush_pending_update_check(window)
                 if confirmed:
