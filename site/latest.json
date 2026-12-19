@@ -1,7 +1,7 @@
 {
-  "version": "1.6.27",
+  "version": "1.6.28",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "诊断结果表和所选检测项详情各有独立的无障碍名称，随中英文切换更新。DNS 查询未完成时明确标出未知结果，不用不完整的抽样判定整体失败或偏慢，也不据此建议切换公共 DNS。已取得的查询结果仍可查看。",
-  "notes_en": "The diagnostic results table and the selected details pane have distinct accessible names in English and Chinese that update when the app language changes. Incomplete DNS samples now identify inconclusive lookups instead of diagnosing a general failure or slowdown or suggesting a switch to public DNS. Confirmed lookup results remain available.",
+  "notes_zh": "Windows Ping 统计将真实回显与TTL 已过期、目标不可达等错误回复分开，避免把错误回复算作探测成功。HTML 和文本报告不再写入本机备份目录的绝对路径，改为指向应用内「备份与回滚」。报告仍可能含有设备或网络信息，分享前请检查。",
+  "notes_en": "Windows Ping statistics distinguish timed echo replies from explicit TTL-expired or unreachable responses, so those errors no longer count as successful probes. HTML and text reports no longer print the absolute local backup directory. They point to Backups & Rollback in the app instead. Full reports may still contain device or network details; review before sharing.",
   "mandatory": false
 }
