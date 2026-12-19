@@ -232,6 +232,19 @@
     <div class="wrap">
       <h2>安装</h2>
 
+      <div class="note-box warn install-verification">
+        <h3>先校验下载，再运行或解压</h3>
+        <p>
+          下载<a class="checksum-link" href="https://github.com/Levanll/LanPulse/releases/download/v1.6.21/SHA256SUMS.txt">本版本的 SHA256SUMS.txt</a>。
+          在下载目录打开 PowerShell，运行 <code>Get-FileHash -Algorithm SHA256 -LiteralPath ".\文件名"</code>，
+          将文件名替换为实际下载的 EXE 或 ZIP 名称，并对照校验文件中的同名条目。校验缺失或不匹配就不要使用。
+        </p>
+        <p>
+          当前构建没有代码签名，SmartScreen 可能提示无法识别此应用。校验值匹配只表示下载与发布页所列文件一致，
+          不代表发布者身份已验证或文件一定安全。不要关闭或绕过 Windows 安全保护；受单位管理的设备请遵循单位策略。
+        </p>
+      </div>
+
       <div class="grid-2">
         <div class="install-col">
           <h3>安装包（推荐）</h3>
@@ -251,15 +264,6 @@
           </ol>
           <a class="btn btn-ghost btn-sm" href="https://github.com/Levanll/LanPulse/releases/download/v1.6.21/LanPulse-1.6.21-win64-portable.zip">下载绿色版</a>
         </div>
-      </div>
-
-      <div class="note-box warn">
-        <h3>首次运行会看到 SmartScreen 提示</h3>
-        <p>
-          本项目未购买代码签名证书，Windows 会提示「未知发布者」。
-          点「更多信息」→「仍要运行」即可。
-          可对照 Release 页面的 <code>SHA256SUMS.txt</code> 校验文件完整性。
-        </p>
       </div>
 
       <h3 class="sysreq-h">系统要求</h3>
