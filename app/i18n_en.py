@@ -1796,6 +1796,7 @@ CATALOG: dict[str, str] = {
     "report.html.footnote_snapshot": "The report is a snapshot taken when it was exported; network "
                                      "configuration changes over time, so a new checkup may reach "
                                      "different conclusions.",
+    "report.backups_in_app": "To review or restore local backups, open “{page}” in LanPulse.",
     "report.html.backup_dir": "Configuration backup folder: {path} "
                               "(pre-repair originals are stored here per session and can be "
                               "inspected or restored manually)",

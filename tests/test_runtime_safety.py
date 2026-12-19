@@ -519,11 +519,14 @@ def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, mo
     window.deleteLater()
 
 
-def test_full_report_export_respects_raw_evidence_setting(monkeypatch, subtests):
+def test_full_report_export_respects_raw_evidence_setting(monkeypatch, subtests, tmp_path):
+    import html
+
     from PySide6.QtWidgets import QMessageBox
 
     from app import report as export_module
     from app.ui import main_window
+    from core import i18n
     from core.models import DiagnosticReport, Metric
 
     marker = "SYNTHETIC-RAW-EVIDENCE"
@@ -543,32 +546,47 @@ def test_full_report_export_respects_raw_evidence_setting(monkeypatch, subtests)
     monkeypatch.setattr(main_window, "write_audit", Mock())
     monkeypatch.setattr(export_module.ReportExporter, "_resolve",
                         lambda self, ext, path: f"synthetic.{ext}")
-    monkeypatch.setattr(export_module.ReportExporter, "backup_dir", "synthetic-backup")
+    backup_marker = "SYNTHETIC-PROFILE-PATH"
+    backup_dir = tmp_path / backup_marker / "fixture-account" / "Backups"
+    backup_dir.mkdir(parents=True)
+    monkeypatch.setattr(export_module.ReportExporter, "backup_dir", str(backup_dir))
     monkeypatch.setattr(export_module.pw, "atomic_write", atomic_write)
 
-    for label, data, include in (
-        ("default", {}, True), ("opt-out", {"report_include_evidence": False}, False),
-        ("text-opt-out", {"report_include_evidence": "false"}, False),
-        ("opt-in", {"report_include_evidence": True}, True),
-    ):
-        settings = Settings("synthetic-settings-not-written.json", data)
-        window = SimpleNamespace(settings=settings, state=SimpleNamespace(report=report),
-                                 report_page=SimpleNamespace(refresh_audit=Mock()))
-        for fmt in ("html", "json", "text"):
-            with subtests.test(preference=label, format=fmt):
-                atomic_write.reset_mock()
-                main_window.MainWindow._export_report(window, fmt)
-                atomic_write.assert_called_once()
-                _, body = atomic_write.call_args.args
-                assert (marker in body) is include
-                for expected in ("SYNTHETIC-HOST", "SYNTHETIC-SUMMARY",
-                                 "SYNTHETIC-DETAIL", "SYNTHETIC-METRIC"):
-                    assert expected in body
-                if fmt == "json":
-                    expected = (original if include else
-                                original | {"results": [original["results"][0] | {"evidence": {}}]})
-                    assert json.loads(body) == expected
-                assert window.state.report is report and report.to_dict() == original
+    previous_language = i18n.get_language()
+    try:
+        for lang, backup_page in (("en", "Backups & Rollback"), ("zh", "备份与回滚")):
+            i18n.set_language(lang)
+            assert i18n.t("nav.backup") == backup_page
+            for label, data, include in (
+                ("default", {}, True), ("opt-out", {"report_include_evidence": False}, False),
+                ("text-opt-out", {"report_include_evidence": "false"}, False),
+                ("opt-in", {"report_include_evidence": True}, True),
+            ):
+                settings = Settings("synthetic-settings-not-written.json", data)
+                window = SimpleNamespace(settings=settings, state=SimpleNamespace(report=report),
+                                         report_page=SimpleNamespace(refresh_audit=Mock()))
+                for fmt in ("html", "json", "text"):
+                    with subtests.test(preference=label, format=fmt, language=lang):
+                        atomic_write.reset_mock()
+                        main_window.MainWindow._export_report(window, fmt)
+                        atomic_write.assert_called_once()
+                        _, body = atomic_write.call_args.args
+                        assert backup_marker not in body and "fixture-account" not in body
+                        assert (marker in body) is include
+                        for expected in ("SYNTHETIC-HOST", "SYNTHETIC-SUMMARY",
+                                         "SYNTHETIC-DETAIL", "SYNTHETIC-METRIC"):
+                            assert expected in body
+                        if fmt != "json":
+                            hint = i18n.t("report.backups_in_app", page=backup_page)
+                            assert hint in (html.unescape(body) if fmt == "html" else body)
+                            assert backup_page in hint
+                        if fmt == "json":
+                            expected = (original if include else
+                                        original | {"results": [original["results"][0] | {"evidence": {}}]})
+                            assert json.loads(body) == expected
+                        assert window.state.report is report and report.to_dict() == original
+    finally:
+        i18n.set_language(previous_language)
 
 
 def test_feedback_preview_copies_only_after_click(app, monkeypatch):

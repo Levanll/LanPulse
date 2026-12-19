@@ -33,6 +33,7 @@ except ImportError:  # 以 PYTHONPATH=<项目根> 导入 app.report 时，上一
     )
 
 from app.ui.theme import T
+from core.i18n import t
 
 
 # --------------------------------------------------------------------------- #
@@ -344,7 +345,7 @@ def _coverage_label(report: DiagnosticReport) -> str:
     return f"已评估 {evaluated} 项 · 未评估 {len(report.results) - evaluated} 项"
 
 
-def _build_html(report: DiagnosticReport, *, backup_dir: str) -> str:
+def _build_html(report: DiagnosticReport) -> str:
     overall = report.overall
     evaluated = report.evaluated_count
     color = _sev_color(overall)
@@ -378,12 +379,7 @@ def _build_html(report: DiagnosticReport, *, backup_dir: str) -> str:
     if not report.results:
         cards = '<section class="card"><p class="summary-line">本次没有任何检测结果。</p></section>'
 
-    backup_line = (
-        f'<p>配置备份目录：<span class="mono">{_e(backup_dir)}</span>'
-        f"（修复前的原始状态按会话保存在此，可直接打开核对或手工还原）</p>"
-        if os.path.isdir(backup_dir)
-        else '<p>本次尚未产生任何备份 —— 该目录只会在执行修复前自动创建。</p>'
-    )
+    backup_hint = _e(t("report.backups_in_app", page=t("nav.backup")))
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -433,7 +429,7 @@ def _build_html(report: DiagnosticReport, *, backup_dir: str) -> str:
     <p><b>本报告仅在本机生成，未上传任何数据。</b>
        报告不包含任何外部链接、脚本或图片，断网状态下可正常查看。</p>
     <p>报告内容是导出时刻的状态快照，网络配置随环境变化，重新体检可能得到不同结论。</p>
-    {backup_line}
+    <p>{backup_hint}</p>
     <p>LanPulse · 报告编号 <span class="mono">{_e(report.report_id)}</span>
        · 生成于 <span class="mono">{_e(_time_text(time.time()))}</span></p>
   </footer>
@@ -492,7 +488,7 @@ def _evidence_lines(evidence: dict[str, Any], limit: int = 1600) -> list[str]:
     return ["  原始证据:", *[f"    {line}" for line in text.splitlines()]]
 
 
-def _build_text(report: DiagnosticReport, *, backup_dir: str) -> str:
+def _build_text(report: DiagnosticReport) -> str:
     overall = report.overall
     counts = report.by_severity()
     started = report.started_at or time.time()
@@ -557,7 +553,7 @@ def _build_text(report: DiagnosticReport, *, backup_dir: str) -> str:
         " 说明:",
         "   本报告仅在本机生成，未上传任何数据。",
         "   报告内容是导出时刻的状态快照，重新体检可能得到不同结论。",
-        f"   配置备份目录: {backup_dir}",
+        "   " + t("report.backups_in_app", page=t("nav.backup")),
         f"   生成于 {_time_text(time.time())}",
         "",
     ])
@@ -614,7 +610,7 @@ class ReportExporter:
 
     def __init__(self, out_dir: str | None = None, *, backup_root: str | None = None) -> None:
         self._out_dir = os.path.abspath(out_dir) if out_dir else ""
-        # None 表示按 BackupStore 的默认位置推导，报告里只做展示，绝不在导出时创建目录
+        # Retained for callers of backup_dir; exports do not render the path.
         self._backup_root = backup_root
 
     # ---- 路径 ----
@@ -641,7 +637,7 @@ class ReportExporter:
     # ---- 三种格式 ----
     def export_html(self, report: DiagnosticReport, path: str | None = None) -> str:
         target = self._resolve(_EXT["html"], path)
-        pw.atomic_write(target, _build_html(report, backup_dir=self.backup_dir))
+        pw.atomic_write(target, _build_html(report))
         return target
 
     def export_json(self, report: DiagnosticReport, path: str | None = None) -> str:
@@ -652,7 +648,7 @@ class ReportExporter:
 
     def export_text(self, report: DiagnosticReport, path: str | None = None) -> str:
         target = self._resolve(_EXT["text"], path)
-        pw.atomic_write(target, _build_text(report, backup_dir=self.backup_dir))
+        pw.atomic_write(target, _build_text(report))
         return target
 
     def export(self, report: DiagnosticReport, fmt: str) -> str:
