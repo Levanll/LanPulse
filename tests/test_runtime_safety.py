@@ -282,6 +282,62 @@ def test_settings_checkbox_and_spinbox_accessibility_is_localized(app, tmp_path,
         i18n.set_language(previous_language)
 
 
+def test_settings_reset_does_not_prune_backups(app, tmp_path, monkeypatch, subtests):
+    from PySide6.QtWidgets import QMessageBox
+
+    from app.ui.pages import settings as controls
+    from core import i18n
+
+    monkeypatch.setattr(controls.region_mod, "detect_region", lambda **_: ("cn", {}))
+    monkeypatch.setattr(pw, "atomic_write", Mock())
+    confirm = Mock()
+    box_factory = Mock(return_value=confirm)
+    box_factory.StandardButton = QMessageBox.StandardButton
+    monkeypatch.setattr(controls, "QMessageBox", box_factory)
+
+    for case in ("idle", "busy", "pending-retention", "cancel-pending-retention"):
+        with subtests.test(case=case):
+            prefs = Settings(str(tmp_path / "prefs.json"), {"backup_keep": 100})
+            prune = Mock(return_value=[])
+            state = SimpleNamespace(context=None, store=SimpleNamespace(prune=prune))
+            runner = SimpleNamespace(busy=case != "idle")
+            window = SimpleNamespace(
+                settings=prefs, state=state, _runner=runner, _prune_pending=False,
+                _closing=False, _pending_kind="", _update_check_pending=False,
+                update_bar=Mock(),
+            )
+            window._on_setting_changed = lambda key: MainWindow._on_setting_changed(window, key)
+            previous_language = i18n.get_language()
+            page = None
+            try:
+                page = controls.SettingsPage(state, prefs)
+                page.settings_changed.connect(window._on_setting_changed)
+                if case.endswith("pending-retention"):
+                    page.keep_spin.setValue(75)
+                    assert prefs.get_int("backup_keep") == 75 and window._prune_pending
+                    prune.assert_not_called()
+                confirmed = not case.startswith("cancel")
+                confirm.exec.return_value = (QMessageBox.StandardButton.Yes if confirmed
+                                             else QMessageBox.StandardButton.No)
+                page.btn_reset.click()
+                confirm.setDefaultButton.assert_called_with(QMessageBox.StandardButton.No)
+                runner.busy = False
+                MainWindow._flush_pending_update_check(window)
+                if confirmed:
+                    assert prefs.get_int("backup_keep") == 30
+                    prune.assert_not_called()
+                    assert not window._prune_pending
+                    page.keep_spin.setValue(40)
+                    prune.assert_called_once_with(keep=40)
+                else:
+                    assert prefs.get_int("backup_keep") == 75
+                    prune.assert_called_once_with(keep=75)
+            finally:
+                if page is not None:
+                    page.deleteLater()
+                i18n.set_language(previous_language)
+
+
 def test_disable_network_remains_effective_on_disk_failure(app, tmp_path, monkeypatch):
     from app.ui.pages import settings as controls
 
