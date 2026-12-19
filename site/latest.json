@@ -1,7 +1,7 @@
 {
-  "version": "1.6.26",
+  "version": "1.6.27",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "网卡链路速率按实际单位和小数判断。无法识别的速率不再误报达标或不达标。只有 TCP 抽样完整时才判断目标普遍偏慢。抽样未完成时，报告保留单点计时并标明未知结果，不把 TCP 可达当作网站已验证。",
-  "notes_en": "Adapter link-speed checks interpret units and decimal values correctly. Unrecognized speeds no longer appear to pass or fail. The TCP latency check requires a complete sample before reporting broadly slow connections. It retains individual timings and identifies inconclusive targets without implying that websites were verified.",
+  "notes_zh": "诊断结果表和所选检测项详情各有独立的无障碍名称，随中英文切换更新。DNS 查询未完成时明确标出未知结果，不用不完整的抽样判定整体失败或偏慢，也不据此建议切换公共 DNS。已取得的查询结果仍可查看。",
+  "notes_en": "The diagnostic results table and the selected details pane have distinct accessible names in English and Chinese that update when the app language changes. Incomplete DNS samples now identify inconclusive lookups instead of diagnosing a general failure or slowdown or suggesting a switch to public DNS. Confirmed lookup results remain available.",
   "mandatory": false
 }
