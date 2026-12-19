@@ -11,7 +11,7 @@ import ipaddress
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QButtonGroup, QGridLayout, QHBoxLayout, QLabel, QRadioButton, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from core import platform_win as pw
@@ -86,6 +86,8 @@ class DnsPage(QWidget):
         self._config_report: DiagnosticReport | None = None
         self._selected_plan = "ali_tencent"
         self._plan_cards: dict[str, QWidget] = {}
+        self._plan_controls: dict[str, QRadioButton] = {}
+        self._plan_group = QButtonGroup(self)
         self._build()
         self.state.report_changed.connect(self.on_report)
         if self.state.report is not None:
@@ -161,8 +163,19 @@ class DnsPage(QWidget):
         return lbl
 
     def _make_plan_card(self, plan: dict) -> QWidget:
-        card = Card(f"{plan['name']}    {plan['tag']}", "")
+        card = Card()
         card.setCursor(Qt.CursorShape.PointingHandCursor)
+        plan_id = plan["id"]
+        choice = QRadioButton()
+        choice.setStyleSheet(
+            f"QRadioButton {{ border: 1px solid transparent; font-weight: 600; }}"
+            f"QRadioButton:focus {{ border: 1px dashed {T.ACCENT}; }}"
+        )
+        self._plan_group.addButton(choice)
+        self._plan_controls[plan_id] = choice
+        choice.clicked.connect(lambda _checked: self._select_plan(plan_id))
+        card.body.addWidget(choice)
+        self._set_plan_label(plan)
         card.body.addWidget(self._hint(plan["desc"]))
         if plan["servers"]:
             srv = QLabel("  ".join(plan["servers"]))
@@ -173,8 +186,20 @@ class DnsPage(QWidget):
             lbl = self._hint("由路由器 / DHCP 服务器自动下发")
             lbl.setStyleSheet(f"color:{plan['accent']};")
             card.body.addWidget(lbl)
-        card.mouseReleaseEvent = lambda ev, pid=plan["id"]: self._select_plan(pid)  # type: ignore[method-assign]
+        def choose_from_card(event):
+            if event.button() == Qt.MouseButton.LeftButton:
+                self._select_plan(plan_id)
+
+        card.mouseReleaseEvent = choose_from_card  # type: ignore[method-assign]
         return card
+
+    def _set_plan_label(self, plan: dict) -> None:
+        plan_id = plan["id"]
+        key = "global_public" if plan_id == "overseas" else plan_id
+        label = t(f"dns.plan.{key}.name")
+        choice = self._plan_controls[plan_id]
+        choice.setText(f"{label}    {plan['tag']}")
+        choice.setAccessibleName(label)
 
     def _select_plan(self, plan_id: str) -> None:
         if self._selected_plan == plan_id:
@@ -184,6 +209,7 @@ class DnsPage(QWidget):
         self._refresh_plan_hint()
 
     def _mark_selection(self) -> None:
+        self._plan_controls[self._selected_plan].setChecked(True)
         for pid, card in self._plan_cards.items():
             sel = pid == self._selected_plan
             color = T.ACCENT if sel else T.LINE
@@ -216,6 +242,8 @@ class DnsPage(QWidget):
         if self.cur_card.subtitle_label is not None:
             self.cur_card.subtitle_label.setText(t("report.historical_hint" if historical else "dns.current_desc"))
         self._render_configuration()
+        for plan in DNS_PLANS:
+            self._set_plan_label(plan)
         self._refresh_plan_hint()
 
     def _render_configuration(self) -> None:
