@@ -1,7 +1,7 @@
 {
-  "version": "1.6.22",
+  "version": "1.6.23",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "设置页的五个复选框和两个数值框会向辅助技术提供名称和说明，随界面语言切换。 如果确认保存完整报告时，报告被替换、标为历史或已不可用，LanPulse 不会保存文件，并提示检查报告后重试。",
-  "notes_en": "Five checkboxes and two numeric fields in Settings expose names and descriptions to assistive technology in the current interface language. If the report is replaced, marked as historical, or becomes unavailable while the full-report save confirmation is open, LanPulse does not save a file and asks you to review the report and try again.",
+  "notes_zh": "关闭设置中的「导出的报告包含原始证据」后，新导出的 HTML、TXT 和 JSON 报告会省略原始证据内容。此设置不会修改已导出的文件，也不等于脱敏：其他字段仍可能包含设备或网络信息。",
+  "notes_en": "Turning off “Include raw evidence in exported reports” now excludes raw evidence from newly exported HTML, TXT, and JSON reports. Previously exported files are not changed, and this setting does not anonymize reports: other fields may still include device or network details.",
   "mandatory": false
 }
