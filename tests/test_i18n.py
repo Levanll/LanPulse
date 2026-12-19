@@ -518,6 +518,7 @@ class TestResultRetranslation:
     def _check_diagnosis_language_and_selection(self):
         from PySide6.QtCore import QObject, Qt, Signal
         from PySide6.QtGui import QAccessible
+        from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QApplication
         from app.ui.pages.diagnose import DiagnosePage
         from core.models import DiagnosticReport, Severity
@@ -553,7 +554,12 @@ class TestResultRetranslation:
             second.error = "<synthetic error>"
             state.report = DiagnosticReport(host="<synthetic pc>", results=[first, second])
             state.report_changed.emit(state.report)
-            page.table.selectRow(1)
+            page.resize(1000, 700)
+            page.show()
+            page.table.setFocus()
+            app.processEvents()
+            QTest.keyClick(page.table, Qt.Key.Key_Down)
+            assert page.table.currentRow() == 1
             check_accessible_severity(page, [first, second])
             detail_zh = page.detail_view.toPlainText()
             assert "静态文案" not in detail_zh
@@ -567,6 +573,24 @@ class TestResultRetranslation:
             assert detail_en != detail_zh and "(truncated)" in detail_en
             assert "<synthetic marker>" in detail_en and "Check failed: <synthetic error>" in detail_en
             assert page.table.columnWidth(1) >= page.table.cellWidget(1, 1).layout().itemAt(0).widget().width()
+            QTest.keyClick(page.table, Qt.Key.Key_Tab)
+            detail = page.detail_view
+            assert app.focusWidget() is detail
+            QTest.keyClick(detail, Qt.Key.Key_Home, Qt.KeyboardModifier.ControlModifier)
+            QTest.keyClick(
+                detail, Qt.Key.Key_End, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier
+            )
+            assert "Check failed: <synthetic error>" in detail.textCursor().selectedText()
+            assert detail.isReadOnly()
+            assert not detail.openExternalLinks()
+            assert detail.textInteractionFlags() == (
+                Qt.TextInteractionFlag.TextBrowserInteraction | Qt.TextInteractionFlag.TextSelectableByKeyboard
+            )
+            QTest.keyClick(detail, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+            assert app.focusWidget() is page.table
+            assert page.table.currentRow() == 1
+            assert detail.toPlainText() == detail_en
+
             state.report = DiagnosticReport(host="new synthetic pc", results=[])
             state.report_changed.emit(state.report)
             assert not page.detail_view.toPlainText()
