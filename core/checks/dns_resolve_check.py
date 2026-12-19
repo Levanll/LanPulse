@@ -82,16 +82,25 @@ class DnsResolveCheck:
             )
 
         profile = ctx.profile
-        started = time.perf_counter()
+        deadline = time.perf_counter() + TOTAL_BUDGET
         probes: list[_Probe] = []
+        limited: set[int] = set()
         for name in profile.resolve_domains:
-            remaining = TOTAL_BUDGET - (time.perf_counter() - started)
+            remaining = deadline - time.perf_counter()
             if remaining <= 0.2:
                 break
-            probes.append(_resolve(name, timeout=min(PER_DOMAIN_TIMEOUT, remaining)))
+            timeout = min(PER_DOMAIN_TIMEOUT, remaining)
+            probe = _resolve(name, timeout=timeout)
+            # Success is evidence even if the time budget was short. Failure
+            # after a shortened budget or overrun is not a full-timeout sample.
+            # Both resolvers otherwise expose only human-readable error text.
+            if not probe.ok and (timeout < PER_DOMAIN_TIMEOUT or time.perf_counter() > deadline):
+                limited.add(len(probes))
+            probes.append(probe)
 
+        incomplete = len(profile.resolve_domains) - len(probes) + len(limited)
         ok = [p for p in probes if p.ok]
-        failed = [p for p in probes if not p.ok]
+        failed = [p for i, p in enumerate(probes) if not p.ok and i not in limited]
         times = [p.ms for p in ok if p.ms is not None]
         avg = round(sum(times) / len(times), 1) if times else None
 
@@ -112,41 +121,52 @@ class DnsResolveCheck:
                 summary_key="check.dns_resolve.summary_skip",
                 detail=t("check.dns_resolve.detail_skip", budget=f"{TOTAL_BUDGET:.0f}"),
                 metrics=[Metric("metric.total_budget",
-                                t("value.seconds", n=f"{TOTAL_BUDGET:.0f}"), ok=False)],
-                evidence={"probes": [], "budget": TOTAL_BUDGET},
+                                t("value.seconds", n=f"{TOTAL_BUDGET:.0f}"), ok=None)],
+                evidence={"probes": [], "budget": TOTAL_BUDGET,
+                          "dns_budget_incomplete": incomplete},
             )
 
-        metrics.append(Metric(
-            "metric.probe_domains", str(len(probes)),
-            t("check.dns_resolve.note.probe_domains", ok=len(ok), fail=len(failed)),
-            ok=not failed))
-        for p in probes:
+        sample_note = (
+            t("check.dns_resolve.note.probe_domains_incomplete",
+              ok=len(ok), fail=len(failed), n=incomplete) if incomplete
+            else t("check.dns_resolve.note.probe_domains", ok=len(ok), fail=len(failed))
+        )
+        metrics.append(Metric("metric.probe_domains", str(len(probes)), sample_note,
+                              ok=None if incomplete else not failed))
+        for i, p in enumerate(probes):
+            if i in limited:
+                metrics.append(Metric(p.name, t("check.dns_resolve.budget_unverified"), ok=None))
+                continue
             status = (t("value.ms", n=f"{p.ms:.0f}") if (p.ok and p.ms is not None)
                       else (p.error or t("status.failed")))
             metrics.append(Metric(p.name, status, t("sep.list").join(p.addresses[:4]),
                                   ok=p.ok))
         if avg is not None:
             metrics.append(Metric("metric.avg_resolve_ms", t("value.ms", n=f"{avg:.0f}"),
-                                  t(_grade_key(avg, profile)), ok=avg <= profile.resolve_normal_ms))
+                                  t("check.dns_resolve.budget_unverified") if incomplete
+                                  else t(_grade_key(avg, profile)),
+                                  ok=None if incomplete else avg <= profile.resolve_normal_ms))
             metrics.append(Metric("metric.min_max_ms",
                                   f"{min(times):.0f}ms / {max(times):.0f}ms"))
 
         # ---- 全部失败 ----
         bad: list[_Probe] = []
-        if not ok:
+        if not ok and incomplete:
+            severity = Severity.SKIP
+        elif not ok:
             severity = Severity.CRITICAL
             problems.append(t("check.dns_resolve.problem.all_fail", n=len(probes)))
             advice.append(t("check.dns_resolve.advice.flush"))
             actions.append("dns.flush_cache")
         else:
             # ---- 慢 ----
-            if avg is not None and avg > profile.resolve_slow_ms:
+            if not incomplete and avg is not None and avg > profile.resolve_slow_ms:
                 severity = _worse(severity, Severity.CRITICAL)
                 problems.append(
                     t("check.dns_resolve.problem.avg_very_slow", ms=f"{avg:.0f}"))
                 advice.append(t("check.dns_resolve.advice.switch_public"))
                 actions.append("dns.set_public")
-            elif avg is not None and avg > profile.resolve_normal_ms:
+            elif not incomplete and avg is not None and avg > profile.resolve_normal_ms:
                 severity = _worse(severity, Severity.WARN)
                 problems.append(t("check.dns_resolve.problem.avg_slow",
                                   ms=f"{avg:.0f}", limit=f"{profile.resolve_normal_ms:.0f}"))
@@ -180,15 +200,26 @@ class DnsResolveCheck:
             ok=True))
 
         detail_lines = []
-        for p in probes:
-            if p.ok and p.ms is not None:
+        for i, p in enumerate(probes):
+            if i in limited:
+                detail_lines.append(t("check.dns_resolve.detail.budget", name=p.name))
+            elif p.ok and p.ms is not None:
                 ips = t("sep.list").join(p.addresses[:4]) or t("check.dns_resolve.no_a_record")
                 detail_lines.append(t("check.dns_resolve.detail.ok",
                                       name=p.name, ips=ips, ms=f"{p.ms:.0f}"))
             else:
                 detail_lines.append(t("check.dns_resolve.detail.fail",
                                       name=p.name, err=p.error))
-        ok_key, ok_args = _ok_summary(avg, ok, profile)
+        if incomplete:
+            detail_lines.append(t("check.dns_resolve.detail.incomplete", n=incomplete))
+            if not ok:
+                ok_key = "check.dns_resolve.summary_incomplete"
+                ok_args = {"n": incomplete}
+            else:
+                ok_key = "check.dns_resolve.summary_ok_partial"
+                ok_args = {"ok": len(ok), "n": incomplete}
+        else:
+            ok_key, ok_args = _ok_summary(avg, ok, profile)
         summary_text = t("sep.summary").join(problems) if problems else t(ok_key, **_resolve_args(ok_args))
         return CheckResult(
             check_id=self.check_id,
@@ -203,7 +234,10 @@ class DnsResolveCheck:
             advice=advice,
             action_ids=_unique(actions),
             evidence={
-                "probes": [p.to_dict() for p in probes],
+                "probes": [p.to_dict() if i not in limited else
+                           {**p.to_dict(), "ok": None, "status": "budget_limited"}
+                           for i, p in enumerate(probes)],
+                "dns_budget_incomplete": incomplete,
                 "avg_ms": avg,
                 "thresholds": {"excellent": profile.resolve_excellent_ms,
                                "normal": profile.resolve_normal_ms,

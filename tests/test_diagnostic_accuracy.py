@@ -252,7 +252,8 @@ def test_gateway_measured_loss_does_not_explain_adapter(monkeypatch):
     assert a.unexplained == [adapter]
 
 
-def test_dns_total_failure_uses_profile_and_shows_problem(monkeypatch):
+def test_dns_total_failure_uses_profile_and_shows_problem(monkeypatch, subtests):
+    _assert_dns_budget_results(monkeypatch, subtests)
     profile = get_profile("hk")
     ctx = SimpleNamespace(profile=profile, allow_probe=True)
     resolve = Mock(side_effect=lambda name, **kw: dns._Probe(name, False, None, []))
@@ -263,6 +264,66 @@ def test_dns_total_failure_uses_profile_and_shows_problem(monkeypatch):
     assert r.severity == Severity.CRITICAL
     assert not analyze([r, result("connectivity"), result("gateway")]).root_causes
 
+
+
+def _assert_dns_budget_results(monkeypatch, subtests):
+    from dataclasses import replace
+
+    profile = replace(get_profile("hk"), resolve_domains=("a.example", "b.example", "c.example", "d.example"))
+    ctx = SimpleNamespace(profile=profile, allow_probe=True)
+    cases = [
+        ("shortened_all_failed", ((False, 2.3),) * 3 + ((False, 1.1),),
+         1, Severity.SKIP, [], "summary_incomplete"),
+        ("overrunning_all_failed", ((False, 2.7),) * 3,
+         2, Severity.SKIP, [], "summary_incomplete"),
+        ("good_queries_then_shortened", ((True, 2.3),) * 3 + ((False, 1.1),),
+         1, Severity.OK, [], "summary_ok_partial"),
+        ("partial_average_not_a_slow_verdict", ((True, 2.3),) * 3 + ((False, 1.1),),
+         1, Severity.OK, [], "summary_ok_partial"),
+        ("confirmed_failure_remains", ((False, 2.3), (True, 2.3), (True, 2.3), (False, 1.1)),
+         1, Severity.WARN, ["dns.flush_cache"], ""),
+        ("successful_shortened_attempt_counts", ((True, 2.3),) * 3 + ((True, 0.1),),
+         0, Severity.OK, [], "summary_ok"),
+        ("complete_slow_remains", ((True, 1.0),) * 4,
+         0, Severity.WARN, ["dns.set_public"], ""),
+    ]
+    for label, sample, incomplete, severity, actions, key in cases:
+        with subtests.test(case=label), monkeypatch.context() as patch:
+            now = 0.0
+            timings = iter(sample)
+            slow = label in ("partial_average_not_a_slow_verdict", "confirmed_failure_remains",
+                             "complete_slow_remains")
+            measured = profile.resolve_normal_ms + 1 if slow else 15.0
+
+            def probe(name, *, timeout):
+                nonlocal now
+                ok, elapsed = next(timings)
+                now += elapsed
+                return dns._Probe(name, ok, measured if ok else None,
+                                  ["192.0.2.53"] if ok else [], "synthetic failure" if not ok else "")
+
+            patch.setattr(dns, "time", SimpleNamespace(perf_counter=lambda: now))
+            patch.setattr(dns, "_resolve", probe)
+            r = dns.DnsResolveCheck().run(ctx)
+            assert r.severity == severity
+            assert r.action_ids == actions
+            assert r.evidence["dns_budget_incomplete"] == incomplete
+            assert r.summary_key == ("check.dns_resolve." + key if key else "")
+            if incomplete:
+                assert r.evidence["probes"][-1]["status"] == "budget_limited"
+                assert r.evidence["probes"][-1]["ok"] is None
+                assert r.metrics[len(sample)].ok is None
+                assert r.metrics[0].ok is None
+                if label == "confirmed_failure_remains":
+                    assert r.evidence["probes"][0]["ok"] is False
+                    assert r.metrics[1].ok is False
+                averages = [m for m in r.metrics if m.name == "metric.avg_resolve_ms"]
+                assert all(m.ok is None for m in averages)
+                assert t("check.dns_resolve.detail.incomplete", n=incomplete) in r.detail
+                assert not any(c.rule_id == "dns_slow" for c in
+                               analyze([r, result("connectivity"), result("gateway")]).root_causes)
+            else:
+                assert r.evidence["probes"][-1]["ok"] is True
 
 def test_tcp_disabled_shows_problem_but_missing_read_never_recommends_reset():
     ctx = SimpleNamespace(cmd=Mock(return_value=(0, "Receive Window Auto-Tuning Level : disabled")))

@@ -180,7 +180,8 @@ def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
                     not allow_dhcp_renew or result.check_id not in ("ip", "adapter") or result.failed):
                 continue
             if (result.check_id == "dns_resolve" and action == "dns.set_public"
-                    and (not allow_slow_dns_switch or result.failed or result.evidence.get("hijacked"))):
+                    and (not allow_slow_dns_switch or result.failed or result.evidence.get("hijacked")
+                         or result.evidence.get("dns_budget_incomplete"))):
                 continue
             seen.setdefault(action, None)
     return list(seen)
@@ -192,7 +193,8 @@ def _rule_dns_slow(results: dict[str, CheckResult]) -> RootCause | None:
         return None
     # 同时被屏蔽/劫持的解析结果不能当成"慢"来解释：那会把劫持问题吞进
     # explained，用户看到的是"DNS 慢"而不是"DNS 被改了"。
-    if r.evidence.get("hijacked"):
+    # 查询预算不足时，已测均值不能代表完整样本。
+    if r.evidence.get("hijacked") or r.evidence.get("dns_budget_incomplete"):
         return None
     # 无应答、被屏蔽或个别失败不能直接解释为慢解析。
     if "avg_ms" in r.evidence:

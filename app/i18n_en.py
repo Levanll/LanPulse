@@ -900,6 +900,11 @@ CATALOG: dict[str, str] = {
     "check.dns_resolve.summary_ok": "DNS resolution is healthy: {n} hostnames averaged {ms}ms "
                                     "({grade})",
     "check.dns_resolve.summary_ok_noms": "{n} hostnames resolved successfully",
+    "check.dns_resolve.summary_incomplete": "No conclusive success yet; {n} DNS targets were inconclusive within the time budget.",
+    "check.dns_resolve.summary_ok_partial": "DNS targets resolved: {ok}. Inconclusive targets within the time budget: {n}.",
+    "check.dns_resolve.budget_unverified": "Inconclusive within time budget",
+    "check.dns_resolve.detail.budget": "• {name} → inconclusive within the time budget",
+    "check.dns_resolve.detail.incomplete": "• Inconclusive DNS targets within the time budget: {n}",
     "check.dns_resolve.problem.all_fail": "All {n} probe hostnames failed to resolve; domains are "
                                           "unreachable although direct IP traffic may still work",
     "check.dns_resolve.problem.avg_very_slow": "Average lookup time is {ms}ms, which severely "
@@ -919,6 +924,7 @@ CATALOG: dict[str, str] = {
     "check.dns_resolve.advice.check_hosts": "Check the HOSTS file for blocking entries; if there "
                                             "are none, DNS is being hijacked",
     "check.dns_resolve.note.probe_domains": "{ok} succeeded / {fail} failed",
+    "check.dns_resolve.note.probe_domains_incomplete": "{ok} succeeded / {fail} failed / {n} inconclusive within the time budget",
     "check.dns_resolve.detail.ok": "• {name} → {ips} ({ms}ms)",
     "check.dns_resolve.detail.fail": "• {name} → lookup failed: {err}",
     "check.dns_resolve.no_a_record": "(no A record)",
