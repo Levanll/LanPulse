@@ -84,6 +84,8 @@ class MainWindow(QMainWindow):
         self._closing = False
         self._prune_pending = False
         self._scan_context = None
+        self._scan_scenario: str | None = None
+        self._report_scenario: str | None = None
 
         self._pending_kind = ""
         self._pending_scenario = "full"
@@ -607,23 +609,29 @@ class MainWindow(QMainWindow):
     # 体检
     # ------------------------------------------------------------------ #
     def _rescan_previous_checkup(self) -> None:
-        if self._closing or self._runner.busy or not self.state.report_historical:
+        if (self._closing or self._runner.busy or not self.state.report_historical
+                or self._report_scenario is None):
             return
         self.switch_page(self.PAGE_OVERVIEW)
-        self.start_scan()
+        self._start_scan_for(self._report_scenario)
 
     def start_scan(self) -> None:
+        self._start_scan_for(self._pending_scenario)
+
+    def _start_scan_for(self, scenario_id: str) -> None:
         if self._closing or self._runner.busy:
             return
         self._scan_context = self.state.create_context()
+        self._scan_scenario = scenario_id
         self._pending_kind = "scan"
         self.dashboard.set_busy(True)
         self._set_status("正在体检…")
         self.pt.start()
         if not self._runner.run(self.state.run_diagnosis, ctx=self._scan_context,
-                                scenario_id=self._pending_scenario):
+                                scenario_id=scenario_id):
             self._pending_kind = ""
             self._scan_context = None
+            self._scan_scenario = None
             self.dashboard.set_busy(False)
             self.pt.stop()
             self._set_status("体检未启动")
@@ -880,12 +888,14 @@ class MainWindow(QMainWindow):
         if kind == "scan":
             self.dashboard.set_busy(False)
             ctx, self._scan_context = self._scan_context, None
+            scenario_id, self._scan_scenario = self._scan_scenario, None
             # 比较启动时选择的配置区域，而不是自动识别出的实际区域。
             if ctx is not None and ctx.region_override != str(self.settings.get("region", "auto")):
                 self.state.mark_report_historical()
                 self._set_status(t("settings.region.rerun_hint"))
                 return
             self.state.context = ctx
+            self._report_scenario = scenario_id
             self.state.set_report(value)
             return
 
@@ -928,6 +938,7 @@ class MainWindow(QMainWindow):
         self.pt.stop()
         if kind == "scan":
             self._scan_context = None
+            self._scan_scenario = None
             self.dashboard.set_busy(False)
             self._set_status("体检已取消")
         if self._closing:
@@ -956,6 +967,7 @@ class MainWindow(QMainWindow):
             self.state.mark_report_historical()
         if kind == "scan":
             self._scan_context = None
+            self._scan_scenario = None
             self.dashboard.set_busy(False)
         if kind in ("repair", "dryrun"):
             self.repair_page.set_running(False)

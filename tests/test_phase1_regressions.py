@@ -498,17 +498,20 @@ def test_skipped_or_unreadable_rollback_never_audited_as_success(monkeypatch):
     window._closing = False
     window._runner.busy = False
     window.state = state
+    window._report_scenario = "web"
     ui.MainWindow._rescan_previous_checkup(window)
-    window.start_scan.assert_not_called()
+    window._start_scan_for.assert_not_called()
     state.mark_report_historical()
     window._runner.busy = True
     ui.MainWindow._rescan_previous_checkup(window)
-    window.start_scan.assert_not_called()
+    window._start_scan_for.assert_not_called()
     window._runner.busy = False
     ui.MainWindow._rescan_previous_checkup(window)
     window.switch_page.assert_called_once_with(window.PAGE_OVERVIEW)
-    window.start_scan.assert_called_once()
+    window._start_scan_for.assert_called_once_with("web")
     assert state.report_historical  # The click alone does not validate the old report.
+
+    _assert_repeat_uses_last_published_scenario(ui, monkeypatch)
 
     from PySide6.QtWidgets import QApplication
     from app.ui.pages.repair import RepairPage
@@ -532,3 +535,51 @@ def test_skipped_or_unreadable_rollback_never_audited_as_success(monkeypatch):
         page.close()
         page.deleteLater()
         app.processEvents()
+
+
+def _assert_repeat_uses_last_published_scenario(ui, monkeypatch):
+    from types import MethodType, SimpleNamespace
+    from unittest.mock import Mock
+
+    monkeypatch.setattr(ui, "QMessageBox", Mock())
+    for outcome in ("rejected", "cancelled", "failed", "region-discarded"):
+        window = Mock()
+        window._closing = False
+        window._runner.busy = False
+        window._scan_context = window._scan_scenario = window._report_scenario = None
+        window._pending_kind = ""
+        window._pending_scenario = "web"
+        region = {"current": "auto"}
+        window.settings.get.side_effect = lambda name, default: region["current"]
+        window.state.create_context.side_effect = lambda: SimpleNamespace(region_override=region["current"])
+        window._start_scan_for = MethodType(ui.MainWindow._start_scan_for, window)
+        window.start_scan = MethodType(ui.MainWindow.start_scan, window)
+        first = SimpleNamespace(checkup_scope=None)
+        def publish(report):
+            assert report is first and window._report_scenario == "web"
+
+        window.state.set_report.side_effect = publish
+        window._runner.run.return_value = True
+        window.start_scan()
+        ui.MainWindow._dispatch_task_done(window, first)
+        assert window._scan_scenario is None
+        window._runner.run.return_value = outcome != "rejected"
+        ui.MainWindow._on_scenario_chosen(window, "slow")
+        region["current"] = "tw"
+        if outcome == "cancelled":
+            ui.MainWindow._on_task_cancelled(window)
+        elif outcome == "failed":
+            ui.MainWindow._dispatch_task_failed(window, "synthetic failure")
+        elif outcome == "region-discarded":
+            ui.MainWindow._dispatch_task_done(window, object())
+        assert window._report_scenario == "web" and window._scan_scenario is None, outcome
+        window.state.set_report.assert_called_once_with(first)
+        window.state.report_historical = True
+        window._runner.run.return_value = True
+        ui.MainWindow._rescan_previous_checkup(window)
+        assert window.state.scenario_id == "slow" and window._pending_scenario == "slow"
+        ui.MainWindow._on_task_cancelled(window)
+        window.start_scan()
+        calls = [(call.kwargs["scenario_id"], call.kwargs["ctx"].region_override)
+                 for call in window._runner.run.call_args_list]
+        assert calls == [("web", "auto"), ("slow", "auto"), ("web", "tw"), ("slow", "tw")], outcome

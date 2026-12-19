@@ -260,7 +260,8 @@ def test_region_change_does_not_publish_old_profile_result(app, tmp_path, monkey
                 assert state.suggested_actions() == ["fixture-action"]
             window = SimpleNamespace(
                 settings=prefs, state=state, toast=Mock(), dashboard=Mock(),
-                _pending_kind="scan", _scan_context=context, _set_status=Mock(),
+                _pending_kind="scan", _scan_context=context, _scan_scenario="full",
+                _report_scenario="web" if prior is not None else None, _set_status=Mock(),
             )
             page = controls.SettingsPage(state, prefs)
             published = []
@@ -282,14 +283,17 @@ def test_region_change_does_not_publish_old_profile_result(app, tmp_path, monkey
                 MainWindow._dispatch_task_done(window, scanned)
                 window.dashboard.set_busy.assert_called_once_with(False)
                 assert window._pending_kind == "" and window._scan_context is None
+                assert window._scan_scenario is None
                 if phase in ("old-profile", "no-prior"):
                     assert state.report is prior and state.report_historical is (prior is not None)
                     assert state.context is None and not state.suggested_actions()
                     assert published == []
+                    assert window._report_scenario == ("web" if prior is not None else None)
                     window._set_status.assert_called_once_with(t("settings.region.rerun_hint"))
                 else:
                     assert state.report is scanned and not state.report_historical
                     assert state.context is expected_context and published == [scanned]
+                    assert window._report_scenario == "full"
                     assert state.suggested_actions() == ["fixture-action"]
                 if phase != "matching-typed-config":
                     assert after_switch[0] is prior
