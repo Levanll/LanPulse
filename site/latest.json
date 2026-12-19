@@ -1,7 +1,7 @@
 {
-  "version": "1.6.29",
+  "version": "1.6.30",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "放弃 HOSTS 编辑后，点一次「高级编辑」即可重新打开。未保存的内容不会恢复，保存确认不变。审核日志筛选或刷新后会清除旧的键盘焦点，按向下键从新列表第一条开始。",
-  "notes_en": "After discarding a HOSTS draft, one click on Advanced edit reopens the editor. Unsaved changes stay discarded and save confirmation is unchanged. Filtering or refreshing the audit log resets the old keyboard position. Press Down to select the first entry in the new list.",
+  "notes_zh": "DNS 方案的操作说明和按钮会随中英文切换，所选方案、DNS 地址和修改确认不变。场景卡片可用 Tab 键聚焦、空格键选择，并带有可见的焦点边框和中英文辅助功能标签。",
+  "notes_en": "The DNS action button and explanatory text follow the selected language. The selected plan, DNS addresses and change confirmation are unchanged. Use Tab to focus scenario cards and Space to choose one. Cards have a visible focus border and accessible labels in English and Chinese.",
   "mandatory": false
 }
