@@ -458,7 +458,9 @@ class TestReportEscape:
             assert "报告内容是导出时刻的状态快照" not in output[fmt]
         assert output["json"] == original_json == snapshot.to_json(indent=2)
 
-    def test_human_metric_labels_preserve_raw_fields(self, tmp_path, monkeypatch):
+        self._assert_human_metric_labels_preserve_raw_fields(tmp_path, monkeypatch)
+
+    def _assert_human_metric_labels_preserve_raw_fields(self, tmp_path, monkeypatch):
         from app import report as mod
         from core.i18n import get_language, set_language
 
