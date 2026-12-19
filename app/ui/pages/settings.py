@@ -222,10 +222,16 @@ class SettingsPage(QWidget):
         self._rows.append((row, title_key, desc_key))
 
     def _set(self, key: str, value) -> bool:
-        if self.settings.get(key) == value:
+        disables_probes = key == "allow_network_probe" and value is False
+        if self.settings.get(key) == value and (
+            not disables_probes or not self.settings.get_bool("check_updates")
+        ):
             return True
         try:
-            self.settings.set(key, value)
+            if disables_probes:
+                self.settings.update({"allow_network_probe": False, "check_updates": False})
+            else:
+                self.settings.set(key, value)
         except OSError:
             # 关闭联网开关时，即使磁盘不可写也立即尊重本次选择。
             disable = key in ("allow_network_probe", "check_updates") and value is False
