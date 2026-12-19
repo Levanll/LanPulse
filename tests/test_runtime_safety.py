@@ -455,6 +455,55 @@ def test_disable_network_remains_effective_on_disk_failure(app, tmp_path, monkey
     assert not page.chk_probe.isChecked() and not prefs.get_bool("allow_network_probe")
     page.deleteLater()
 
+    _assert_disabling_probes_commits_both_flags(app, tmp_path, monkeypatch)
+
+
+def _assert_disabling_probes_commits_both_flags(app, tmp_path, monkeypatch):
+    from app.ui.pages import settings as controls
+
+    for fail_first in (False, True):
+        with monkeypatch.context() as patch:
+            writes = []
+            seen = []
+            changed = []
+            alert = Mock()
+            patch.setattr(controls, "QMessageBox", alert)
+            patch.setattr(controls.SettingsPage, "_detect_region_basis", lambda self: (None, ""))
+            prefs = Settings(str(tmp_path / "synthetic.json"), {
+                "allow_network_probe": True, "check_updates": True,
+            })
+
+            def write(data):
+                writes.append((data["allow_network_probe"], data["check_updates"]))
+                if fail_first:
+                    raise PermissionError("simulated disk failure")
+
+            patch.setattr(prefs, "_write", write)
+            prefs.on_change(lambda key, _value: seen.append(
+                (key, prefs.get_bool("allow_network_probe"), prefs.get_bool("check_updates"))
+            ))
+            page = controls.SettingsPage(SimpleNamespace(context=None), prefs)
+            page.settings_changed.connect(changed.append)
+            try:
+                page.chk_probe.click()
+                assert writes == [(False, False)]
+                assert not prefs.get_bool("allow_network_probe") and not prefs.get_bool("check_updates")
+                assert not page.chk_update.isEnabled() and not page.chk_update.isChecked()
+                assert changed == ["allow_network_probe"]
+                assert alert.warning.call_count == int(fail_first)
+                page._on_probe(False)
+                assert writes == [(False, False)]
+                assert changed == ["allow_network_probe"]
+                if not fail_first:
+                    assert seen == [("allow_network_probe", False, False), ("check_updates", False, False)]
+                    page.chk_probe.click()
+                    assert writes == [(False, False), (True, False)]
+                    assert prefs.get_bool("allow_network_probe") and not prefs.get_bool("check_updates")
+                    assert page.chk_update.isEnabled() and not page.chk_update.isChecked()
+            finally:
+                page.deleteLater()
+                app.processEvents()
+
 
 def _assert_action_buttons_show_keyboard_focus(app):
     from PySide6.QtCore import Qt
