@@ -1,7 +1,7 @@
 {
-  "version": "1.6.31",
+  "version": "1.6.32",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "HOSTS 表格从空表刷新到有记录后，首条映射的 IP、域名和判定可正常显示。修复确认窗口打开期间，如果计划已变更，应用会取消这次执行并请你重新核对。",
-  "notes_en": "Reloading a previously empty HOSTS table shows the first mapping’s IP address, domain, and verdict in their own columns. If the repair plan changes while confirmation is open, the app cancels that execution and asks you to review the plan again.",
+  "notes_zh": "仪表盘按原样显示主机名和诊断指标，不再把其中的符号当作排版标记。报告页的审计表和事件详情有了中英文无障碍名称。系统时钟调回正确时间后，过早记录的未来时间不再阻挡自动检查更新；原有联网和更新设置不变。",
+  "notes_en": "The dashboard displays hostnames and diagnostic values as written instead of treating their characters as formatting. The report's audit table and event details now have English and Chinese accessible names. After a system clock correction, a timestamp in the future no longer blocks automatic update checks. Network and update preferences are unchanged.",
   "mandatory": false
 }
