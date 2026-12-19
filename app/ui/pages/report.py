@@ -218,14 +218,16 @@ class ReportPage(QWidget):
             )
 
     def _confirm_full_export(self, fmt: str) -> None:
-        if self.state.report is None:
+        report = self.state.report
+        if report is None:
             return
+        historical = getattr(self.state, "report_historical", False)
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Warning)
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setWindowTitle(t("report.export_confirm.title"))
         message = t("report.export_confirm.message")
-        if getattr(self.state, "report_historical", False):
+        if historical:
             message += "\n\n" + t("report.export_confirm.historical")
         box.setText(message)
         save = box.addButton(t("report.export_confirm.save"), QMessageBox.ButtonRole.AcceptRole)
@@ -236,8 +238,15 @@ class ReportPage(QWidget):
         box.exec()
         confirmed = box.clickedButton() is save
         box.deleteLater()
-        if confirmed:
-            self.request_export.emit(fmt)
+        if not confirmed:
+            return
+        # A worker completion may replace or invalidate the report during exec().
+        if (self.state.report is not report
+                or getattr(self.state, "report_historical", False) != historical):
+            QMessageBox.information(self, t("report.export_title"),
+                                    t("report.export_confirm.changed"))
+            return
+        self.request_export.emit(fmt)
 
     def retranslate(self) -> None:
         self.export_card.set_title(t("report.export_title"))

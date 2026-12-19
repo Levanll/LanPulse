@@ -361,6 +361,7 @@ CATALOG: dict[str, str] = {
     "report.export_confirm.save": "Save full report",
     "report.export_confirm.historical": "This report is from an earlier checkup and may not reflect current settings. "
                                         "For a current report, run another checkup.",
+    "report.export_confirm.changed": "The report changed while this dialog was open. Nothing was saved. Review the report and try again.",
     "report.export_confirm.cancel": "Cancel",
     "report.tip_html": "Full HTML report for local viewing or private troubleshooting.",
     "report.tip_json": "Full structured data for local processing or archiving.",
