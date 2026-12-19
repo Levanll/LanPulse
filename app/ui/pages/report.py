@@ -125,6 +125,7 @@ class ReportPage(QWidget):
 
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels([t(key) for key in _COLUMNS])
+        self.table.setAccessibleName(t("report.audit_title"))
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -139,6 +140,7 @@ class ReportPage(QWidget):
         audit_card.body.addWidget(self.table, 1)
 
         self.audit_detail = QTextBrowser()
+        self.audit_detail.setAccessibleName(t("report.audit_detail_accessible_name"))
         self.audit_detail.setMaximumHeight(150)
         self.audit_detail.setStyleSheet(
             f"QTextBrowser{{background:rgba(9,14,23,0.65);border:1px solid {T.LINE_SOFT};"
@@ -257,6 +259,8 @@ class ReportPage(QWidget):
             self.export_buttons[fmt].setToolTip(t(tip))
         self.feedback_button.setText(t("report.feedback.preview"))
         self.audit_title.setText(t("report.audit_title"))
+        self.table.setAccessibleName(t("report.audit_title"))
+        self.audit_detail.setAccessibleName(t("report.audit_detail_accessible_name"))
         self.filter.setAccessibleDescription(t("report.filter.accessible_description"))
         self.btn_refresh.setText(t("btn.refresh"))
         for i, (key, _) in enumerate(_FILTERS):

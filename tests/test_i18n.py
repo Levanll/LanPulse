@@ -304,6 +304,7 @@ class TestResultRetranslation:
     def _check_audit_page_language_switch(self, monkeypatch):
         from PySide6.QtCore import QObject, Qt, Signal
         from PySide6.QtGui import QAccessible
+        from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QApplication
         from app.ui.pages import report as page_module
         from core.checkup_comparison import CheckupComparison
@@ -334,8 +335,14 @@ class TestResultRetranslation:
             page = page_module.ReportPage(state)
             accessible_filter = QAccessible.queryAccessibleInterface(page.filter)
             assert accessible_filter.text(QAccessible.Text.Description) == "审计事件筛选"
+            accessible_table = QAccessible.queryAccessibleInterface(page.table)
+            accessible_detail = QAccessible.queryAccessibleInterface(page.audit_detail)
+            assert accessible_table.text(QAccessible.Text.Name) == "操作审计流水"
+            assert accessible_detail.text(QAccessible.Text.Name) == "审计事件详情"
             page.filter.setCurrentIndex(2)
-            page.table.selectRow(0)
+            page.show()
+            page.table.setFocus()
+            QTest.keyClick(page.table, Qt.Key.Key_Down)
             assert page.filter.currentText() == i18n.t("report.filter.rollback")
             assert page.table.rowCount() == 1
             assert page.table.item(0, 3).text() == i18n.t("report.fail")
@@ -347,6 +354,10 @@ class TestResultRetranslation:
                 assert page.filter.currentIndex() == 2 and page.table.rowCount() == 1
                 assert page.filter.currentText() == i18n.t("report.filter.rollback")
                 assert accessible_filter.text(QAccessible.Text.Description) == description
+                names = (("Operation audit trail", "Audit event details") if language == "en"
+                         else ("操作审计流水", "审计事件详情"))
+                assert accessible_table.text(QAccessible.Text.Name) == names[0]
+                assert accessible_detail.text(QAccessible.Text.Name) == names[1]
                 assert accessible_filter.text(QAccessible.Text.Value) == page.filter.currentText()
                 assert page.table.horizontalHeaderItem(3).text() == i18n.t("report.col_result")
                 assert page.audit_count.text() == i18n.t("report.count", n=1)
