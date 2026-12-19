@@ -155,7 +155,7 @@ class HostsPage(QWidget):
         erow.addStretch(1)
         self.btn_cancel_edit = QPushButton(t("btn.discard"))
         self.btn_cancel_edit.setObjectName("Ghost")
-        self.btn_cancel_edit.clicked.connect(lambda: self._toggle_edit(False))
+        self.btn_cancel_edit.clicked.connect(lambda: self.btn_edit.setChecked(False))
         erow.addWidget(self.btn_cancel_edit)
         self.btn_save = QPushButton(t("btn.save_hosts"))
         self.btn_save.setObjectName("Primary")
@@ -282,7 +282,7 @@ class HostsPage(QWidget):
     def _toggle_edit(self, on: bool) -> None:
         self._edit_mode = on
         self.editor_panel.setVisible(on)
-        self.btn_edit.setText(t("btn.exit_edit") if on else "高级编辑")
+        self.btn_edit.setText(t("btn.exit_edit" if on else "btn.advanced_edit"))
         self.btn_save.setEnabled(on)
         self.btn_reload.setEnabled(not on)
         if on:
