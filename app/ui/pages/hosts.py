@@ -195,6 +195,9 @@ class HostsPage(QWidget):
             self._raw = pw.read_text_file(pw.HOSTS_PATH)
         except OSError as exc:
             self._raw = ""
+            self._records.clear()
+            self.btn_clean.setEnabled(False)
+            self.btn_clean.setText(t("btn.clean_hosts"))
             self.sev_badge.set_severity("critical")
             self.status_label.setText(f"无法读取 HOSTS 文件：{exc}")
             self.status_label.setStyleSheet(f"color:{T.DANGER};")
