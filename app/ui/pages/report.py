@@ -78,7 +78,7 @@ class ReportPage(QWidget):
         self.comparison_summary.hide()
         card.body.addWidget(self.comparison_summary)
 
-        btns = QHBoxLayout()
+        btns = self._export_button_row = QHBoxLayout()
         btns.setSpacing(9)
         self.export_buttons = {}
         for fmt, label, tip in _EXPORTS:
@@ -96,6 +96,7 @@ class ReportPage(QWidget):
         self.feedback_button.setEnabled(self.state.report is not None)
         self.feedback_button.clicked.connect(self._preview_feedback)
         card.body.addWidget(self.feedback_button)
+        self.refresh_export_format()
         root.addWidget(card)
 
         # ---- 审计流水 ----
@@ -249,6 +250,25 @@ class ReportPage(QWidget):
                                     t("report.export_confirm.changed"))
             return
         self.request_export.emit(fmt)
+
+    def refresh_export_format(self) -> None:
+        settings = getattr(self.state, "settings", None)
+        preferred = settings.get("report_format", "html") if settings is not None else "html"
+        if preferred not in ("html", "json", "text"):
+            preferred = "html"
+        order = [preferred, *(fmt for fmt, _, _ in _EXPORTS if fmt != preferred)]
+        buttons = [self.export_buttons[fmt] for fmt in order]
+        for index, button in enumerate(buttons):
+            self._export_button_row.removeWidget(button)
+            self._export_button_row.insertWidget(index, button)
+            object_name = "Primary" if index == 0 else "Ghost"
+            if button.objectName() != object_name:
+                button.setObjectName(object_name)
+                button.style().unpolish(button)
+                button.style().polish(button)
+        chain = [self.report_summary, *buttons, self.feedback_button]
+        for first, second in zip(chain, chain[1:]):
+            QWidget.setTabOrder(first, second)
 
     def retranslate(self) -> None:
         self.export_card.set_title(t("report.export_title"))

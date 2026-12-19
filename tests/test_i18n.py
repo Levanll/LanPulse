@@ -112,7 +112,101 @@ class TestResultRetranslation:
         self._check_audit_page_language_switch(monkeypatch)
         self._check_audit_keyboard_navigation(monkeypatch)
         self._check_full_report_confirmation(monkeypatch)
+        self._check_report_export_preference(monkeypatch)
         self._check_backup_language_switch(monkeypatch)
+
+    def _check_report_export_preference(self, monkeypatch):
+        from types import SimpleNamespace
+
+        from PySide6.QtCore import QObject, Qt, Signal
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication, QPushButton, QVBoxLayout, QWidget
+
+        from app.ui.main_window import MainWindow
+        from app.ui.pages import report as page_module
+        from app.ui.theme import QSS
+        from core.models import DiagnosticReport
+
+        class State(QObject):
+            report_changed = Signal(object)
+            report = None
+
+        monkeypatch.setattr(page_module, "read_audit", lambda _: [])
+        app = QApplication.instance() or QApplication(["report-export-default", "-platform", "offscreen"])
+        state = State()
+        values = {"report_format": "json"}
+        state.settings = SimpleNamespace(get=values.get, get_bool=lambda _key: True)
+        host = QWidget()
+        host.setStyleSheet(QSS)
+        layout = QVBoxLayout(host)
+        before = QPushButton("Synthetic preceding control")
+        layout.addWidget(before)
+        page = page_module.ReportPage(state)
+        layout.addWidget(page)
+        captured = []
+        monkeypatch.setattr(page, "_confirm_full_export", captured.append)
+        window = SimpleNamespace(settings=state.settings, report_page=page)
+        controls = dict(page.export_buttons)
+        original_language = i18n.get_language()
+
+        def order():
+            widgets = [page._export_button_row.itemAt(i).widget() for i in range(3)]
+            return [next(fmt for fmt, button in controls.items() if button is widget) for widget in widgets]
+
+        try:
+            i18n.set_language("en")
+            page.retranslate()
+            host.show()
+            app.processEvents()
+            for button in controls.values():
+                assert not button.isEnabled()
+                button.click()
+            before.setFocus()
+            QTest.keyClick(before, Qt.Key.Key_Tab)
+            assert app.focusWidget() not in controls.values()
+            assert not captured
+
+            state.report = DiagnosticReport(host="synthetic")
+            state.report_changed.emit(state.report)
+            before.setFocus()
+            QTest.keyClick(before, Qt.Key.Key_Tab)
+            assert app.focusWidget() is controls["json"]
+            assert order() == ["json", "html", "text"]
+            assert controls["json"].objectName() == "Primary"
+            QTest.keyClick(controls["json"], Qt.Key.Key_Space)
+            assert captured == ["json"]
+            QTest.keyClick(controls["json"], Qt.Key.Key_Tab)
+            assert app.focusWidget() is controls["html"]
+
+            values["report_format"] = "text"
+            MainWindow._on_setting_changed(window, "backup_keep_unrelated")
+            assert order() == ["json", "html", "text"]
+            MainWindow._on_setting_changed(window, "report_format")
+            assert order() == ["text", "html", "json"]
+            assert controls["text"].objectName() == "Primary"
+            assert page.export_buttons == controls and app.focusWidget() is controls["html"]
+            assert captured == ["json"]
+            QTest.keyClick(controls["html"], Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+            assert app.focusWidget() is controls["text"]
+            i18n.set_language("zh")
+            page.retranslate()
+            assert app.focusWidget() is controls["text"] and controls["text"].text() == "导出 TXT"
+            for fmt in ("text", "html", "json"):
+                controls[fmt].click()
+            assert captured == ["json", "text", "html", "json"]
+
+            for invalid in ("unsupported", [], None):
+                values["report_format"] = invalid
+                MainWindow._on_setting_changed(window, "*")
+                assert order() == ["html", "json", "text"]
+                assert controls["html"].objectName() == "Primary"
+            MainWindow._on_setting_changed(SimpleNamespace(settings=state.settings), "report_format")
+            assert captured == ["json", "text", "html", "json"]
+        finally:
+            host.close()
+            host.deleteLater()
+            app.processEvents()
+            i18n.set_language(original_language)
 
     def _check_full_report_confirmation(self, monkeypatch):
         from copy import deepcopy

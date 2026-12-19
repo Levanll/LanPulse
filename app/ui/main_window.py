@@ -538,6 +538,10 @@ class MainWindow(QMainWindow):
         self.toast.show_message(t("settings.region.rerun_hint"))
 
     def _on_setting_changed(self, key: str) -> None:
+        if key in ("*", "report_format"):
+            report_page = getattr(self, "report_page", None)
+            if report_page is not None:
+                report_page.refresh_export_format()
         if key == "*":
             # 恢复默认设置不清理备份，也不沿用旧的待处理保留数更改。
             self._prune_pending = False
