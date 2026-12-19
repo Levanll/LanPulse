@@ -70,6 +70,7 @@ class DiagnosePage(QWidget):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setShowGrid(False)
+        self.table.setTabKeyNavigation(False)
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Fixed)
@@ -99,6 +100,9 @@ class DiagnosePage(QWidget):
 
         self.detail_view = QTextBrowser()
         self.detail_view.setOpenExternalLinks(False)
+        self.detail_view.setTextInteractionFlags(
+            self.detail_view.textInteractionFlags() | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
         self.detail_view.setStyleSheet(
             f"QTextBrowser{{background:rgba(9,14,23,0.65);border:1px solid {T.LINE_SOFT};"
             f"border-radius:8px;padding:10px;font-size:9.5pt;}}"
