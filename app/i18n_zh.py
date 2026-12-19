@@ -1783,6 +1783,8 @@ CATALOG: dict[str, str] = {
     'btn.restore_hosts': '恢复系统默认',
     'btn.execute_repair': '执行修复',
     'diagnose.pick_one': '选择左侧任一项查看详情',
+    'diagnose.accessible.results': '诊断结果',
+    'diagnose.accessible.details': '所选检测项详情',
     'diagnose.metrics': '指标',
     'diagnose.advice': '建议',
     "diagnose.evidence_truncated": "…（已截断）",

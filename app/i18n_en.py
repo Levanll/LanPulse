@@ -1982,6 +1982,8 @@ CATALOG: dict[str, str] = {
     'btn.restore_hosts': 'Restore default',
     'btn.execute_repair': 'Run repair',
     'diagnose.pick_one': 'Select a row on the left to see details',
+    'diagnose.accessible.results': 'Diagnostic results',
+    'diagnose.accessible.details': 'Selected diagnostic details',
     'diagnose.metrics': 'Metrics',
     'diagnose.advice': 'Advice',
     "diagnose.evidence_truncated": "… (truncated)",

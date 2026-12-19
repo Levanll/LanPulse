@@ -107,6 +107,7 @@ class DiagnosePage(QWidget):
         split.addWidget(detail_panel)
         split.setSizes([620, 440])
         root.addWidget(split, 1)
+        self._retranslate_accessibility()
 
     # ------------------------------------------------------------------ #
     def on_report(self, report: DiagnosticReport) -> None:
@@ -114,7 +115,12 @@ class DiagnosePage(QWidget):
         self._results = report.results
         self._render_report(report, 0 if report.results else None)
 
+    def _retranslate_accessibility(self) -> None:
+        self.table.setAccessibleName(t("diagnose.accessible.results"))
+        self.detail_view.setAccessibleName(t("diagnose.accessible.details"))
+
     def retranslate(self) -> None:
+        self._retranslate_accessibility()
         self.table.setHorizontalHeaderLabels([t(k) for k in _COLUMNS])
         if self._report is None:
             self._clear_detail()

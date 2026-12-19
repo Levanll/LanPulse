@@ -494,7 +494,7 @@ def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, mo
                      {"auto_scan_on_start": False, "allow_network_probe": False})
     state = state_mod.AppState(settings=prefs)
     window = ui.MainWindow(state, settings=prefs)
-    _assert_localized_glyph_button_accessibility(window)
+    _assert_localized_window_accessibility(window)
     started, release = threading.Event(), threading.Event()
 
     def scan(**kwargs):
@@ -616,7 +616,7 @@ def test_feedback_preview_copies_only_after_click(app, monkeypatch):
         page.close()
 
 
-def _assert_localized_glyph_button_accessibility(window):
+def _assert_localized_window_accessibility(window):
     from PySide6.QtGui import QAccessible
 
     from core import i18n
@@ -626,7 +626,7 @@ def _assert_localized_glyph_button_accessibility(window):
         assert interface is not None
         return interface.text(QAccessible.Text.Name)
 
-    def check(scenario, settings, dismiss):
+    def check(scenario, settings, dismiss, results, details):
         for button, (glyph, key) in zip(window._nav_buttons, window._nav_specs):
             label = i18n.t(key)
             assert name(button) == label
@@ -636,13 +636,19 @@ def _assert_localized_glyph_button_accessibility(window):
         assert window.btn_settings.text() == f"⚙   {settings}"
         assert name(window.btn_update_dismiss) == dismiss
         assert window.btn_update_dismiss.text() == "✕"
+        assert name(window.diagnose_page.table) == results
+        assert name(window.diagnose_page.detail_view) == details
+
+    assert name(window.diagnose_page.table) == i18n.t("diagnose.accessible.results")
+    assert name(window.diagnose_page.detail_view) == i18n.t("diagnose.accessible.details")
 
     previous_language = i18n.get_language()
     try:
         window._on_language_changed("en")
-        check("Scenarios", "Settings", "Dismiss update notice")
+        check("Scenarios", "Settings", "Dismiss update notice",
+              "Diagnostic results", "Selected diagnostic details")
         window._on_language_changed("zh")
-        check("场景", "设置", "关闭更新提示")
+        check("场景", "设置", "关闭更新提示", "诊断结果", "所选检测项详情")
         window.update_bar.show()
         assert not window.update_bar.isHidden()
         window.btn_update_dismiss.click()
