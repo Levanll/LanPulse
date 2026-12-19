@@ -1,7 +1,7 @@
 {
-  "version": "1.6.35",
+  "version": "1.6.36",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "诊断结果仍可用方向键选择。按 Tab 进入详情后可用键盘选中文字，Shift+Tab 返回原来的结果行。审计日志中的非对象 JSON 行不再阻止报告页显示其他有效记录。首选报告格式现在会排在导出按钮第一位并突出显示。仍需主动选择并确认导出；没有有效首选时，HTML 排在第一位。",
-  "notes_en": "Use the arrow keys to choose a diagnostic result, Tab to move to its details and select text with the keyboard, and Shift+Tab to return to the selected row. Non-object JSON lines in the audit log no longer prevent valid entries from appearing on the report page. Your preferred report format now appears first and is highlighted. Export still requires an explicit choice and confirmation. If no valid preference is set, HTML appears first.",
+  "notes_zh": "HOSTS 文件读取失败后，清理按钮会停用，不再依据上次读取的结果提供清理。重新读取发现异常记录后才会恢复清理入口。语言、网络区域和默认报告格式的下拉框新增中英文无障碍说明，选项和设置不变。审计记录暂时无法读取时，报告页仍可打开并提示重试。若刷新失败，已加载的记录会保留并明确标注；刷新成功后提示消失。",
+  "notes_en": "If the HOSTS file cannot be read, Clean is disabled rather than relying on previous results. It becomes available again when a successful read finds entries to clean. The language, network region, and default report format drop-downs now have English and Chinese accessibility descriptions. Their choices and settings are unchanged. The report page stays usable when audit history cannot be read and offers a retry. A failed refresh keeps and labels previously loaded entries; a successful refresh clears the warning.",
   "mandatory": false
 }
