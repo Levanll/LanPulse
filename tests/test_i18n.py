@@ -249,6 +249,8 @@ class TestResultRetranslation:
             return [
                 {"event": "rollback", "target": "fixture alpha"},
                 {"event": "rollback", "target": "fixture beta"},
+                {"event": "repair", "target": f"fixture repair first pass {len(reads)}"},
+                {"event": "repair", "target": f"fixture repair second pass {len(reads)}"},
             ]
 
         monkeypatch.setattr(page_module, "read_audit", read)
@@ -273,9 +275,29 @@ class TestResultRetranslation:
             assert_row(1, "fixture beta")
             QTest.keyClick(table, Qt.Key.Key_Up)
             assert_row(0, "fixture alpha")
+            QTest.keyClick(table, Qt.Key.Key_Down)
+            assert_row(1, "fixture beta")
+
+            # A different filter reuses row numbers but not record identities.
             page.filter.setCurrentIndex(1)
             assert not page.audit_detail.toPlainText()
+            assert table.currentRow() == -1
+            assert not table.selectionModel().selectedRows()
+            QTest.keyClick(table, Qt.Key.Key_Down)
+            assert_row(0, "fixture repair first pass 1")
+            QTest.keyClick(table, Qt.Key.Key_Down)
+            assert_row(1, "fixture repair second pass 1")
             assert reads == [300]
+
+            # Refresh keeps the filter but replaces every synthetic record.
+            page.btn_refresh.click()
+            assert page.filter.currentIndex() == 1
+            assert not page.audit_detail.toPlainText()
+            assert table.currentRow() == -1
+            assert not table.selectionModel().selectedRows()
+            QTest.keyClick(table, Qt.Key.Key_Down)
+            assert_row(0, "fixture repair first pass 2")
+            assert reads == [300, 300]
         finally:
             page.close()
 
