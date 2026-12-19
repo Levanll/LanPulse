@@ -86,6 +86,7 @@ class ReportPage(QWidget):
             self.export_buttons[fmt] = b
             b.setObjectName("Ghost")
             b.setToolTip(t(tip))
+            b.setEnabled(self.state.report is not None)
             b.clicked.connect(lambda _=False, f=fmt: self._confirm_full_export(f))
             btns.addWidget(b)
         btns.addStretch(1)
@@ -183,6 +184,8 @@ class ReportPage(QWidget):
 
     def on_report(self, report: DiagnosticReport) -> None:
         self.feedback_button.setEnabled(True)
+        for button in self.export_buttons.values():
+            button.setEnabled(True)
         problems = len(report.problems())
         ts = time.strftime("%Y-%m-%d %H:%M:%S",
                            time.localtime(report.finished_at or report.started_at))
@@ -215,12 +218,14 @@ class ReportPage(QWidget):
             )
 
     def _confirm_full_export(self, fmt: str) -> None:
+        if self.state.report is None:
+            return
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Warning)
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setWindowTitle(t("report.export_confirm.title"))
         message = t("report.export_confirm.message")
-        if self.state.report is not None and getattr(self.state, "report_historical", False):
+        if getattr(self.state, "report_historical", False):
             message += "\n\n" + t("report.export_confirm.historical")
         box.setText(message)
         save = box.addButton(t("report.export_confirm.save"), QMessageBox.ButtonRole.AcceptRole)

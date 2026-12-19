@@ -133,18 +133,26 @@ class TestResultRetranslation:
         page.request_export.connect(emitted.append)
         original_language = i18n.get_language()
         fixture = DiagnosticReport(host="synthetic-private.local", elevated=False)
-        cases = (
-            ("en", True, False),
-            ("en", True, True),
-            ("zh", True, True),
-            ("zh", False, True),
-        )
+        cases = (("en", False), ("en", True), ("zh", True))
         try:
-            for language, has_report, historical in cases:
+            def unexpected_box(*args, **kwargs):
+                raise AssertionError("No report must not open export confirmation")
+
+            with monkeypatch.context() as unavailable:
+                unavailable.setattr(page_module, "QMessageBox", unexpected_box)
+                for fmt, button in page.export_buttons.items():
+                    assert not button.isEnabled()
+                    button.click()
+                    page._confirm_full_export(fmt)
+                assert not emitted
+
+            for language, historical in cases:
                 i18n.set_language(language)
-                state.report = fixture if has_report else None
+                state.report = fixture
                 state.report_historical = historical
+                state.report_changed.emit(fixture)
                 for fmt in ("html", "json", "text"):
+                    assert page.export_buttons[fmt].isEnabled()
                     for action in ("return", "escape", "save"):
                         errors = []
                         seen = []
@@ -159,7 +167,7 @@ class TestResultRetranslation:
                             try:
                                 assert box.textFormat() == Qt.TextFormat.PlainText
                                 message = i18n.t("report.export_confirm.message")
-                                if has_report and historical:
+                                if historical:
                                     message += "\n\n" + i18n.t("report.export_confirm.historical")
                                 assert box.text() == message
                                 assert "synthetic-private.local" not in box.text()
