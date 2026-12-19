@@ -10,7 +10,7 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
@@ -19,13 +19,13 @@ from PySide6.QtWidgets import (
 from core.i18n import t
 from core.scenarios import all_scenarios, get_scenario
 from app.ui.theme import T, ui_font
-from app.ui.widgets import Card, Panel
+from app.ui.widgets import Panel
 
 
-class ScenarioCard(QWidget):
+class ScenarioCard(QPushButton):
     """一张场景卡。"""
 
-    clicked = Signal(str)
+    chosen = Signal(str)
 
     def __init__(self, scenario, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -33,6 +33,9 @@ class ScenarioCard(QWidget):
         self.setObjectName("Card")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(104)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAutoDefault(False)
+        self.clicked.connect(lambda _checked: self.chosen.emit(self.scenario.scenario_id))
 
         lay = QHBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 14)
@@ -67,15 +70,22 @@ class ScenarioCard(QWidget):
         arrow.setStyleSheet(f"color:{T.TEXT_FAINT}; font-size:15pt;")
         lay.addWidget(arrow)
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit(self.scenario.scenario_id)
-        super().mouseReleaseEvent(event)
+        for label in (icon, self.title, self.desc, self.count, arrow):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.retranslate()
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self.layout().totalSizeHint()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self.layout().totalMinimumSize()
 
     def retranslate(self) -> None:
         self.title.setText(t(self.scenario.name_key))
         self.desc.setText(t(self.scenario.desc_key))
         self.count.setText(t("scenario.checks_count", n=len(self.scenario.checks)))
+        self.setAccessibleName(self.title.text())
+        self.setAccessibleDescription(self.desc.text())
 
 
 class ScenarioPage(QWidget):
@@ -119,7 +129,7 @@ class ScenarioPage(QWidget):
         regular = [s for s in all_scenarios() if s.scenario_id != "full"]
         for i, sc in enumerate(regular):
             card = ScenarioCard(sc)
-            card.clicked.connect(self.scenario_chosen)
+            card.chosen.connect(self.scenario_chosen)
             self._cards.append(card)
             grid.addWidget(card, i // 2, i % 2)
         lay.addLayout(grid)
@@ -127,7 +137,7 @@ class ScenarioPage(QWidget):
         # 完整体检单独一条，视觉上区分
         full = get_scenario("full")
         full_card = ScenarioCard(full)
-        full_card.clicked.connect(self.scenario_chosen)
+        full_card.chosen.connect(self.scenario_chosen)
         self._cards.append(full_card)
         lay.addWidget(full_card)
 

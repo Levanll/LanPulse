@@ -144,6 +144,13 @@ QPushButton#NavButton:checked {{
     border: 1px solid rgba(0, 229, 160, 0.45);
 }}
 
+QPushButton#Card {{
+    padding: 0;
+}}
+QPushButton#Card:focus:enabled {{
+    border: 1px dashed {T.ACCENT};
+}}
+
 QLabel#H1 {{
     font-size: 20pt;
     font-weight: 700;
