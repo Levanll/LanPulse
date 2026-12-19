@@ -1,7 +1,7 @@
 {
-  "version": "1.6.33",
+  "version": "1.6.34",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "关闭联网探测时，更新检查也会关闭，两项设置会一起保存；重新开启联网探测不会自动开启更新检查。从历史报告重新体检时，会沿用该报告的检测场景，不受后来未更新报告的体检影响，仍使用当前区域和联网设置。",
-  "notes_en": "Turning off network probes also turns off update checks in the same saved change. Turning probes back on does not turn update checks back on. Repeating a historical checkup uses that report’s scenario, even if a later scan did not replace it, and uses the current region and network settings.",
+  "notes_zh": "HTML 和文本报告明确区分体检时观察到的结果与导出时的网络状态；原有两处时间仍保留。HTML 和文本报告中的已知指标名称按当前界面语言显示；原始值、备注和 JSON 不变。DNS 方案可用 Tab 聚焦并用方向键选择，切换语言时保留选项。选择不会自动应用，原有确认流程不变。",
+  "notes_en": "HTML and text reports make clear that results were observed during the checkup, not at export time. Both timestamps are still shown. Known metric names in HTML and text reports follow the interface language. Raw values, notes, and JSON are unchanged. Use Tab to focus the DNS plan selector and the arrow keys to select a plan. Changing language keeps the selection. Choosing a plan does not apply it, and confirmation is unchanged.",
   "mandatory": false
 }
