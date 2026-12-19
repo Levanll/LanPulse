@@ -23,9 +23,10 @@ from ..i18n import t
 # 也可能带「来自 x 的回复: 」前缀，或英文「Packet needs to be fragmented but DF set.」。
 _FRAG_HINTS = ("fragmented but df set", "需要拆分数据包", "设置了 df 标志", "已设置 df")
 _TIMEOUT_HINTS = ("request timed out", "请求超时")
-# 注意不要用 "reply from" 做不可达判据：正常回包也含这串。只匹配真正的不可达文案。
+# “Reply from” can introduce an ICMP error just as it can an Echo Reply.
 _UNREACH_HINTS = ("destination host unreachable", "无法访问目标主机",
-                  "目标主机无法访问", "传输失败")
+                  "目标主机无法访问", "传输失败", "ttl expired in transit",
+                  "ttl 传输中过期", "ttl 在传输中过期")
 
 _TIME_RE = re.compile(r"(?:时间|time)\s*[=<]\s*(\d+(?:\.\d+)?)\s*ms", re.I)
 _SENT_RE = re.compile(r"(?:已发送|sent)\s*=\s*(\d+)", re.I)
@@ -119,17 +120,14 @@ def parse_ping(target: str, text: str, returncode: int = 0) -> PingStats:
     elif rtts:
         stats.rtt_max_ms = max(rtts)
 
-    # 目标不可达（Destination host unreachable / TTL expired）：Windows ping 的
-    # Received 会统计路由器回送的差错报文，但没有任何时间样本（rtts 为空）。
-    # 绝不能把它当成 stats.ok == True。
-    has_unreach = any(h in low for h in _UNREACH_HINTS)
-    if has_unreach and not rtts and stats.rtt_avg_ms is None:
-        stats.unreachable = True
-        stats.received = 0
-        stats.loss_pct = 100 if stats.sent else stats.loss_pct
-    else:
-        # 目标不可达与分片失败是两回事，分片失败时不把「来自网关的回复」算成不可达。
-        stats.unreachable = has_unreach and not stats.received
+    if any(h in low for h in _UNREACH_HINTS):
+        # Windows' packet totals may include explicit ICMP errors. Count only
+        # individually timed echoes in a mixed or all-error transcript.
+        stats.received = min(stats.received, len(rtts), stats.sent)
+        stats.loss_pct = round(100 * (stats.sent - stats.received) / stats.sent) if stats.sent else 100
+        stats.unreachable = not stats.received
+        if stats.unreachable:
+            stats.rtt_avg_ms = stats.rtt_min_ms = stats.rtt_max_ms = None
     return stats
 
 

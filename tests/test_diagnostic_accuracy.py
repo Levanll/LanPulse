@@ -239,7 +239,8 @@ def test_gateway_route_missing_is_not_link_loss():
     assert analyze([r]).unexplained == [r]
 
 
-def test_gateway_measured_loss_does_not_explain_adapter(monkeypatch):
+def test_gateway_measured_loss_does_not_explain_adapter(monkeypatch, subtests):
+    _assert_echo_error_not_counted_as_reply(monkeypatch, subtests)
     line = "0.0.0.0 0.0.0.0 192.0.2.1 192.0.2.2 25"
     ctx = SimpleNamespace(primary=None, allow_probe=True, cmd=Mock(return_value=(0, line)),
                           ps_json=Mock(return_value={"observed": True, "rows": []}))
@@ -251,6 +252,56 @@ def test_gateway_measured_loss_does_not_explain_adapter(monkeypatch):
     assert [c.rule_id for c in a.root_causes] == ["gateway_poor"]
     assert a.unexplained == [adapter]
 
+
+
+def _assert_echo_error_not_counted_as_reply(monkeypatch, subtests):
+    reply_en = "Reply from 192.0.2.1: bytes=32 time=8ms TTL=64"
+    reply_zh = "来自 192.0.2.1 的回复: 字节=32 时间=8ms TTL=64"
+    ttl_en = "Reply from 198.51.100.1: TTL expired in transit."
+    ttl_zh = "来自 198.51.100.1 的回复: TTL 传输中过期。"
+    unreachable_en = "Reply from 198.51.100.1: Destination host unreachable."
+    unreachable_zh = "来自 198.51.100.1 的回复: 无法访问目标主机。"
+    timeout_en = "Request timed out."
+    counts_en = "Packets: Sent = 2, Received = 2, Lost = 0 (0% loss)"
+    counts_zh = "数据包: 已发送 = 2，已接收 = 2，丢失 = 0 (0% 丢失)"
+    cases = (
+        ("ttl_en", ttl_en, ttl_en, counts_en, 0, 100, True, Severity.INFO),
+        ("ttl_zh", ttl_zh, ttl_zh, counts_zh, 0, 100, True, Severity.INFO),
+        ("ttl_and_echo_en", ttl_en, reply_en, counts_en, 1, 50, False, Severity.WARN),
+        ("ttl_and_echo_zh", ttl_zh, reply_zh, counts_zh, 1, 50, False, Severity.WARN),
+        ("unreachable_and_echo", unreachable_en, reply_en, counts_en, 1, 50, False, Severity.WARN),
+        ("unreachable_only_zh", unreachable_zh, unreachable_zh, counts_zh, 0, 100, True, Severity.INFO),
+        ("complete_echoes", reply_en, reply_en, counts_en, 2, 0, False, Severity.OK),
+        ("timeout", timeout_en, timeout_en,
+         "Packets: Sent = 2, Received = 0, Lost = 2 (100% loss)",
+         0, 100, False, Severity.INFO),
+    )
+    for label, first, second, counts, replies, loss, unreachable, severity in cases:
+        with subtests.test(case=label), monkeypatch.context() as patch:
+            text = "\n".join((first, second, counts))
+            run_cmd = Mock(return_value=(0, text))
+            patch.setattr(_netprobe.pw, "run_cmd", run_cmd)
+            route = "0.0.0.0 0.0.0.0 192.0.2.1 192.0.2.2 25"
+            ctx = SimpleNamespace(primary=None, allow_probe=True,
+                                  cmd=Mock(return_value=(0, route)),
+                                  ps_json=Mock(return_value={"observed": True, "rows": []}))
+            # Uses the real gateway, probe command builder, and parser; no command runs.
+            result_gw = gateway_check.GatewayCheck().run(ctx)
+            run_cmd.assert_called_once_with(
+                ["ping", "-n", "2", "-w", "1000", "192.0.2.1"], timeout=6)
+            assert result_gw.severity is severity
+            m = next(m for m in result_gw.metrics if m.name == "metric.gateway_loss")
+            assert (m.value, m.ok) == (f"{loss}%", None if not replies else loss == 0)
+            assert result_gw.action_ids == []
+            assert result_gw.evidence["poor_link"] is (replies > 0 and loss == 50)
+            stats = _netprobe.parse_ping("192.0.2.1", text)
+            assert (stats.sent, stats.received, stats.loss_pct) == (2, replies, loss)
+            assert stats.ok is bool(replies)
+            assert stats.unreachable is unreachable
+            assert stats.timed_out is (label == "timeout")
+            assert stats.rtt_avg_ms == (8 if replies else None)
+            assert stats.raw == text and stats.returncode == 0
+            assert not stats.frag_blocked
 
 def test_dns_total_failure_uses_profile_and_shows_problem(monkeypatch, subtests):
     _assert_dns_budget_results(monkeypatch, subtests)
