@@ -110,6 +110,7 @@ class TestResultRetranslation:
         assert "value.static" not in zh
         assert "value.static" not in en
         self._check_audit_page_language_switch(monkeypatch)
+        self._check_audit_read_failure(monkeypatch)
         self._check_audit_keyboard_navigation(monkeypatch)
         self._check_full_report_confirmation(monkeypatch)
         self._check_report_export_preference(monkeypatch)
@@ -394,6 +395,78 @@ class TestResultRetranslation:
             assert reads == [300, 300]
         finally:
             page.close()
+
+    def _check_audit_read_failure(self, monkeypatch):
+        import json
+        from PySide6.QtCore import QObject, Signal
+        from PySide6.QtWidgets import QApplication
+        from app.ui.pages import report as page_module
+
+        class State(QObject):
+            report_changed = Signal(object)
+            report = None
+
+        marker = "synthetic-private-path"
+        first = {"event": "repair", "target": "first synthetic", "ok": True}
+        second = {"event": "backup", "target": "second synthetic", "ok": None}
+        replacement = {"event": "rollback", "target": "replacement synthetic", "ok": False}
+        states = iter((PermissionError(marker), [first, second], PermissionError(marker), [replacement]))
+        reads = []
+
+        def read(limit):
+            reads.append(limit)
+            result = next(states)
+            if isinstance(result, OSError):
+                raise result
+            return result
+
+        monkeypatch.setattr(page_module, "read_audit", read)
+        app = QApplication.instance() or QApplication(["audit-read-failure", "-platform", "offscreen"])
+        language = i18n.get_language()
+        page = None
+        try:
+            i18n.set_language("en")
+            page = page_module.ReportPage(State())
+            page.resize(900, 650)
+            page.show()
+            app.processEvents()
+            assert page.table.rowCount() == 0
+            assert page.audit_count.isVisible() and page.audit_count.wordWrap()
+            assert page.audit_count.text() == "Could not read audit history. Refresh to try again."
+            assert marker not in page.audit_count.text()
+
+            page.btn_refresh.click()
+            assert page.table.rowCount() == 2 and page.audit_count.text() == i18n.t("report.count", n=2)
+            page.table.selectRow(0)
+            detail = page.audit_detail.toPlainText()
+            assert json.loads(detail) == first
+            page.btn_refresh.click()
+            assert page.table.rowCount() == 2 and page.table.currentRow() == 0
+            assert page.audit_detail.toPlainText() == detail
+            assert page.audit_count.text() == "Could not refresh audit history. Showing previously loaded records."
+            assert marker not in page.audit_count.text()
+
+            i18n.set_language("zh")
+            page.retranslate()
+            assert page.audit_detail.toPlainText() == detail
+            assert page.audit_count.text() == "无法刷新审计记录，当前显示上次读取的记录。"
+            page.filter.setCurrentIndex(3)  # Backup only
+            assert page.table.rowCount() == 1
+            assert "上次读取" in page.audit_count.text()
+            page.table.selectRow(0)
+            assert json.loads(page.audit_detail.toPlainText()) == second
+            page.filter.setCurrentIndex(0)
+            page.btn_refresh.click()
+            assert page.table.rowCount() == 1 and page.audit_count.text() == i18n.t("report.count", n=1)
+            page.table.selectRow(0)
+            assert json.loads(page.audit_detail.toPlainText()) == replacement
+            assert reads == [300] * 4
+        finally:
+            if page is not None:
+                page.close()
+                page.deleteLater()
+                app.processEvents()
+            i18n.set_language(language)
 
     def _check_audit_page_language_switch(self, monkeypatch):
         import io
