@@ -1,7 +1,7 @@
 {
-  "version": "1.6.25",
+  "version": "1.6.26",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "更改网络区域设置后，原有体检报告仅作为历史记录，不再用于当前修复建议。按旧区域完成的体检不会覆盖已有报告。请重新体检以使用当前区域。",
-  "notes_en": "Changing the configured network region keeps the previous checkup as history rather than using it for current repair suggestions. A checkup completed for the old region does not replace the previous report. Run a new checkup to use the current region.",
+  "notes_zh": "网卡链路速率按实际单位和小数判断。无法识别的速率不再误报达标或不达标。只有 TCP 抽样完整时才判断目标普遍偏慢。抽样未完成时，报告保留单点计时并标明未知结果，不把 TCP 可达当作网站已验证。",
+  "notes_en": "Adapter link-speed checks interpret units and decimal values correctly. Unrecognized speeds no longer appear to pass or fail. The TCP latency check requires a complete sample before reporting broadly slow connections. It retains individual timings and identifies inconclusive targets without implying that websites were verified.",
   "mandatory": false
 }
