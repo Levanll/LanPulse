@@ -46,6 +46,7 @@ class ReportPage(QWidget):
         super().__init__(parent)
         self.state = state
         self._audit: list[dict] = []
+        self._audit_refresh_failed = False
         self._build()
         self.state.report_changed.connect(self.on_report)
         self.refresh_audit()
@@ -108,6 +109,7 @@ class ReportPage(QWidget):
         top.addWidget(title)
         self.audit_count = QLabel("")
         self.audit_count.setObjectName("Caption")
+        self.audit_count.setWordWrap(True)
         top.addWidget(self.audit_count)
         top.addStretch(1)
 
@@ -286,7 +288,7 @@ class ReportPage(QWidget):
         for i, (key, _) in enumerate(_FILTERS):
             self.filter.setItemText(i, t(key))
         self.table.setHorizontalHeaderLabels([t(key) for key in _COLUMNS])
-        self.audit_count.setText(t("report.count", n=self.table.rowCount()))
+        self._set_audit_count(self.table.rowCount())
         # Change display text in place: do not reread the audit or reset selection.
         for row in range(self.table.rowCount()):
             rec = self.table.item(row, 0).data(Qt.ItemDataRole.UserRole)
@@ -302,8 +304,22 @@ class ReportPage(QWidget):
     def _result_label(ok: object) -> str:
         return t("report.ok") if ok is True else (t("report.fail") if ok is False else "—")
 
+    def _set_audit_count(self, count: int) -> None:
+        if self._audit_refresh_failed:
+            key = "report.audit_refresh_failed_cached" if self._audit else "report.audit_refresh_failed"
+            self.audit_count.setText(t(key))
+        else:
+            self.audit_count.setText(t("report.count", n=count))
+
     def refresh_audit(self) -> None:
-        self._audit = read_audit(300)
+        try:
+            records = read_audit(300)
+        except OSError:
+            self._audit_refresh_failed = True
+            self._set_audit_count(self.table.rowCount())
+            return
+        self._audit = records
+        self._audit_refresh_failed = False
         self._apply_filter()
 
     def _apply_filter(self) -> None:
@@ -315,7 +331,7 @@ class ReportPage(QWidget):
         self.table.selectionModel().clear()
         self.audit_detail.clear()
         self.table.setRowCount(len(data))
-        self.audit_count.setText(t("report.count", n=len(data)))
+        self._set_audit_count(len(data))
         for row, rec in enumerate(data):
             it = QTableWidgetItem(str(rec.get("ts_text", ""))[5:])
             it.setFont(mono_font(8))

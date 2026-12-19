@@ -384,6 +384,8 @@ CATALOG: dict[str, str] = {
     "report.col_target": "Operation",
     "report.col_result": "Result",
     "report.count": " | {n} record(s)",
+    "report.audit_refresh_failed": "Could not read audit history. Refresh to try again.",
+    "report.audit_refresh_failed_cached": "Could not refresh audit history. Showing previously loaded records.",
     "report.ok": "Succeeded",
     "report.fail": "Failed",
     "btn.scan_again": "Run another checkup",
