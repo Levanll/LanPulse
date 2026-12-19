@@ -230,6 +230,7 @@ class HostsPage(QWidget):
             self.status_label.setStyleSheet(f"color:{T.DANGER};")
         self.status_label.setText(msg)
 
+        self.table.clearSpans()
         self.table.setRowCount(len(self._records))
         for row, rec in enumerate(self._records):
             no = QTableWidgetItem(str(rec["line"]))
