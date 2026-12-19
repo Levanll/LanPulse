@@ -663,10 +663,11 @@ def _result(severity, *, error=""):
 
 
 def _assert_dashboard_coverage():
-    from PySide6.QtCore import QObject, Signal
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtCore import QObject, Qt, Signal
+    from PySide6.QtWidgets import QApplication, QLabel
     from app.ui.pages.dashboard import DashboardPage
     from core.i18n import get_language, set_language, t
+    from core.models import Metric
 
     class _State(QObject):
         report_changed = Signal(object)
@@ -684,6 +685,21 @@ def _assert_dashboard_coverage():
     state = _State()
     page = DashboardPage(state)
     try:
+        host = "<b>Synthetic Lab</b> &amp; zone"
+        interface = "<b>Office</b> &amp; lab"
+        report = DiagnosticReport(host=host, results=[CheckResult(
+            check_id="dns_server", title="Synthetic", category="Lab", summary="",
+            severity=Severity.OK, metrics=[Metric("metric.interface", interface)],
+        )])
+        state.report_changed.emit(report)
+        for index, literal in ((0, host), (2, interface)):
+            labels = page.metrics_body.itemAt(index).widget().findChildren(QLabel)
+            assert len(labels) == 2
+            assert all(label.textFormat() == Qt.TextFormat.PlainText for label in labels)
+            value = labels[1]
+            value.setSelection(0, len(literal))
+            assert value.selectedText() == literal
+
         for results, assessed, problems, score in [
             ([], 0, 0, 0),
             ([_result(Severity.SKIP), _result(Severity.SKIP, error="mock timeout")], 0, 0, 0),
