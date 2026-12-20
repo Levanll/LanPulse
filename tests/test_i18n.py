@@ -537,7 +537,11 @@ class TestResultRetranslation:
             page.close()
 
     def _check_audit_read_failure(self, monkeypatch):
+        import io
         import json
+        import stat
+        from types import SimpleNamespace
+        from app import logging_setup
         from PySide6.QtCore import QObject, Signal
         from PySide6.QtWidgets import QApplication
         from app.ui.pages import report as page_module
@@ -556,9 +560,29 @@ class TestResultRetranslation:
         def read(limit):
             reads.append(limit)
             result = next(states)
-            if isinstance(result, OSError):
-                raise result
-            return result
+            opens = []
+            def fake_stat(path):
+                assert path == marker
+                if isinstance(result, OSError):
+                    raise result
+                return SimpleNamespace(st_mode=stat.S_IFREG)
+
+            def fake_open(path, mode, **kwargs):
+                assert (path, mode) == (marker, "r")
+                opens.append(path)
+                return io.StringIO("\n".join(json.dumps(row) for row in reversed(result)))
+
+            # Model stdlib isfile's suppression of stat errors for the old implementation.
+            with monkeypatch.context() as fixture:
+                fixture.setattr(logging_setup, "audit_path", lambda: marker)
+                fixture.setattr(logging_setup, "os", SimpleNamespace(
+                    stat=fake_stat, path=SimpleNamespace(isfile=lambda _: not isinstance(result, OSError)),
+                ))
+                fixture.setattr(logging_setup, "open", fake_open, raising=False)
+                rows = logging_setup.read_audit(limit)
+            if not isinstance(result, OSError):
+                assert opens == [marker]
+            return rows
 
         monkeypatch.setattr(page_module, "read_audit", read)
         app = QApplication.instance() or QApplication(["audit-read-failure", "-platform", "offscreen"])
@@ -610,6 +634,7 @@ class TestResultRetranslation:
 
     def _check_audit_page_language_switch(self, monkeypatch):
         import io
+        import stat
         import json
         from types import SimpleNamespace
         from app import logging_setup
@@ -645,10 +670,36 @@ class TestResultRetranslation:
             with monkeypatch.context() as fixture:
                 fixture.setattr(logging_setup, "audit_path", lambda: path)
                 fixture.setattr(logging_setup, "os", SimpleNamespace(
+                    stat=lambda file: SimpleNamespace(st_mode=stat.S_IFREG if file == path else stat.S_IFDIR),
                     path=SimpleNamespace(isfile=lambda file: file == path),
                 ))
                 fixture.setattr(logging_setup, "open", fixture_open, raising=False)
                 return logging_setup.read_audit(limit)
+
+        # Absence, disappearance and a nonregular entry are not I/O failures.
+        def absent(_path):
+            raise FileNotFoundError(path)
+
+        for fake_stat, opened_on_race in (
+            (absent, False),
+            (lambda _: SimpleNamespace(st_mode=stat.S_IFDIR), False),
+            (lambda _: SimpleNamespace(st_mode=stat.S_IFIFO), False),
+            (lambda _: SimpleNamespace(st_mode=stat.S_IFREG), True),
+        ):
+            opened = []
+
+            def gone_after_stat(*args, **kwargs):
+                opened.append(args[0])
+                raise FileNotFoundError(path)
+
+            with monkeypatch.context() as fixture:
+                fixture.setattr(logging_setup, "audit_path", lambda: path)
+                fixture.setattr(logging_setup, "os", SimpleNamespace(
+                    stat=fake_stat, path=SimpleNamespace(isfile=lambda _: opened_on_race),
+                ))
+                fixture.setattr(logging_setup, "open", gone_after_stat, raising=False)
+                assert logging_setup.read_audit() == []
+            assert opened == ([path] if opened_on_race else [])
 
         # The limit counts real audit objects, not valid JSON scalars/arrays.
         for limit in (0, 1, 2, 300):
