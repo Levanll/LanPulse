@@ -1068,37 +1068,77 @@ def _assert_dashboard_scan_buttons(page, state, report):
 
 
 def _assert_status_score_coverage():
-    from app.ui.main_window import MainWindow
-    from core.i18n import t
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from app.ui import main_window as ui
+    from app.ui.theme import T
+    from core.i18n import get_language, set_language, t
 
     class Surface:
-        status_chip = None
+        _set_status = ui.MainWindow._set_status
 
         def __init__(self):
-            from types import SimpleNamespace
             self.status_chip = self
             self.state = SimpleNamespace(report_historical=False)
-
-        def _set_status(self, text):
-            self.status = text
 
         def setText(self, text):
             self.label = text
 
-        def setStyleSheet(self, stylesheet):
-            pass
+        def setToolTip(self, text):
+            self.tooltip = text
 
-    for results, key in [
-        ([_result(Severity.SKIP, error="mock timeout")], "dashboard.status_no_score"),
-        ([_result(Severity.INFO), _result(Severity.SKIP)], "dashboard.status_partial_score"),
-        ([_result(Severity.OK)], "dashboard.status_score"),
-    ]:
-        report = DiagnosticReport(results=results)
-        target = Surface()
-        MainWindow._render_scan_status(target, report)
-        assert target.label == t(key, score=report.score)
-        assert target.status == t("dashboard.status_coverage", n=report.evaluated_count,
-                                   k=len(results) - report.evaluated_count)
+        def setAccessibleDescription(self, text):
+            self.description = text
+
+        def setStyleSheet(self, stylesheet):
+            self.stylesheet = stylesheet
+
+    previous = get_language()
+    try:
+        for language in ("en", "zh"):
+            set_language(language)
+            for results, key, color in [
+                ([_result(Severity.SKIP, error="mock timeout")], "dashboard.status_no_score", T.TEXT_DIM),
+                ([_result(Severity.INFO), _result(Severity.SKIP)], "dashboard.status_partial_score", T.ACCENT),
+                ([_result(Severity.OK)], "dashboard.status_score", T.ACCENT),
+                ([_result(Severity.WARN)], "dashboard.status_score", T.WARN),
+                ([_result(Severity.CRITICAL)], "dashboard.status_score", T.DANGER),
+            ]:
+                report = DiagnosticReport(results=results)
+                target = Surface()
+                ui.MainWindow._render_scan_status(target, report)
+                assert target.label == t(key, score=report.score)
+                coverage = t("dashboard.status_coverage", n=report.evaluated_count,
+                             k=len(results) - report.evaluated_count)
+                assert target.tooltip == target.description == coverage
+                score_style = target.stylesheet
+                assert f"color:{color};" in score_style and f"border:1px solid {color};" in score_style
+
+                target._pending_kind = "scan"
+                ui.MainWindow._on_progress(target, 1, 2, "Synthetic progress")
+                assert target.label == "Synthetic progress"
+                assert target.tooltip == target.description == ""
+                assert target.stylesheet == score_style
+
+                ui.MainWindow._render_scan_status(target, report)
+                target.state.report_historical = True
+                ui.MainWindow._render_scan_status(target, report)
+                assert target.label == t("report.historical_short")
+                assert target.tooltip == target.description == ""
+                assert f"color:{T.WARN};" in target.stylesheet
+
+                target.state.report_historical = False
+                ui.MainWindow._render_scan_status(target, report)
+                target._pending_kind = "scan"
+                target.dashboard = SimpleNamespace(set_busy=lambda _: None)
+                with patch.object(ui, "QMessageBox", SimpleNamespace(critical=lambda *_: None)):
+                    ui.MainWindow._dispatch_task_failed(target, "Synthetic failure")
+                assert target.label == "任务失败"
+                assert target.tooltip == target.description == ""
+                assert target.stylesheet == score_style
+    finally:
+        set_language(previous)
 
 
 def _assert_rollback_confirmation_distinguishes_same_second_sessions(monkeypatch):
