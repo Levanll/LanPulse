@@ -36,6 +36,7 @@ CATALOG: dict[str, str] = {
     "sev.warn": "异常",
     "sev.critical": "严重",
     "sev.skip": "跳过",
+    "sev.failed": "执行失败",
 
     "risk.low": "低风险",
     "risk.medium": "中风险",
