@@ -328,11 +328,10 @@ def _evidence_html(evidence: dict[str, Any]) -> str:
 
 
 def _card_html(r: CheckResult) -> str:
-    sev = r.severity
-    color = _sev_color(sev)
+    color = _sev_color(Severity.SKIP if r.failed else r.severity)
     head = (
         f'<div class="card-head"><h3>{_e(r.title)}</h3>'
-        f'<span class="pill" style="--sev:{color}">{_e(sev.label)}</span>'
+        f'<span class="pill" style="--sev:{color}">{_e(_result_label(r))}</span>'
         f'<span class="cat">{_e(r.category)}</span>'
         f'<span class="card-meta mono">{_e(r.check_id)} · {r.duration_ms} ms</span></div>'
     )
@@ -347,6 +346,22 @@ def _card_html(r: CheckResult) -> str:
     )
 
 
+def _result_label(result: CheckResult) -> str:
+    return "执行失败" if result.failed else result.severity.label
+
+
+def _visible_result_counts(report: DiagnosticReport) -> tuple[dict[str, int], int]:
+    """Keep unavailable failures distinct from grades and intentional skips in human reports."""
+    counts = {severity.value: 0 for severity in Severity}
+    failed = 0
+    for result in report.results:
+        if result.failed:
+            failed += 1
+        else:
+            counts[result.severity.value] += 1
+    return counts, failed
+
+
 def _coverage_label(report: DiagnosticReport) -> str:
     evaluated = report.evaluated_count
     return f"已评估 {evaluated} 项 · 未评估 {len(report.results) - evaluated} 项"
@@ -356,7 +371,7 @@ def _build_html(report: DiagnosticReport) -> str:
     overall = report.overall
     evaluated = report.evaluated_count
     color = _sev_color(overall)
-    counts = report.by_severity()
+    counts, failed = _visible_result_counts(report)
     started = report.started_at or time.time()
     finished = report.finished_at or started
     duration = finished - started
@@ -377,6 +392,8 @@ def _build_html(report: DiagnosticReport) -> str:
     ]
     if counts["skip"]:
         tiles.append(("跳过", counts["skip"], T.SKIP))
+    if failed:
+        tiles.append(("执行失败", failed, T.SKIP))
     tiles_html = "".join(
         f'<div class="tile" style="--sev:{c}"><b>{n}</b><span>{_e(label)}</span></div>'
         for label, n, c in tiles
@@ -497,7 +514,7 @@ def _evidence_lines(evidence: dict[str, Any], limit: int = 1600) -> list[str]:
 
 def _build_text(report: DiagnosticReport) -> str:
     overall = report.overall
-    counts = report.by_severity()
+    counts, failed = _visible_result_counts(report)
     started = report.started_at or time.time()
     finished = report.finished_at or started
     elevated_text = "是（管理员）" if report.elevated else "否（普通用户）"
@@ -526,7 +543,7 @@ def _build_text(report: DiagnosticReport) -> str:
         " 结果统计: 正常 {ok} | 提示 {info} | 异常 {warn} | 严重 {crit} | 跳过 {skip}".format(
             ok=counts["ok"], info=counts["info"], warn=counts["warn"],
             crit=counts["critical"], skip=counts["skip"],
-        ),
+        ) + (f" | 执行失败 {failed}" if failed else ""),
         _THIN,
         "",
     ]
@@ -535,7 +552,7 @@ def _build_text(report: DiagnosticReport) -> str:
         lines.append("  本次没有任何检测结果。")
 
     for idx, r in enumerate(report.results, start=1):
-        lines.append(f"[{idx}] {r.severity.label} | {r.title}（{r.category} / {r.check_id}）")
+        lines.append(f"[{idx}] {_result_label(r)} | {r.title}（{r.category} / {r.check_id}）")
         if r.summary:
             lines.append(f"  摘要: {r.summary}")
         if r.error:
