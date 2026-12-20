@@ -1,7 +1,7 @@
 {
-  "version": "1.6.53",
+  "version": "1.6.54",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "回滚确认现在显示秒级时间和备份会话标识，方便区分同一秒创建的备份。默认仍为取消。修复演练结果明确标出没有可执行动作、跳过项和计划数未知，不再把演练结果当作执行修复的建议。修复权限与执行方式不变。",
-  "notes_en": "Rollback confirmation now shows seconds and the backup session ID so you can distinguish backups created in the same second. Cancel remains the default. Dry-run results distinguish no eligible actions, skipped actions, and unknown coverage. The dialog no longer suggests running a repair based on the dry run. Repair permissions and execution are unchanged.",
+  "notes_zh": "修复体检报告的开始时间：HTML 和 TXT 显示实际检查耗时，JSON 保留正确的起止时间。诊断详情为已有明确判断的指标补上「符合预期」或「需留意」文字，不再仅靠颜色区分。未作判断的指标保持原样，健康评分和修复建议不变。",
+  "notes_en": "Fixed the start time recorded in checkup reports. HTML and TXT show the elapsed checkup duration, and JSON records the correct start and finish timestamps. Diagnostic details now use “As expected” and “Needs attention” text alongside existing colors for explicitly assessed metrics. Unassessed metrics, health scores, and repair suggestions are unchanged.",
   "mandatory": false
 }
