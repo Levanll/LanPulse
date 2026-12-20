@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import html
+from collections import Counter
 import json
 import time
 
@@ -17,7 +18,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from core.models import CheckResult, DiagnosticReport, Severity
+from core.models import CheckResult, DiagnosticReport
 from core.i18n import t
 from app.ui.theme import T, mono_font, sev_color, ui_font
 from app.ui.widgets import Panel, SeverityBadge
@@ -28,7 +29,11 @@ from app.ui.i18n_ui import (
 
 
 _COLUMNS = ("diagnose.col_check", "diagnose.col_state", "diagnose.col_result", "diagnose.col_time")
-_SEVERITIES = (Severity.OK, Severity.INFO, Severity.WARN, Severity.CRITICAL, Severity.SKIP)
+_RESULT_STATUSES = ("ok", "info", "warn", "critical", "skip", "failed")
+
+
+def _result_status(result: CheckResult) -> str:
+    return "failed" if result.failed else result.severity.value
 
 
 class DiagnosePage(QWidget):
@@ -146,15 +151,15 @@ class DiagnosePage(QWidget):
             item = self.summary_chips.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        counts = report.by_severity()
-        for sev in _SEVERITIES:
-            n = counts.get(sev.value, 0)
+        counts = Counter(_result_status(result) for result in report.results)
+        for status in _RESULT_STATUSES:
+            n = counts[status]
             if n == 0:
                 continue
-            chip = SeverityBadge(sev.value)
-            chip.setToolTip(t("page.diagnose.chip_tip", label=t(f"sev.{sev.value}"), n=n))
+            chip = SeverityBadge(status)
+            chip.setToolTip(t("page.diagnose.chip_tip", label=t(f"sev.{status}"), n=n))
             lbl = QLabel(f"×{n}")
-            lbl.setStyleSheet(f"color:{sev_color(sev.value)};font-size:9pt;")
+            lbl.setStyleSheet(f"color:{sev_color(status)};font-size:9pt;")
             self.summary_chips.addWidget(chip)
             self.summary_chips.addWidget(lbl)
         ts = ""
@@ -177,9 +182,9 @@ class DiagnosePage(QWidget):
             # Keep the colored badge visual, but expose its label to the
             # table accessibility interface as well.
             severity_item = QTableWidgetItem()
-            severity_item.setData(Qt.ItemDataRole.AccessibleTextRole, t(f"sev.{r.severity.value}"))
+            severity_item.setData(Qt.ItemDataRole.AccessibleTextRole, t(f"sev.{_result_status(r)}"))
             self.table.setItem(row, 1, severity_item)
-            cell = self._badge_cell(r.severity.value)
+            cell = self._badge_cell(_result_status(r))
             badge_width = max(badge_width, cell.layout().itemAt(0).widget().width() + 10)
             self.table.setCellWidget(row, 1, cell)
 
@@ -220,12 +225,12 @@ class DiagnosePage(QWidget):
 
     def _show_detail(self, r: CheckResult) -> None:
         self.detail_title.setText(tr_result_title(r))
-        self.detail_badge.set_severity(r.severity.value)
+        self.detail_badge.set_severity(_result_status(r))
         self.detail_badge.show()
         self.detail_view.setHtml(self._render_html(r))
 
     def _render_html(self, r: CheckResult) -> str:
-        c = sev_color(r.severity.value)
+        c = sev_color(_result_status(r))
         parts: list[str] = []
         parts.append(
             f"<div style='color:{c};font-weight:600;font-size:10.5pt;margin-bottom:6px'>"

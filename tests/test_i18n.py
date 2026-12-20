@@ -993,7 +993,7 @@ class TestResultRetranslation:
 
         def check_accessible_severity(page, results):
             table = page.table
-            expected = [i18n.t(f"sev.{result.severity.value}") for result in results]
+            expected = [i18n.t("sev.failed") if result.failed else i18n.t(f"sev.{result.severity.value}") for result in results]
             interface = QAccessible.queryAccessibleInterface(table)
             cells = [interface.child(i) for i in range(interface.childCount())]
             names = [cell.text(QAccessible.Text.Name) for cell in cells
@@ -1003,6 +1003,18 @@ class TestResultRetranslation:
                 assert not item.text()  # Still drawn only by the visible badge.
                 assert item.data(Qt.ItemDataRole.AccessibleTextRole) == label
                 assert label in names
+                badge = table.cellWidget(row, 1).layout().itemAt(0).widget()
+                assert badge._sev == ("failed" if results[row].failed else results[row].severity.value)
+
+        def check_chips(page):
+            pairs = [
+                (page.summary_chips.itemAt(i).widget(), page.summary_chips.itemAt(i + 1).widget())
+                for i in range(0, page.summary_chips.count(), 2)
+            ]
+            chips = {badge._sev: (badge.toolTip(), count.text()) for badge, count in pairs}
+            assert chips["failed"] == (i18n.t("page.diagnose.chip_tip", label=i18n.t("sev.failed"), n=2), "×2")
+            assert chips["skip"] == (i18n.t("page.diagnose.chip_tip", label=i18n.t("sev.skip"), n=1), "×1")
+            assert "critical" not in chips  # The old failed result is not a graded warning.
 
         class State(QObject):
             report_changed = Signal(object)
@@ -1020,7 +1032,15 @@ class TestResultRetranslation:
             second.severity = Severity.CRITICAL
             second.evidence = {"lab": "<synthetic marker>" + "X" * 4200}
             second.error = "<synthetic error>"
-            state.report = DiagnosticReport(host="<synthetic pc>", results=[first, second])
+            skipped = self._result()
+            skipped.severity = Severity.SKIP
+            failed_skip = self._result()
+            failed_skip.severity = Severity.SKIP
+            failed_skip.error = "synthetic registry failure"
+            results = [first, second, skipped, failed_skip]
+            state.report = DiagnosticReport(host="<synthetic pc>", results=results)
+            raw_snapshot = state.report.to_dict()
+            score_before = state.report.score
             state.report_changed.emit(state.report)
             page.resize(1000, 700)
             page.show()
@@ -1028,7 +1048,9 @@ class TestResultRetranslation:
             app.processEvents()
             QTest.keyClick(page.table, Qt.Key.Key_Down)
             assert page.table.currentRow() == 1
-            check_accessible_severity(page, [first, second])
+            check_accessible_severity(page, results)
+            check_chips(page)
+            assert page.detail_badge._sev == "failed"
             detail_zh = page.detail_view.toPlainText()
             assert "静态文案" not in detail_zh
             assert "已截断" in detail_zh and "<synthetic marker>" in detail_zh
@@ -1036,7 +1058,9 @@ class TestResultRetranslation:
             page.retranslate()
             assert page.table.selectionModel().selectedRows()[0].row() == 1
             assert page.table.horizontalHeaderItem(0).text() == i18n.t("diagnose.col_check")
-            check_accessible_severity(page, [first, second])
+            check_accessible_severity(page, results)
+            check_chips(page)
+            assert page.detail_badge._sev == "failed"
             detail_en = page.detail_view.toPlainText()
             assert detail_en != detail_zh and "(truncated)" in detail_en
             assert "<synthetic marker>" in detail_en and "Check failed: <synthetic error>" in detail_en
@@ -1058,6 +1082,10 @@ class TestResultRetranslation:
             assert app.focusWidget() is page.table
             assert page.table.currentRow() == 1
             assert detail.toPlainText() == detail_en
+            QTest.keyClick(page.table, Qt.Key.Key_Down)
+            assert page.table.currentRow() == 2 and page.detail_badge._sev == "skip"
+            assert "Check failed:" not in detail.toPlainText()
+            assert state.report.to_dict() == raw_snapshot and state.report.score == score_before
 
             state.report = DiagnosticReport(host="new synthetic pc", results=[])
             state.report_changed.emit(state.report)
