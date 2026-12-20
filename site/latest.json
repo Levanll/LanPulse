@@ -1,7 +1,7 @@
 {
-  "version": "1.6.54",
+  "version": "1.6.55",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "修复体检报告的开始时间：HTML 和 TXT 显示实际检查耗时，JSON 保留正确的起止时间。诊断详情为已有明确判断的指标补上「符合预期」或「需留意」文字，不再仅靠颜色区分。未作判断的指标保持原样，健康评分和修复建议不变。",
-  "notes_en": "Fixed the start time recorded in checkup reports. HTML and TXT show the elapsed checkup duration, and JSON records the correct start and finish timestamps. Diagnostic details now use “As expected” and “Needs attention” text alongside existing colors for explicitly assessed metrics. Unassessed metrics, health scores, and repair suggestions are unchanged.",
+  "notes_zh": "恢复默认设置前，确认框现在会说明启动时体检、联网探测，以及导出时包含原始证据的选项将重新开启。默认仍为取消。状态栏保留原有评分，在悬停提示和辅助描述中显示已评估和未评估的项目数。设置页的配置文件路径可以手动选中复制，不会自动写入剪贴板。",
+  "notes_en": "Before resetting settings, the confirmation explains that startup checkups, network probes, and the option to include raw evidence in exported reports will be enabled. Cancel remains the default. The status chip keeps its existing score and exposes counts of assessed and unavailable checks in the tooltip and accessible description. Select and copy the settings file path manually; nothing is copied automatically.",
   "mandatory": false
 }
