@@ -876,6 +876,8 @@ class MainWindow(QMainWindow):
         if audit_failed:
             box.setInformativeText(t("report.export.audit_write_failed"))
         box.setStandardButtons(QMessageBox.StandardButton.Open | QMessageBox.StandardButton.Ok)
+        box.setDefaultButton(QMessageBox.StandardButton.Ok)
+        box.setEscapeButton(QMessageBox.StandardButton.Ok)
         if box.exec() == QMessageBox.StandardButton.Open:
             pw.run_cmd(["explorer", "/select,", path], timeout=5)
 

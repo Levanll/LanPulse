@@ -997,7 +997,69 @@ def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, mo
     window.deleteLater()
 
 
-def test_full_report_export_respects_raw_evidence_setting(monkeypatch, subtests, tmp_path):
+def _assert_export_success_keyboard(app, monkeypatch):
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QMessageBox, QWidget
+
+    from app import report as report_module
+    from app.ui import main_window
+    from core.models import DiagnosticReport
+
+    report = DiagnosticReport(host="synthetic")
+    path = "synthetic-report-path"
+    window = QWidget()
+    window.state = SimpleNamespace(report=report)
+    window.settings = SimpleNamespace(get_bool=Mock(return_value=True))
+    window.report_page = SimpleNamespace(refresh_audit=Mock())
+    try:
+        with monkeypatch.context() as patch:
+            exporter = Mock(return_value=path)
+            audit = Mock()
+            launch = Mock()
+            patch.setattr(report_module.ReportExporter, "export", exporter)
+            patch.setattr(main_window, "write_audit", audit)
+            patch.setattr(main_window.pw, "run_cmd", launch)
+            for action in ("escape", "return", "open"):
+                observed = []
+                for mock in (exporter, audit, launch, window.report_page.refresh_audit):
+                    mock.reset_mock()
+
+                def interact():
+                    box = app.activeModalWidget()
+                    if not isinstance(box, QMessageBox):
+                        if box is not None and hasattr(box, "reject"):
+                            box.reject()
+                        observed.append(False)
+                        return
+                    try:
+                        if action == "open":
+                            QTest.mouseClick(box.button(QMessageBox.StandardButton.Open), Qt.MouseButton.LeftButton)
+                        else:
+                            key = Qt.Key.Key_Escape if action == "escape" else Qt.Key.Key_Return
+                            QTest.keyClick(box, key)
+                        observed.append(not box.isVisible())
+                    finally:
+                        if box.isVisible():
+                            box.done(0)
+
+                QTimer.singleShot(0, interact)
+                main_window.MainWindow._export_report(window, "json")
+                assert observed == [True], f"{action} did not close the export success dialog"
+                exporter.assert_called_once_with(report, "json")
+                audit.assert_called_once_with(event="export", target="JSON 报告", detail=path, ok=True)
+                window.report_page.refresh_audit.assert_called_once_with()
+                if action == "open":
+                    launch.assert_called_once_with(["explorer", "/select,", path], timeout=5)
+                else:
+                    launch.assert_not_called()
+    finally:
+        window.close()
+        window.deleteLater()
+        app.processEvents()
+
+
+def test_full_report_export_respects_raw_evidence_setting(app, monkeypatch, subtests, tmp_path):
     import html
     import re
     from xml.etree import ElementTree as ET
@@ -1008,6 +1070,8 @@ def test_full_report_export_respects_raw_evidence_setting(monkeypatch, subtests,
     from app.ui import main_window
     from core import i18n
     from core.models import DiagnosticReport, Metric
+
+    _assert_export_success_keyboard(app, monkeypatch)
 
     marker = "SYNTHETIC-RAW-EVIDENCE"
     report = DiagnosticReport(host="SYNTHETIC-HOST", results=[
