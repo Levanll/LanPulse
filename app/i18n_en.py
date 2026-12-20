@@ -2084,6 +2084,7 @@ CATALOG: dict[str, str] = {
     'update.consent.no': 'No thanks',
     'update.available': 'Version v{version} is available',
     'update.view': 'View',
+    'update.open_failed': 'Couldn’t open the update page in your browser.',
     'update.dismiss': 'Dismiss update notice',
     'update.check_now': 'Check now',
     'update.checking': 'Checking…',
