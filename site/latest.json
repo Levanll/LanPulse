@@ -1,7 +1,7 @@
 {
-  "version": "1.6.50",
+  "version": "1.6.51",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "手动备份没有采集到可恢复的项目时，会明确提示不能回滚。备份记录仍保留，不再将这次备份记为成功。修复列表的复选框现在有与对应动作标题一致的无障碍名称。选择、确认和执行方式不变。",
-  "notes_en": "When a manual backup captures no restorable items, LanPulse explicitly says it cannot be used to roll back changes. The record is kept, and the operation is no longer logged as a success. Repair checkboxes now expose the same name as the corresponding action title to assistive technology. Selection, confirmation, and execution are unchanged.",
+  "notes_zh": "在只读 HOSTS 表格中，Tab 和 Shift+Tab 可移到表格外，方向键仍可选择行。环境摘要现在用文字显示检测状态，不必只靠颜色辨认。检测方式和结果不变。",
+  "notes_en": "In the read-only HOSTS table, Tab and Shift+Tab move focus out of the table. Arrow keys still select rows. The environment summary now labels check statuses in text, so color is no longer the only cue. Checks and outcomes are unchanged.",
   "mandatory": false
 }
