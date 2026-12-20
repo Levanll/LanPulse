@@ -473,10 +473,12 @@ class TestResultRetranslation:
         def read(limit):
             reads.append(limit)
             return [
-                {"event": "rollback", "target": "fixture alpha"},
-                {"event": "rollback", "target": "fixture beta"},
+                {"event": "rollback", "target": "fixture alpha", "ts_text": "2026-01-02 03:04:05"},
+                {"event": "rollback", "target": "fixture beta", "ts_text": "2025-01-02 03:04:05"},
                 {"event": "repair", "target": f"fixture repair first pass {len(reads)}"},
-                {"event": "repair", "target": f"fixture repair second pass {len(reads)}"},
+                {"event": "repair", "target": f"fixture repair second pass {len(reads)}", "ts_text": None},
+                {"event": "scan", "target": "fixture legacy time", "ts_text": "local clock unavailable"},
+                {"event": "scan", "target": "fixture long legacy time", "ts_text": "x" * 50},
             ]
 
         monkeypatch.setattr(page_module, "read_audit", read)
@@ -484,6 +486,8 @@ class TestResultRetranslation:
         state = State()
         page = page_module.ReportPage(state)
         try:
+            assert page.table.item(4, 0).text() == "local clock unavailable"
+            assert page.table.item(5, 0).text() == "x" * 31 + "…"
             page.filter.setCurrentIndex(2)
             page.show()
             table = page.table
@@ -496,9 +500,13 @@ class TestResultRetranslation:
                 assert [index.row() for index in table.selectionModel().selectedRows()] == [row]
                 assert marker in page.audit_detail.toPlainText()
 
+            assert [table.item(row, 0).text() for row in range(2)] == [
+                "2026-01-02 03:04:05", "2025-01-02 03:04:05",
+            ]
             assert_row(0, "fixture alpha")
             QTest.keyClick(table, Qt.Key.Key_Down, Qt.KeyboardModifier.ShiftModifier)
             assert_row(1, "fixture beta")
+            assert '"ts_text": "2025-01-02 03:04:05"' in page.audit_detail.toPlainText()
             QTest.keyClick(table, Qt.Key.Key_Up)
             assert_row(0, "fixture alpha")
             QTest.keyClick(table, Qt.Key.Key_Down)
@@ -506,6 +514,7 @@ class TestResultRetranslation:
 
             # A different filter reuses row numbers but not record identities.
             page.filter.setCurrentIndex(1)
+            assert [table.item(row, 0).text() for row in range(2)] == ["", ""]
             assert not page.audit_detail.toPlainText()
             assert table.currentRow() == -1
             assert not table.selectionModel().selectedRows()

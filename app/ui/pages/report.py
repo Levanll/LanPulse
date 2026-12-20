@@ -349,7 +349,11 @@ class ReportPage(QWidget):
         self.table.setRowCount(len(data))
         self._set_audit_count(len(data))
         for row, rec in enumerate(data):
-            it = QTableWidgetItem(str(rec.get("ts_text", ""))[5:])
+            stored_time = rec.get("ts_text")
+            timestamp = stored_time if isinstance(stored_time, str) else ""
+            # Include the stored year. Keep unusual legacy values from widening the column.
+            shown_time = timestamp if len(timestamp) <= 32 else timestamp[:31] + "…"
+            it = QTableWidgetItem(shown_time)
             it.setFont(mono_font(8))
             it.setData(Qt.ItemDataRole.UserRole, rec)
             self.table.setItem(row, 0, it)
