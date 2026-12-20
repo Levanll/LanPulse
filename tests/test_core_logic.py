@@ -833,6 +833,7 @@ def _assert_dashboard_shortcut_keyboard(page, app):
 
 def _assert_dashboard_coverage():
     from PySide6.QtCore import QObject, Qt, Signal
+    from PySide6.QtGui import QAccessible
     from PySide6.QtWidgets import QApplication, QLabel
     from app.ui.pages.dashboard import DashboardPage
     from core.i18n import get_language, set_language, t
@@ -854,6 +855,17 @@ def _assert_dashboard_coverage():
     state = _State()
     page = DashboardPage(state)
     try:
+        gauge_interface = QAccessible.queryAccessibleInterface(page.gauge)
+        assert gauge_interface is not None
+        assert gauge_interface.text(QAccessible.Text.Name) == t("gauge.accessible_name")
+        assert gauge_interface.text(QAccessible.Text.Description) == t("page.dashboard.gauge.waiting")
+        assert page.gauge.focusPolicy() == Qt.FocusPolicy.NoFocus
+        set_language("en" if language == "zh" else "zh")
+        page.retranslate()
+        assert gauge_interface.text(QAccessible.Text.Name) == t("gauge.accessible_name")
+        assert gauge_interface.text(QAccessible.Text.Description) == t("page.dashboard.gauge.waiting")
+        set_language(language)
+        page.retranslate()
         _assert_dashboard_shortcut_keyboard(page, app)
         host = "<b>Synthetic Lab</b> &amp; zone"
         interface = "<b>Office</b> &amp; lab"
@@ -894,6 +906,16 @@ def _assert_dashboard_coverage():
                 else:
                     expected = t("dashboard.coverage_full", n=assessed)
                 assert page.headline.text() == expected
+                score_key = ("dashboard.status_no_score" if not assessed else
+                             "dashboard.status_partial_score" if unavailable else "dashboard.status_score")
+                expected_description = t(score_key, score=score)
+                assert gauge_interface.text(QAccessible.Text.Name) == t("gauge.accessible_name")
+                assert gauge_interface.text(QAccessible.Text.Description) == expected_description
+                state.report_historical = True
+                page.retranslate()
+                assert gauge_interface.text(QAccessible.Text.Description) == t("report.historical_short") + "\n" + expected_description
+                state.report_historical = False
+                page.retranslate()
                 assert page.btn_fix.isEnabled() is False
             assert state.action_reads == reads
             assert report.evaluated_count == assessed

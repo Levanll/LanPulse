@@ -60,6 +60,7 @@ class DashboardPage(QWidget):
         left_panel = Panel()
         left_panel.setFixedWidth(292)
         self.gauge = HealthGauge()
+        self._sync_gauge_accessibility()
         left_panel.body.addWidget(self.gauge, 0, Qt.AlignmentFlag.AlignHCenter)
         self.headline = QLabel(t("dashboard.not_scanned"))
         self.headline.setFont(ui_font(11, QFont.Weight.DemiBold))
@@ -150,6 +151,21 @@ class DashboardPage(QWidget):
             self._render_report(self._last_report)
         else:
             self.headline.setText(t("dashboard.not_scanned"))
+            self._sync_gauge_accessibility()
+
+    def _sync_gauge_accessibility(self, report: DiagnosticReport | None = None) -> None:
+        self.gauge.setAccessibleName(t("gauge.accessible_name"))
+        if report is None:
+            description = t("page.dashboard.gauge.waiting")
+        else:
+            evaluated = report.evaluated_count
+            key = ("dashboard.status_no_score" if not evaluated else
+                   "dashboard.status_partial_score" if evaluated < len(report.results) else
+                   "dashboard.status_score")
+            description = t(key, score=report.score)
+            if getattr(self.state, "report_historical", False):
+                description = t("report.historical_short") + "\n" + description
+        self.gauge.setAccessibleDescription(description)
 
     def on_report(self, report: DiagnosticReport) -> None:
         self._last_report = report
@@ -186,6 +202,7 @@ class DashboardPage(QWidget):
             self.headline.setText(self.headline.text() + "\n" + t("report.historical_hint"))
             color = T.WARN
         self.gauge.set_result(report.score, caption, sev.value)
+        self._sync_gauge_accessibility(report)
         self.headline.setStyleSheet(f"color:{color};")
         self._render_metrics(report)
         self._render_problems(report)

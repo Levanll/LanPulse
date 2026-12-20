@@ -2041,6 +2041,7 @@ CATALOG: dict[str, str] = {
     'dashboard.privilege': 'Privileges',
     'dashboard.elevated_yes': 'Administrator',
     'dashboard.elevated_no': 'Standard user (some repairs unavailable)',
+    'gauge.accessible_name': 'Network health gauge',
     'gauge.waiting': 'Waiting',
     'gauge.waiting_sample': 'Waiting for samples',
     'dashboard.entry_dns': 'DNS tuning',
