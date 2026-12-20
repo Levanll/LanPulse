@@ -669,14 +669,16 @@ class MainWindow(QMainWindow):
             return
         evaluated = report.evaluated_count
         unavailable = len(report.results) - evaluated
-        self._set_status(t("dashboard.status_coverage", n=evaluated, k=unavailable))
         if not evaluated:
             score_label, c = t("dashboard.status_no_score"), T.TEXT_DIM
         else:
             key = "dashboard.status_partial_score" if unavailable else "dashboard.status_score"
             score_label = t(key, score=report.score)
             c = T.ACCENT if report.score >= 85 else (T.WARN if report.score >= 60 else T.DANGER)
-        self.status_chip.setText(score_label)
+        self._set_status(score_label)
+        coverage = t("dashboard.status_coverage", n=evaluated, k=unavailable)
+        self.status_chip.setToolTip(coverage)
+        self.status_chip.setAccessibleDescription(coverage)
         self.status_chip.setStyleSheet(
             f"color:{c};font-size:9pt;border:1px solid {c};border-radius:9px;padding:3px 11px;"
         )
@@ -1074,6 +1076,8 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     def _set_status(self, text: str) -> None:
         self.status_chip.setText(text[:46])
+        self.status_chip.setToolTip("")
+        self.status_chip.setAccessibleDescription("")
 
     def _pulse_status(self) -> None:
         self._pulse_phase += 0.35
