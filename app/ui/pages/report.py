@@ -162,14 +162,19 @@ class ReportPage(QWidget):
         report = self.state.report
         if report is None:
             return
+        historical = getattr(self.state, "report_historical", False)
         summary = build_feedback_summary(report)
         dialog = QDialog(self)
         dialog.setWindowTitle(t("report.feedback.preview"))
         layout = QVBoxLayout(dialog)
-        hint = QLabel(t("report.feedback.hint"))
+        hint_text = t("report.feedback.hint") + "\n\n" + t("report.feedback.snapshot")
+        if historical:
+            hint_text += "\n\n" + t("report.feedback.historical")
+        hint = QLabel(hint_text)
         hint.setWordWrap(True)
         layout.addWidget(hint)
         preview = QPlainTextEdit()
+        preview.setAccessibleName(t("report.feedback.summary_accessible_name"))
         preview.setReadOnly(True)
         preview.setPlainText(summary)
         layout.addWidget(preview)

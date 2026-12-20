@@ -887,9 +887,12 @@ def test_full_report_export_respects_raw_evidence_setting(monkeypatch, subtests,
 
 
 def test_feedback_preview_copies_only_after_click(app, monkeypatch):
-    from PySide6.QtWidgets import QDialog, QPlainTextEdit, QPushButton
+    from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QAccessible
+    from PySide6.QtWidgets import QDialog, QLabel, QPlainTextEdit, QPushButton
     from app.ui.pages import report as report_page
-    from core.i18n import t
+    from core.branding import VERSION
+    from core.i18n import get_language, set_language, t
     from core.models import DiagnosticReport
 
     monkeypatch.setattr(report_page, "read_audit", lambda count: [])
@@ -906,6 +909,50 @@ def test_feedback_preview_copies_only_after_click(app, monkeypatch):
     )
     page.on_report(state.report)
     assert page.feedback_button.isEnabled()
+    previous_lang = get_language()
+    expected = f"LanPulse {VERSION}\nCheck status:\n- proxy: warn"
+    page.show()
+    original_exec = QDialog.exec
+    try:
+        for language, snapshot, warning, field_name in (
+            ("en", "This preview is a snapshot and does not update while open.",
+             "These results are from a previous checkup and may not reflect the current network.",
+             "Feedback summary text"),
+            ("zh", "此预览为快照，打开后不会刷新。",
+             "这些结果来自上一轮体检，可能不反映当前网络状况。", "反馈摘要文本"),
+        ):
+            set_language(language)
+            for historical in (False, True):
+                state.report_historical = historical
+                captured = []
+
+                def dismiss_preview(dialog):
+                    try:
+                        hint = dialog.findChild(QLabel)
+                        preview = dialog.findChild(QPlainTextEdit)
+                        name = QAccessible.queryAccessibleInterface(preview).text(QAccessible.Text.Name)
+                        state.report_historical = not historical
+                        captured.append((hint.text(), name, preview.toPlainText(), preview.isReadOnly()))
+                    finally:
+                        dialog.reject()
+
+                def timed_exec(dialog):
+                    QTimer.singleShot(0, lambda: dismiss_preview(dialog))
+                    return original_exec(dialog)
+
+                with monkeypatch.context() as real_dialog:
+                    real_dialog.setattr(QDialog, "exec", timed_exec)
+                    page.feedback_button.click()
+                assert captured == [(
+                    t("report.feedback.hint") + "\n\n" + snapshot + ("\n\n" + warning if historical else ""),
+                    field_name, expected, True,
+                )]
+                assert clipboard.text() == "test sentinel"
+    finally:
+        page.close()
+        set_language(previous_lang)
+        state.report_historical = False
+
     previews = []
 
     def fake_exec(dialog):
