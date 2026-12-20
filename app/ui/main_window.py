@@ -264,7 +264,7 @@ class MainWindow(QMainWindow):
         self.repair_page = RepairPage(self.state)
         self.backup_page = BackupPage(self.state)
         self.diagnose_page = DiagnosePage(self.state)
-        self.report_page = ReportPage(self.state)
+        self.report_page = ReportPage(self.state, export_settings=self.settings)
         self.settings_page = SettingsPage(self.state, self.settings)
         for w in (self.scenario_page, self.dashboard, self.dns_page, self.hosts_page,
                   self.repair_page, self.backup_page, self.diagnose_page,

@@ -1176,6 +1176,78 @@ def _assert_export_success_keyboard(app, monkeypatch):
         app.processEvents()
 
 
+def _assert_full_export_evidence_confirmation(monkeypatch):
+    from app.ui.pages import report as report_page
+    from core import i18n
+
+    previous_language = i18n.get_language()
+    try:
+        for language in ("en", "zh"):
+            i18n.set_language(language)
+            for fmt in ("html", "json", "text"):
+                for include in (False, True, None):
+                    for outcome in ("cancel", "save", "policy", "report", "history", "historical-save"):
+                        if include is None and outcome == "policy":
+                            continue
+                        current = [include]
+                        settings = (None if include is None else
+                                    SimpleNamespace(get_bool=Mock(side_effect=lambda _key: current[0])))
+                        state = SimpleNamespace(report=object(), report_historical=outcome == "historical-save")
+                        request_export = Mock()
+                        surface = SimpleNamespace(state=state, _export_settings=settings,
+                                                  request_export=request_export)
+                        save, cancel = Mock(), Mock()
+                        dialog = Mock()
+                        dialog.addButton.side_effect = [save, cancel]
+                        box = Mock(return_value=dialog)
+                        box.Icon = SimpleNamespace(Warning=1)
+                        box.ButtonRole = SimpleNamespace(AcceptRole=2, RejectRole=3)
+
+                        def finish():
+                            request_export.emit.assert_not_called()
+                            dialog.setDefaultButton.assert_called_once_with(cancel)
+                            dialog.setEscapeButton.assert_called_once_with(cancel)
+                            if outcome == "policy":
+                                current[0] = not include
+                            elif outcome == "report":
+                                state.report = object()
+                            elif outcome == "history":
+                                state.report_historical = True
+
+                        dialog.exec.side_effect = finish
+                        dialog.clickedButton.return_value = cancel if outcome == "cancel" else save
+                        with monkeypatch.context() as isolated:
+                            isolated.setattr(report_page, "QMessageBox", box)
+                            isolated.setattr(report_page, "QApplication", SimpleNamespace(
+                                clipboard=Mock(side_effect=AssertionError("unexpected clipboard access"))
+                            ))
+                            report_page.ReportPage._confirm_full_export(surface, fmt)
+
+                        expected = i18n.t("report.export_confirm.message")
+                        if settings is not None:
+                            settings.get_bool.assert_any_call("report_include_evidence")
+                            evidence_key = "evidence_on" if include else "evidence_off"
+                            expected += "\n\n" + i18n.t(f"report.export_confirm.{evidence_key}")
+                        if outcome == "historical-save":
+                            expected += "\n\n" + i18n.t("report.export_confirm.historical")
+                        dialog.setText.assert_called_once_with(expected)
+                        save.setAutoDefault.assert_called_once_with(False)
+                        if outcome in ("save", "historical-save"):
+                            request_export.emit.assert_called_once_with(fmt)
+                            box.information.assert_not_called()
+                        else:
+                            request_export.emit.assert_not_called()
+                            if outcome in ("policy", "report", "history"):
+                                key = ("report.export_confirm.evidence_changed" if outcome == "policy"
+                                       else "report.export_confirm.changed")
+                                box.information.assert_called_once_with(
+                                    surface, i18n.t("report.export_title"), i18n.t(key))
+                            else:
+                                box.information.assert_not_called()
+    finally:
+        i18n.set_language(previous_language)
+
+
 def test_full_report_export_respects_raw_evidence_setting(app, monkeypatch, subtests, tmp_path):
     import html
     import re
@@ -1189,6 +1261,7 @@ def test_full_report_export_respects_raw_evidence_setting(app, monkeypatch, subt
     from core.models import DiagnosticReport, Metric
 
     _assert_export_success_keyboard(app, monkeypatch)
+    _assert_full_export_evidence_confirmation(monkeypatch)
 
     marker = "SYNTHETIC-RAW-EVIDENCE"
     report = DiagnosticReport(host="SYNTHETIC-HOST", results=[

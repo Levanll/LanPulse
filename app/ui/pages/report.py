@@ -42,9 +42,10 @@ _EXPORTS = (
 class ReportPage(QWidget):
     request_export = Signal(str)        # fmt: html / json / text
 
-    def __init__(self, state, parent: QWidget | None = None) -> None:
+    def __init__(self, state, parent: QWidget | None = None, *, export_settings=None) -> None:
         super().__init__(parent)
         self.state = state
+        self._export_settings = export_settings
         self._audit: list[dict] = []
         self._audit_refresh_failed = False
         self._build()
@@ -243,11 +244,17 @@ class ReportPage(QWidget):
         if report is None:
             return
         historical = getattr(self.state, "report_historical", False)
+        settings = self._export_settings
+        include_evidence = settings.get_bool("report_include_evidence") if settings is not None else None
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Warning)
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setWindowTitle(t("report.export_confirm.title"))
         message = t("report.export_confirm.message")
+        if include_evidence is not None:
+            evidence_key = ("report.export_confirm.evidence_on" if include_evidence
+                            else "report.export_confirm.evidence_off")
+            message += "\n\n" + t(evidence_key)
         if historical:
             message += "\n\n" + t("report.export_confirm.historical")
         box.setText(message)
@@ -266,6 +273,10 @@ class ReportPage(QWidget):
                 or getattr(self.state, "report_historical", False) != historical):
             QMessageBox.information(self, t("report.export_title"),
                                     t("report.export_confirm.changed"))
+            return
+        if settings is not None and settings.get_bool("report_include_evidence") != include_evidence:
+            QMessageBox.information(self, t("report.export_title"),
+                                    t("report.export_confirm.evidence_changed"))
             return
         self.request_export.emit(fmt)
 

@@ -378,6 +378,9 @@ CATALOG: dict[str, str] = {
     "report.export_confirm.changed": "The report changed while this dialog was open. Nothing was saved. Review the report and try again.",
     "report.export.audit_write_failed": "The report was saved, but the export could not be recorded in the audit log.",
     "report.export_confirm.cancel": "Cancel",
+    "report.export_confirm.evidence_on": "The option to include raw evidence is on. What is included depends on the format and check results.",
+    "report.export_confirm.evidence_off": "The raw evidence section is off. Other report fields may still identify your device or network.",
+    "report.export_confirm.evidence_changed": "The raw evidence setting changed while this dialog was open. Nothing was saved. Review the setting and try again.",
     "report.tip_html": "Full HTML report for local viewing or private troubleshooting.",
     "report.tip_json": "Full structured data for local processing or archiving.",
     "report.tip_text": ("With raw evidence enabled, TXT only includes excerpts from warnings and critical results. "
