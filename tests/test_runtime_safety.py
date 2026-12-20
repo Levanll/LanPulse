@@ -1484,14 +1484,23 @@ def test_feedback_preview_copies_only_after_click(app, monkeypatch):
 def _assert_localized_window_accessibility(window):
     from PySide6.QtGui import QAccessible, QTextDocument
 
+    from app.ui.pages.diagnose import DiagnosePage
     from core import i18n
-    from core.models import Metric
+    from core.models import DiagnosticReport, Metric
 
     fixture = CheckResult(check_id="synthetic", title="Synthetic", category="Fixture", metrics=[
         Metric("metric.link_speed", "expected <fixture>", "expected & note", ok=True),
         Metric("metric.link_speed", "attention <fixture>", "attention & note", ok=False),
         Metric("metric.link_speed", "neutral <fixture>", "neutral & note", ok=None),
     ])
+
+    diagnose = DiagnosePage(SimpleNamespace(report=None, report_changed=Mock()))
+    diagnose.on_report(DiagnosticReport(results=[
+        CheckResult("warn-a", "Synthetic warning", "Fixture", severity=Severity.WARN),
+        CheckResult("warn-b", "Synthetic warning", "Fixture", severity=Severity.WARN),
+        CheckResult("skip", "Synthetic skip", "Fixture", severity=Severity.SKIP),
+        CheckResult("failed", "Synthetic failure", "Fixture", severity=Severity.SKIP, error="synthetic"),
+    ]))
 
     def name(widget):
         interface = QAccessible.queryAccessibleInterface(widget)
@@ -1510,6 +1519,15 @@ def _assert_localized_window_accessibility(window):
         assert window.btn_update_dismiss.text() == "✕"
         assert name(window.diagnose_page.table) == results
         assert name(window.diagnose_page.detail_view) == details
+        diagnose.retranslate()
+        assert diagnose.summary_chips.count() == 6
+        for index, (status, count) in enumerate((("warn", 2), ("skip", 1), ("failed", 1))):
+            badge = diagnose.summary_chips.itemAt(2 * index).widget()
+            label = diagnose.summary_chips.itemAt(2 * index + 1).widget()
+            expected = i18n.t("page.diagnose.chip_tip", label=i18n.t(f"sev.{status}"), n=count)
+            assert badge.toolTip() == expected
+            assert label.text() == f"×{count}"
+            assert name(label) == expected
         document = QTextDocument()
         markup = window.diagnose_page._render_html(fixture)
         assert "<fixture>" not in markup and "&lt;fixture&gt;" in markup
@@ -1536,6 +1554,8 @@ def _assert_localized_window_accessibility(window):
         window.btn_update_dismiss.click()
         assert window.update_bar.isHidden()
     finally:
+        diagnose.close()
+        diagnose.deleteLater()
         i18n.set_language(previous_language)
         window.retranslate()
 
