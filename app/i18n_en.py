@@ -305,6 +305,8 @@ CATALOG: dict[str, str] = {
     "backup.restore_unavailable": "This backup contains no restorable items",
     "backup.confirm_cancel": "Cancel",
     "backup.confirm_hosts_created": "This will undo the recreated HOSTS file while keeping a copy of the template. If the file has changed, this item will be skipped.",
+    "backup.accessible.sessions": "Backup sessions",
+    "backup.accessible.details": "Backup details",
     "backup.pick_hint": "Select a backup on the left to see details",
     "backup.count": "{n} backup session(s)",
     "backup.col_time": "Time",

@@ -290,6 +290,8 @@ CATALOG: dict[str, str] = {
     "backup.restore_unavailable": "该备份无可恢复内容",
     "backup.confirm_cancel": "取消",
     "backup.confirm_hosts_created": "将撤销本次重建的 HOSTS，保留模板副本。若文件已变更则停止该项。",
+    "backup.accessible.sessions": "备份列表",
+    "backup.accessible.details": "备份详情",
     "backup.pick_hint": "选择左侧备份查看详情",
     "backup.count": "共 {n} 个备份会话",
     "backup.col_time": "时间",

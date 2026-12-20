@@ -805,6 +805,7 @@ class TestResultRetranslation:
         from types import SimpleNamespace
         from unittest.mock import Mock
         from PySide6.QtCore import QObject, Qt, Signal
+        from PySide6.QtGui import QAccessible
         from PySide6.QtWidgets import QApplication, QMessageBox
         from app.ui.pages.backup import BackupPage
         from core.backup import BackupItem, BackupSession
@@ -832,10 +833,19 @@ class TestResultRetranslation:
             shown.append((box.windowTitle(), box.text(), box.defaultButton().text(), box.textFormat()))
             return decision
 
+        def assert_accessible_region_names():
+            for widget, name in ((page.table, "backup.accessible.sessions"),
+                                 (page.detail, "backup.accessible.details")):
+                expected = i18n.t(name)
+                assert widget.accessibleName() == expected
+                interface = QAccessible.queryAccessibleInterface(widget)
+                assert interface is not None and interface.text(QAccessible.Text.Name) == expected
+
         monkeypatch.setattr(QMessageBox, "exec", fake_exec)
         try:
             i18n.set_language("zh")
             page = BackupPage(state)
+            assert_accessible_region_names()
             page.request_rollback.connect(emitted.append)
             assert not page.btn_rollback.isEnabled()
             assert page._current_session() is restored
@@ -843,6 +853,7 @@ class TestResultRetranslation:
             for language in ("en", "zh"):
                 i18n.set_language(language)
                 page.retranslate()
+                assert_accessible_region_names()
                 assert page.table.horizontalHeaderItem(0).text() == i18n.t("backup.col_time")
                 assert page.count_label.text() == i18n.t("backup.count", n=2)
                 assert page.table.selectionModel().selectedRows()[0].row() == 1
