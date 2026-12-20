@@ -1842,6 +1842,7 @@ CATALOG: dict[str, str] = {
     'dashboard.privilege': '管理员权限',
     'dashboard.elevated_yes': '已提权',
     'dashboard.elevated_no': '普通权限（部分修复不可用）',
+    'gauge.accessible_name': '网络健康度仪表',
     'gauge.waiting': '等待检测',
     'gauge.waiting_sample': '等待采样',
     'dashboard.entry_dns': 'DNS 优化中心',
