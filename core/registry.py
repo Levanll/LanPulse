@@ -33,7 +33,7 @@ def run_check(check: Check, ctx: DiagnosticContext) -> CheckResult:
     单个检测单元的崩溃不得中断整轮体检：捕获后转为 severity=SKIP 的结果，
     并把异常原文放进 error 字段，报告里可见，不静默。
     """
-    started = time.time()
+    started = time.monotonic_ns()
     try:
         result = check.run(ctx)
     except Exception as exc:  # noqa: BLE001 - 检测单元必须彼此隔离
@@ -46,7 +46,7 @@ def run_check(check: Check, ctx: DiagnosticContext) -> CheckResult:
             detail=t("check.registry.detail_failed", err=exc),
             error=f"{type(exc).__name__}: {exc}\n{traceback.format_exc(limit=3)}",
         )
-    result.duration_ms = int((time.time() - started) * 1000)
+    result.duration_ms = (time.monotonic_ns() - started) // 1_000_000
     return result
 
 
