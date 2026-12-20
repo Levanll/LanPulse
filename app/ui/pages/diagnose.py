@@ -248,11 +248,17 @@ class DiagnosePage(QWidget):
             for m in r.metrics:
                 col = T.ACCENT if m.ok is True else (T.DANGER if m.ok is False else T.TEXT)
                 metric_name, metric_note = tr_metric(m)
+                assessment = ""
+                if m.ok is True:
+                    assessment = t("diagnose.metric_indicator.expected")
+                elif m.ok is False:
+                    assessment = t("diagnose.metric_indicator.attention")
+                status_text = f"&nbsp;({html.escape(assessment)})" if assessment else ""
                 note = (f"<span style='color:{T.TEXT_FAINT}'>{html.escape(metric_note)}</span>"
                         if metric_note else "")
                 parts.append(
                     f"<tr><td style='color:{T.TEXT_DIM};width:42%'>{html.escape(metric_name)}</td>"
-                    f"<td style='color:{col};font-family:Consolas'>{html.escape(m.value)}"
+                    f"<td style='color:{col};font-family:Consolas'>{html.escape(m.value)}{status_text}"
                     f"&nbsp;&nbsp;{note}</td></tr>"
                 )
             parts.append("</table>")

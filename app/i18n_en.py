@@ -2026,6 +2026,8 @@ CATALOG: dict[str, str] = {
     'diagnose.accessible.results': 'Diagnostic results',
     'diagnose.accessible.details': 'Selected diagnostic details',
     'diagnose.metrics': 'Metrics',
+    'diagnose.metric_indicator.expected': 'As expected',
+    'diagnose.metric_indicator.attention': 'Needs attention',
     'diagnose.advice': 'Advice',
     "diagnose.evidence_truncated": "… (truncated)",
     'diagnose.evidence': 'Raw evidence',
