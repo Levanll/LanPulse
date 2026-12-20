@@ -104,6 +104,7 @@ class BackupPage(QWidget):
         split.addWidget(panel, 2)
         root.addLayout(split, 1)
 
+        self._name_accessible_regions()
         self.refresh()
 
     @staticmethod
@@ -128,7 +129,12 @@ class BackupPage(QWidget):
             self._populated_once = True
         self._render_sessions(selection)
 
+    def _name_accessible_regions(self) -> None:
+        self.table.setAccessibleName(t("backup.accessible.sessions"))
+        self.detail.setAccessibleName(t("backup.accessible.details"))
+
     def retranslate(self) -> None:
+        self._name_accessible_regions()
         self.btn_open.setText(t("btn.open_backup_dir"))
         self.btn_new.setText(t("btn.manual_backup"))
         self.btn_new.setToolTip(t("backup.new_tip"))
