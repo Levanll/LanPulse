@@ -222,8 +222,20 @@ def test_late_cancel_drops_queued_read_result_but_preserves_writes(app):
 
 
 def test_scan_publishes_only_on_gui_thread(app, tmp_path, monkeypatch):
+    from app.report import _build_html, _build_text
+
+    now = [10_000.0]
+    elapsed = [135.5]
+
+    def synthetic_run_all(_ctx, checks, *, progress):
+        assert checks == []
+        now[0] += elapsed[0]
+        return []
+
     monkeypatch.setattr(pw, "app_data_dir", lambda: str(tmp_path))
     monkeypatch.setattr(state_mod, "load_checks", lambda: [])
+    monkeypatch.setattr(state_mod, "time", lambda: now[0], raising=False)
+    monkeypatch.setattr(state_mod, "run_all", synthetic_run_all)
     state = state_mod.AppState()
     ctx = SimpleNamespace(hostname="TEST", os_name="Windows", elevated=False)
     runner = TaskRunner()
@@ -235,6 +247,25 @@ def test_scan_publishes_only_on_gui_thread(app, tmp_path, monkeypatch):
     assert state.report is state.context is state.analysis is None
     app.processEvents()
     assert state.report.host == "TEST"
+    assert published == [threading.get_ident()]
+
+    def assert_report_times(report, started, finished, duration):
+        data = json.loads(report.to_json())
+        assert (data["started_at"], data["finished_at"]) == (started, finished)
+        assert set(data) == {
+            "report_id", "host", "os_name", "elevated", "started_at", "finished_at",
+            "overall", "score", "results",
+        }
+        assert data["report_id"] == report.report_id
+        assert (data["host"], data["os_name"], data["elevated"]) == ("TEST", "Windows", False)
+        assert (data["overall"], data["score"], data["results"]) == ("skip", 0, [])
+        assert f'检测耗时</dt><dd class="mono">{duration}</dd>' in _build_html(report)
+        assert f" 检测耗时     : {duration}" in _build_text(report)
+
+    assert_report_times(state.report, 10_000.0, 10_135.5, "2 分 15 秒")
+    now[0], elapsed[0] = 20_000.0, -30.0
+    rollback = state.run_diagnosis(ctx=ctx)
+    assert_report_times(rollback, 20_000.0, 19_970.0, "—")
     assert published == [threading.get_ident()]
 
 

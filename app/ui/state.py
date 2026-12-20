@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+from time import time
 from typing import Any
 
 from PySide6.QtCore import QObject, Signal
@@ -119,13 +120,14 @@ class AppState(QObject):
                          t("status.checking", name=label) if done < all_
                          else t("status.summarizing"))
 
+        started_at = time()
         results = run_all(ctx, checks, progress=_cb)
         report = DiagnosticReport(
             host=ctx.hostname, os_name=ctx.os_name, elevated=ctx.elevated,
-            results=results,
+            started_at=started_at, results=results,
             checkup_scope=_completed_scope(scenario_id, ctx, scope),
         )
-        report.finished_at = __import__("time").time()
+        report.finished_at = time()
         return report
 
     def set_report(self, report: DiagnosticReport) -> None:
