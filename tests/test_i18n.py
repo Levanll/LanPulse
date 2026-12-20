@@ -691,16 +691,33 @@ class TestResultRetranslation:
                 assert "<synthetic>" in page.report_summary.text()
                 assert page.report_summary.textFormat() == Qt.TextFormat.PlainText
                 assert i18n.t("dashboard.status_no_score") in page.report_summary.text()
-            state.report.results.extend([
+            state.report.results.append(
                 CheckResult(check_id="usable", title="Usable", category="Test", severity=Severity.OK),
-                CheckResult(check_id="skipped", title="Skipped", category="Test", severity=Severity.SKIP),
-            ])
+            )
             state.report_changed.emit(state.report)
-            for language in ("en", "zh"):
+            for language, counts, privilege in (
+                ("en", "1 assessed, 0 unavailable", " | ran without administrator privileges"),
+                ("zh", "已评估 1 项，0 项未评估", "｜以普通权限运行"),
+            ):
                 i18n.set_language(language)
                 page.retranslate()
-                score = i18n.t("dashboard.status_partial_score", score=100)
-                assert score in page.report_summary.text()
+                summary = page.report_summary.text()
+                assert counts in summary
+                assert summary.endswith(privilege)
+            state.report.results.append(
+                CheckResult(check_id="skipped", title="Skipped", category="Test", severity=Severity.SKIP),
+            )
+            state.report_changed.emit(state.report)
+            for language, counts, privilege in (
+                ("en", "1 assessed, 1 unavailable", " | ran without administrator privileges"),
+                ("zh", "已评估 1 项，1 项未评估", "｜以普通权限运行"),
+            ):
+                i18n.set_language(language)
+                page.retranslate()
+                summary = page.report_summary.text()
+                assert i18n.t("dashboard.status_partial_score", score=100) in summary
+                assert counts in summary
+                assert summary.endswith(privilege)
             i18n.set_language("en")
             page.retranslate()
             for index, event, severity in ((0, "repair", "report.ok"),
