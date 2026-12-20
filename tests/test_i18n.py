@@ -711,6 +711,37 @@ class TestResultRetranslation:
                 assert page.table.item(0, 1).text() == event
                 assert page.table.item(0, 3).text() == (i18n.t(severity) if severity else "—")
             assert not page.audit_detail.toPlainText()
+            # Tab leaves the audit grid without silently selecting the next record.
+            page.filter.setCurrentIndex(0)
+            page.activateWindow()
+            app.processEvents()
+            page.btn_refresh.setFocus()
+            assert app.focusWidget() is page.btn_refresh
+            QTest.keyClick(page.btn_refresh, Qt.Key.Key_Tab)
+            assert app.focusWidget() is page.table
+            page.table.setCurrentCell(1, page.table.columnCount() - 1)
+            selected = page.table.item(1, 0).data(Qt.ItemDataRole.UserRole)
+            assert selected == audit[1]
+            detail = page.audit_detail
+            original_json = detail.toPlainText()
+            assert json.loads(original_json) == selected
+            QTest.keyClick(page.table, Qt.Key.Key_Tab)
+            assert app.focusWidget() is detail
+            assert page.table.selectionModel().selectedRows()[0].row() == 1
+            assert detail.toPlainText() == original_json
+            assert detail.isReadOnly()
+            assert detail.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse
+            QTest.keyClick(detail, Qt.Key.Key_Home, Qt.KeyboardModifier.ControlModifier)
+            QTest.keyClick(detail, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+            assert detail.textCursor().selectedText() == "{"
+            QTest.keyClick(detail, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+            assert app.focusWidget() is page.table
+            assert page.table.selectionModel().selectedRows()[0].row() == 1
+            assert detail.toPlainText() == original_json
+            QTest.keyClick(page.table, Qt.Key.Key_Up)
+            assert page.table.selectionModel().selectedRows()[0].row() == 0
+            assert json.loads(detail.toPlainText()) == audit[0]
+
             comparison = page.comparison_summary
             assert comparison.isHidden()
             state.checkup_comparison = CheckupComparison(True, 1, 2, 3, 4)
