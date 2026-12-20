@@ -774,6 +774,48 @@ def _result(severity, *, error=""):
                        summary="", severity=severity, error=error)
 
 
+def _assert_dashboard_shortcut_keyboard(page, app):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QAccessible
+    from PySide6.QtTest import QSignalSpy, QTest
+    from app.ui.theme import QSS
+    from app.ui.widgets import ModuleCard
+    from core.i18n import t
+
+    names = ("dns", "hosts", "backup", "report")
+    cards = page.findChildren(ModuleCard)
+    assert len(cards) == len(names)
+    spies = [QSignalSpy(getattr(page, f"goto_{name}")) for name in names]
+    scan_spy = QSignalSpy(page.request_scan)
+    repair_spy = QSignalSpy(page.request_repair)
+    page.setStyleSheet(QSS)
+    page.resize(1000, 750)
+    page.show()
+    page.activateWindow()
+    app.processEvents()
+    try:
+        page.btn_scan.setFocus()
+        assert app.focusWidget() is page.btn_scan
+        for i, (name, card) in enumerate(zip(names, cards)):
+            QTest.keyClick(app.focusWidget(), Qt.Key.Key_Tab)
+            assert app.focusWidget() is card
+            assert [spy.count() for spy in spies] == [int(j < i) for j in range(len(names))]
+            assert QAccessible.queryAccessibleInterface(card).role() == QAccessible.Role.Button
+            assert card.accessibleName() == t(f"dashboard.entry_{name}")
+            assert card.accessibleDescription() == t(f"dashboard.entry_{name}_desc")
+            QTest.keyClick(card, Qt.Key.Key_Space)
+            assert [spy.count() for spy in spies] == [int(j <= i) for j in range(len(names))]
+        QTest.keyClick(cards[-1], Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+        assert app.focusWidget() is cards[-2]
+        QTest.mouseClick(cards[-2], Qt.MouseButton.RightButton)
+        assert [spy.count() for spy in spies] == [1, 1, 1, 1]
+        QTest.mouseClick(cards[-2], Qt.MouseButton.LeftButton)
+        assert [spy.count() for spy in spies] == [1, 1, 2, 1]
+        assert scan_spy.count() == repair_spy.count() == 0
+    finally:
+        page.hide()
+
+
 def _assert_dashboard_coverage():
     from PySide6.QtCore import QObject, Qt, Signal
     from PySide6.QtWidgets import QApplication, QLabel
@@ -797,6 +839,7 @@ def _assert_dashboard_coverage():
     state = _State()
     page = DashboardPage(state)
     try:
+        _assert_dashboard_shortcut_keyboard(page, app)
         host = "<b>Synthetic Lab</b> &amp; zone"
         interface = "<b>Office</b> &amp; lab"
         report = DiagnosticReport(host=host, results=[CheckResult(
