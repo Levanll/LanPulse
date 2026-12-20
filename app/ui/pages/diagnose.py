@@ -157,8 +157,10 @@ class DiagnosePage(QWidget):
             if n == 0:
                 continue
             chip = SeverityBadge(status)
-            chip.setToolTip(t("page.diagnose.chip_tip", label=t(f"sev.{status}"), n=n))
+            description = t("page.diagnose.chip_tip", label=t(f"sev.{status}"), n=n)
+            chip.setToolTip(description)
             lbl = QLabel(f"×{n}")
+            lbl.setAccessibleName(description)
             lbl.setStyleSheet(f"color:{sev_color(status)};font-size:9pt;")
             self.summary_chips.addWidget(chip)
             self.summary_chips.addWidget(lbl)
