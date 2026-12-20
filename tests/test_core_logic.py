@@ -793,9 +793,10 @@ def _assert_dashboard_shortcut_keyboard(page, app):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QAccessible
     from PySide6.QtTest import QSignalSpy, QTest
+    from PySide6.QtWidgets import QLabel
     from app.ui.theme import QSS
     from app.ui.widgets import ModuleCard
-    from core.i18n import t
+    from core.i18n import get_language, set_language, t
 
     names = ("dns", "hosts", "backup", "report")
     cards = page.findChildren(ModuleCard)
@@ -808,7 +809,27 @@ def _assert_dashboard_shortcut_keyboard(page, app):
     page.show()
     page.activateWindow()
     app.processEvents()
+    language = get_language()
     try:
+        cards[0].setFocus()
+        interfaces = [QAccessible.queryAccessibleInterface(card) for card in cards]
+        for target in ("en" if language == "zh" else "zh", language):
+            set_language(target)
+            page.retranslate()
+            app.processEvents()
+            assert page.findChildren(ModuleCard) == cards
+            assert app.focusWidget() is cards[0]
+            assert [spy.count() for spy in spies] == [0, 0, 0, 0]
+            for name, card, accessible in zip(names, cards, interfaces):
+                title = t(f"dashboard.entry_{name}")
+                desc = t(f"dashboard.entry_{name}_desc")
+                visible_labels = {label.text() for label in card.findChildren(QLabel)
+                                  if label.isVisible()}
+                assert {title, desc} <= visible_labels
+                assert accessible.role() == QAccessible.Role.Button
+                assert accessible.text(QAccessible.Text.Name) == title
+                assert accessible.text(QAccessible.Text.Description) == desc
+
         page.btn_scan.setFocus()
         assert app.focusWidget() is page.btn_scan
         for i, (name, card) in enumerate(zip(names, cards)):
@@ -828,6 +849,8 @@ def _assert_dashboard_shortcut_keyboard(page, app):
         assert [spy.count() for spy in spies] == [1, 1, 2, 1]
         assert scan_spy.count() == repair_spy.count() == 0
     finally:
+        set_language(language)
+        page.retranslate()
         page.hide()
 
 

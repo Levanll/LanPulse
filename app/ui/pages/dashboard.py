@@ -105,17 +105,19 @@ class DashboardPage(QWidget):
         grid = QGridLayout()
         grid.setSpacing(11)
         entries = [
-            (t("dashboard.entry_dns"), t("dashboard.entry_dns_desc"),
+            ("dashboard.entry_dns",
              "◈", T.CYAN, self.goto_dns),
-            (t("dashboard.entry_hosts"), t("dashboard.entry_hosts_desc"),
+            ("dashboard.entry_hosts",
              "☰", T.INFO, self.goto_hosts),
-            (t("dashboard.entry_backup"), t("dashboard.entry_backup_desc"),
+            ("dashboard.entry_backup",
              "⏱", T.WARN, self.goto_backup),
-            (t("dashboard.entry_report"), t("dashboard.entry_report_desc"),
+            ("dashboard.entry_report",
              "◧", T.ACCENT, self.goto_report),
         ]
-        for i, (title, desc, icon, accent, sig) in enumerate(entries):
-            card = ModuleCard(title, desc, icon, accent)
+        self._entry_cards: list[tuple[str, ModuleCard]] = []
+        for i, (key, icon, accent, sig) in enumerate(entries):
+            card = ModuleCard(t(key), t(f"{key}_desc"), icon, accent)
+            self._entry_cards.append((key, card))
             card.clicked.connect(sig)
             grid.addWidget(card, i // 2, i % 2)
         lay.addLayout(grid)
@@ -147,6 +149,8 @@ class DashboardPage(QWidget):
 
     # ------------------------------------------------------------------ #
     def retranslate(self) -> None:
+        for key, card in self._entry_cards:
+            card.set_labels(t(key), t(f"{key}_desc"))
         if self._last_report is not None:
             self._render_report(self._last_report)
         else:
