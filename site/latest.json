@@ -1,7 +1,7 @@
 {
-  "version": "1.6.52",
+  "version": "1.6.53",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "场景页底部的「诊断详情」直接打开最近一次体检的结果，不再启动新的体检。复检期间「一键修复」保持禁用。如果复检未启动或被取消，只有仍有当前报告和修复建议时才恢复按钮。修复确认和执行方式不变。",
-  "notes_en": "The Diagnostics button at the bottom of the Scenarios page opens the most recent checkup results without starting another checkup. One-click repair stays disabled while a checkup runs. If a checkup cannot start or is cancelled, the button returns only when the current report still has repair suggestions. Repair confirmation and execution are unchanged.",
+  "notes_zh": "回滚确认现在显示秒级时间和备份会话标识，方便区分同一秒创建的备份。默认仍为取消。修复演练结果明确标出没有可执行动作、跳过项和计划数未知，不再把演练结果当作执行修复的建议。修复权限与执行方式不变。",
+  "notes_en": "Rollback confirmation now shows seconds and the backup session ID so you can distinguish backups created in the same second. Cancel remains the default. Dry-run results distinguish no eligible actions, skipped actions, and unknown coverage. The dialog no longer suggests running a repair based on the dry run. Repair permissions and execution are unchanged.",
   "mandatory": false
 }
