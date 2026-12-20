@@ -134,6 +134,7 @@ class ReportPage(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.table.setShowGrid(False)
+        self.table.setTabKeyNavigation(False)
         hh = self.table.horizontalHeader()
         hh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         hh.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
@@ -143,6 +144,10 @@ class ReportPage(QWidget):
         audit_card.body.addWidget(self.table, 1)
 
         self.audit_detail = QTextBrowser()
+        self.audit_detail.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
         self.audit_detail.setAccessibleName(t("report.audit_detail_accessible_name"))
         self.audit_detail.setMaximumHeight(150)
         self.audit_detail.setStyleSheet(
