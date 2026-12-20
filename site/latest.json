@@ -1,7 +1,7 @@
 {
-  "version": "1.6.39",
+  "version": "1.6.40",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "脱敏反馈预览说明打开后不会刷新；来自较早体检的结果会标为历史。复制到剪贴板的摘要不变。普通权限报告只说明运行权限，未评估数量仍按实际结果单独显示。因检测范围或运行权限无法对比两次体检时，报告会说明哪些已记录的条件不同，或说明缺少范围记录，不展示原始设置值。",
-  "notes_en": "The redacted feedback preview explains that it does not update while open and flags results from a previous checkup. The copied summary is unchanged. The non-admin report note now describes privileges only. The unavailable count still reflects the actual results. When checkup scope or privileges prevent a before/after comparison, the report identifies which recorded conditions differ or says that scope was not recorded, without showing raw settings.",
+  "notes_zh": "HOSTS 页的编辑风险、清理范围和恢复默认提示会随界面语言切换，不会清空正在编辑的内容。保存 HOSTS 前的覆盖、备份和访问风险说明，以及普通权限提示，均使用当前界面语言。确认框仍默认取消，备份和写入流程不变。",
+  "notes_en": "The HOSTS page shows editing risks, what cleanup removes, and what restoring defaults replaces in the current interface language. Switching languages does not clear an in-progress edit. The HOSTS save confirmation and administrator-rights notice now use the current interface language. The confirmation still explains overwrite, backup, and site access risks, and still defaults to Cancel. Backup and write behavior is unchanged.",
   "mandatory": false
 }
