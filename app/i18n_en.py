@@ -483,7 +483,11 @@ CATALOG: dict[str, str] = {
     "settings.reset": "Reset to defaults",
     "settings.reset.confirm.title": "Reset to defaults",
     "settings.reset.confirm.body": "All settings will return to their defaults, including "
-                                   "interface language and network region.\n\nContinue?",
+                                   "interface language and network region.\n\n"
+                                   "This turns on automatic checkups at startup and allows network probes "
+                                   "during checkups. It also turns on the option to include raw evidence "
+                                   "in reports you export.\n\n"
+                                   "Continue?",
     "lang.zh": "Chinese",
     "lang.en": "English",
 

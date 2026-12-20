@@ -452,7 +452,9 @@ CATALOG: dict[str, str] = {
     "settings.open_settings": "打开配置文件",
     "settings.reset": "恢复默认设置",
     "settings.reset.confirm.title": "恢复默认设置",
-    "settings.reset.confirm.body": "将把全部设置恢复为默认值，包括界面语言与网络区域。\n\n是否继续？",
+    "settings.reset.confirm.body": "将把全部设置恢复为默认值，包括界面语言与网络区域。\n\n"
+                                   "这会开启启动时自动体检，并允许体检进行联网探测；也会开启导出报告时包含原始证据的选项。\n\n"
+                                   "是否继续？",
     "lang.zh": "中文",
     "lang.en": "English",
 
