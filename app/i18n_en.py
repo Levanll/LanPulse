@@ -401,7 +401,7 @@ CATALOG: dict[str, str] = {
     "report.historical_hint": "Settings may have changed. Run another checkup before using these suggestions.",
     "report.summary": "Latest checkup: {time} | host {host} | {n} assessed, {un} unavailable | "
                       "{score_label} | {k} issues found",
-    "report.summary_unelevated": " | running without elevation, some checks skipped",
+    "report.summary_unelevated": " | ran without administrator privileges",
 
     # ------------------------------------------------------------------ #
     # Settings page
