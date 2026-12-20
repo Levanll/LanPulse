@@ -222,7 +222,13 @@ class ReportPage(QWidget):
         if comparison is None:
             self.comparison_summary.clear()
         elif not comparison.comparable_scope:
-            self.comparison_summary.setText(t("report.comparison_scope_differs"))
+            if comparison.mismatches:
+                reasons = t("sep.summary").join(
+                    t(f"report.comparison_reason.{reason.value}") for reason in comparison.mismatches
+                )
+                self.comparison_summary.setText(t("report.comparison_scope_reasons", reasons=reasons))
+            else:
+                self.comparison_summary.setText(t("report.comparison_scope_differs"))
         elif comparison.lower + comparison.higher + comparison.same == 0:
             self.comparison_summary.setText(t("report.comparison_no_match"))
         else:
