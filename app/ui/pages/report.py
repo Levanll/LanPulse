@@ -25,6 +25,7 @@ from app.ui.theme import T, mono_font, ui_font
 from app.ui.widgets import Card, Panel
 
 
+_AUDIT_LIMIT = 300
 _FILTERS = (
     ("report.filter.all", None),
     ("report.filter.repair", ("repair", "action")),
@@ -335,12 +336,14 @@ class ReportPage(QWidget):
         if self._audit_refresh_failed:
             key = "report.audit_refresh_failed_cached" if self._audit else "report.audit_refresh_failed"
             self.audit_count.setText(t(key))
+        elif len(self._audit) >= _AUDIT_LIMIT:
+            self.audit_count.setText(t("report.count_recent", n=count, limit=_AUDIT_LIMIT))
         else:
             self.audit_count.setText(t("report.count", n=count))
 
     def refresh_audit(self) -> None:
         try:
-            records = read_audit(300)
+            records = read_audit(_AUDIT_LIMIT)
         except OSError:
             self._audit_refresh_failed = True
             self._set_audit_count(self.table.rowCount())

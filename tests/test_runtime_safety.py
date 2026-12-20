@@ -1339,6 +1339,55 @@ def test_full_report_export_respects_raw_evidence_setting(app, monkeypatch, subt
         i18n.set_language(previous_language)
 
 
+def _assert_audit_window_count(page, monkeypatch):
+    from app.ui.pages import report as report_page
+    from core.i18n import get_language, set_language, t
+
+    entries = [{"event": "rollback", "target": "Synthetic older rollback"}]
+    entries.extend({"event": "scan", "target": f"Synthetic scan {index}"} for index in range(298))
+
+    def latest_records(limit):
+        assert limit == 300
+        return list(reversed(entries))[:limit]
+
+    previous = get_language()
+    reader = Mock(side_effect=latest_records)
+    with monkeypatch.context() as isolated:
+        isolated.setattr(report_page, "read_audit", reader)
+        try:
+            for language in ("en", "zh"):
+                set_language(language)
+                page.filter.setCurrentIndex(2)  # Rollbacks
+                page.refresh_audit()
+                assert page.table.rowCount() == 1 and page.audit_count.text() == t("report.count", n=1)
+
+                entries.append({"event": "scan", "target": "Synthetic record 300"})
+                page.refresh_audit()
+                assert page.table.rowCount() == 1
+                assert page.audit_count.text() == t("report.count_recent", n=1, limit=300)
+
+                entries.append({"event": "scan", "target": "Synthetic record 301"})
+                page.refresh_audit()
+                assert page.table.rowCount() == 0
+                assert page.audit_count.text() == t("report.count_recent", n=0, limit=300)
+                page.filter.setCurrentIndex(0)  # All events in the retained window
+                assert page.table.rowCount() == 300
+                assert page.audit_count.text() == t("report.count_recent", n=300, limit=300)
+
+                reader.side_effect = OSError("Synthetic audit read failure")
+                page.refresh_audit()
+                assert page.table.rowCount() == 300
+                assert page.audit_count.text() == t("report.audit_refresh_failed_cached")
+                reader.side_effect = latest_records
+                entries.pop()
+                entries.pop()
+        finally:
+            set_language(previous)
+            reader.side_effect = lambda _limit: []
+            page.filter.setCurrentIndex(0)
+            page.refresh_audit()
+
+
 def test_feedback_preview_copies_only_after_click(app, monkeypatch):
     from PySide6.QtCore import QTimer
     from PySide6.QtGui import QAccessible
@@ -1351,6 +1400,7 @@ def test_feedback_preview_copies_only_after_click(app, monkeypatch):
     monkeypatch.setattr(report_page, "read_audit", lambda count: [])
     state = SimpleNamespace(report=None, report_changed=Mock())
     page = report_page.ReportPage(state)
+    _assert_audit_window_count(page, monkeypatch)
     assert not page.feedback_button.isEnabled()
     clipboard = SimpleNamespace(text=lambda: clipboard.value, value="test sentinel")
     clipboard.setText = lambda value: setattr(clipboard, "value", value)

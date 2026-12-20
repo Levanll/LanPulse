@@ -382,6 +382,7 @@ CATALOG: dict[str, str] = {
     "report.col_target": "操作",
     "report.col_result": "结果",
     "report.count": "｜{n} 条记录",
+    "report.count_recent": "｜最近 {limit} 条中显示 {n} 条",
     "report.audit_refresh_failed": "无法读取审计记录，请刷新重试。",
     "report.audit_refresh_failed_cached": "无法刷新审计记录，当前显示上次读取的记录。",
     "report.ok": "成功",
