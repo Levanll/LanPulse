@@ -885,6 +885,59 @@ def test_hosts_reload_clears_the_empty_placeholder_span(app, monkeypatch):
         page.deleteLater()
         app.processEvents()
     write.assert_not_called()
+    _check_hosts_table_keyboard_focus(app, monkeypatch)
+
+
+def _check_hosts_table_keyboard_focus(app, monkeypatch):
+    from PySide6.QtCore import QObject, Qt, Signal
+    from PySide6.QtTest import QSignalSpy, QTest
+
+    from app.ui.pages import hosts
+    from core import i18n
+
+    class State(QObject):
+        report_changed = Signal(object)
+
+    payload = "192.0.2.7 first.example\n192.0.2.8 second.example\n192.0.2.9 third.example"
+    read = Mock(return_value=payload)
+    monkeypatch.setattr(hosts, "pw", SimpleNamespace(HOSTS_PATH="mock-path-no-real-file", read_text_file=read))
+    old_language = i18n.get_language()
+    try:
+        for language in ("en", "zh"):
+            i18n.set_language(language)
+            read.reset_mock()
+            state = State()
+            page = hosts.HostsPage(state)
+            page.resize(1100, 600)
+            page.show()
+            try:
+                app.processEvents()
+                grid = page.table
+                assert grid.rowCount() == 3
+                spies = [QSignalSpy(signal) for signal in
+                         (page.request_clean, page.request_restore, page.request_save_text)]
+                for key, modifier, target in (
+                    (Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier, page.btn_restore),
+                    (Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier, page.btn_edit),
+                ):
+                    grid.setCurrentCell(1, 1)
+                    grid.setFocus()
+                    QTest.keyClick(grid, key, modifier)
+                    assert app.focusWidget() is target
+                    assert (grid.currentRow(), grid.currentColumn()) == (1, 1)
+                grid.setFocus()
+                QTest.keyClick(grid, Qt.Key.Key_Down)
+                assert grid.currentRow() == 2 and app.focusWidget() is grid
+                assert not page.editor_panel.isVisible()
+                assert page.editor.toPlainText() == payload and page._raw == payload
+                assert all(spy.count() == 0 for spy in spies)
+                read.assert_called_once_with("mock-path-no-real-file")
+            finally:
+                page.close()
+                page.deleteLater()
+                app.processEvents()
+    finally:
+        i18n.set_language(old_language)
 
 
 def _assert_localized_busy_close_dialog(monkeypatch):
