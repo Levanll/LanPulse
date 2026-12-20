@@ -263,7 +263,7 @@ class DnsPage(QWidget):
 
         row = QHBoxLayout()
         row.setSpacing(8)
-        row.addWidget(SeverityBadge(result.severity.value))
+        row.addWidget(SeverityBadge("failed" if result.failed else result.severity.value))
         msg = self._hint(tr_result_summary(result))
         msg.setStyleSheet(f"color:{T.TEXT};")
         row.addWidget(msg, 1)

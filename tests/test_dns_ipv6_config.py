@@ -115,7 +115,8 @@ class DnsIPv6ConfigTests(unittest.TestCase):
             scoped_v6 = "fe80::1%<br>synthetic"
             known = "1.1.1.1"
             custom = "192.0.2.53"
-            for mode in ("unknown", "empty", "v6", "failed", "no-primary", "v4-vendor"):
+            for mode in ("unknown", "empty", "v6", "failed", "failed-skip", "no-primary", "v4-vendor"):
+                failed = mode in {"failed", "failed-skip"}
                 evidence = {"interface":"<synthetic adapter>", "servers":[]}
                 severity = Severity.SKIP
                 if mode in {"empty", "failed"}:
@@ -123,15 +124,17 @@ class DnsIPv6ConfigTests(unittest.TestCase):
                     severity = Severity.CRITICAL
                 if mode == "v6":
                     evidence["ipv6_configured"] = [{"interface":"Lab","servers":["2001:db8::53", scoped_v6]}]
-                if mode in {"v4-vendor", "failed"}:
+                if mode == "v4-vendor" or failed:
                     evidence["servers"] = [known, custom]
+                if failed:
+                    evidence["ipv6_configured"] = [{"servers": ["2001:db8::53", scoped_v6]}]
                 if mode == "v4-vendor":
                     severity = Severity.WARN
                 if mode == "no-primary":
                     evidence["primary_identified"] = False
                 result = CheckResult(check_id="dns_server", title="Synthetic DNS", category="DNS",
                                      summary="Synthetic result", severity=severity, evidence=evidence,
-                                     error="synthetic read failure" if mode=="failed" else "")
+                                     error="synthetic read failure" if failed else "")
                 state.report = DiagnosticReport(results=[result])
                 state.report_changed.emit(state.report)
                 for language in ("en", "zh"):
@@ -146,11 +149,11 @@ class DnsIPv6ConfigTests(unittest.TestCase):
                                      i18n.t("check.dns_server.value_configuration_unknown"))
                     assert (empty in texts) == (mode == "empty")
                     assert (unknown in texts) == (mode not in {"empty", "v4-vendor"})
-                    if mode == "failed":
+                    badge = page.cur_body.itemAt(0).widget().findChild(SeverityBadge)
+                    assert badge._sev == ("failed" if failed else severity.value)
+                    if failed:
                         assert known not in texts and custom not in texts
                     if mode == "v4-vendor":
-                        badge = page.cur_body.itemAt(0).widget().findChild(SeverityBadge)
-                        assert badge._sev == Severity.WARN.value
                         for address, owner in ((known, DNS_VENDORS[known]), (custom, i18n.t("dns.owner.custom"))):
                             key = next(label for label in labels if label.text() == address)
                             value = next(label for label in key.parentWidget().findChildren(QLabel) if label is not key)
@@ -163,7 +166,7 @@ class DnsIPv6ConfigTests(unittest.TestCase):
                         assert ipv6_labels[0].text() == f"2001:db8::53, {scoped_v6}"
                         assert ipv6_labels[0].textFormat() == Qt.TextFormat.PlainText
                     raw = [label for label in labels if label.text()=="<synthetic adapter>"]
-                    assert bool(raw) == (mode not in {"failed","no-primary"})
+                    assert bool(raw) == (not failed and mode != "no-primary")
                     if raw:
                         assert raw[0].textFormat() == Qt.TextFormat.PlainText
             state.report_changed.emit(DiagnosticReport(results=[]))
