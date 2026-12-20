@@ -1,7 +1,7 @@
 {
-  "version": "1.6.45",
+  "version": "1.6.46",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "离线 HTML 报告为指标表提供明确的行与列标题，便于辅助技术把数值与指标名对应。HTML 和文本报告现在分开标明检测执行失败和主动跳过。覆盖统计、健康评分和原始 JSON 不变。",
-  "notes_en": "Offline HTML reports identify row and column headers in metric tables so assistive technology can associate a value with its metric. HTML and text reports now distinguish checks that failed to run from checks intentionally skipped. Coverage, health scores, and raw JSON are unchanged.",
+  "notes_zh": "诊断页的汇总、列表和详情会分开显示执行失败和主动跳过，与导出报告一致。不改变评分。审计日志遇到无法读取的情况时，会注明当前显示的是上次加载的记录，不会误显示为零条。",
+  "notes_en": "The Diagnostics summary, list, and details now distinguish failed checks from intentional skips, just like exported reports. Scores are unchanged. If the audit log cannot be read, the app now says it is showing previously loaded records instead of incorrectly reporting an empty log.",
   "mandatory": false
 }
