@@ -1,7 +1,7 @@
 {
-  "version": "1.6.36",
+  "version": "1.6.37",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "HOSTS 文件读取失败后，清理按钮会停用，不再依据上次读取的结果提供清理。重新读取发现异常记录后才会恢复清理入口。语言、网络区域和默认报告格式的下拉框新增中英文无障碍说明，选项和设置不变。审计记录暂时无法读取时，报告页仍可打开并提示重试。若刷新失败，已加载的记录会保留并明确标注；刷新成功后提示消失。",
-  "notes_en": "If the HOSTS file cannot be read, Clean is disabled rather than relying on previous results. It becomes available again when a successful read finds entries to clean. The language, network region, and default report format drop-downs now have English and Chinese accessibility descriptions. Their choices and settings are unchanged. The report page stays usable when audit history cannot be read and offers a retry. A failed refresh keeps and labels previously loaded entries; a successful refresh clears the warning.",
+  "notes_zh": "连续导出同一格式的报告时，如果自动生成的文件名已被占用，新报告会改用带编号的文件名，保留原有文件。报告已保存但审计记录写入失败时，仍会显示保存位置，并明确提示审计未能记录本次导出。侧栏加入清晰的键盘焦点边框，与当前页面的高亮区分开。原有键盘导航不变。",
+  "notes_en": "When consecutive exports of the same format would use the same automatic filename, the new report gets a numbered name instead of replacing the existing file. If the report was saved but the audit log could not record the export, LanPulse still shows the saved location and explains the audit issue. The sidebar has a visible keyboard focus border, distinct from the current page highlight. Keyboard navigation is unchanged.",
   "mandatory": false
 }
