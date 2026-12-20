@@ -233,18 +233,19 @@ h2 {
   color: var(--danger); font-size: 13px; white-space: pre-wrap;
 }
 table.kv { width: 100%; border-collapse: collapse; margin-top: 11px; font-size: 13px; }
-table.kv th {
+table.kv thead th {
   text-align: left; font-weight: 600; color: var(--text-faint);
   font-size: 11px; letter-spacing: 1px;
   border-bottom: 1px solid var(--line); padding: 4px 10px 5px 0;
 }
-table.kv td {
+table.kv td, table.kv tbody th {
   padding: 5px 10px 5px 0;
   border-bottom: 1px solid var(--line-soft);
   vertical-align: top;
   word-break: break-word;
 }
-table.kv tr:last-child td { border-bottom: none; }
+table.kv tbody th { text-align: inherit; font-weight: inherit; }
+table.kv tbody tr:last-child td, table.kv tbody tr:last-child th { border-bottom: none; }
 td.ok { color: var(--accent); }
 td.bad { color: var(--danger); }
 td.na { color: var(--text); }
@@ -297,12 +298,12 @@ def _metrics_html(metrics: list[Metric]) -> str:
     for m in metrics:
         cls = "ok" if m.ok is True else ("bad" if m.ok is False else "na")
         rows.append(
-            f"<tr><td>{_e(_metric_name(m))}</td>"
+            f'<tr><th scope="row">{_e(_metric_name(m))}</th>'
             f'<td class="mono {cls}">{_e(m.value)}</td>'
             f'<td class="note">{_e(m.note)}</td></tr>'
         )
     return (
-        '<table class="kv"><thead><tr><th>指标</th><th>值</th><th>说明</th></tr></thead>'
+        '<table class="kv"><thead><tr><th scope="col">指标</th><th scope="col">值</th><th scope="col">说明</th></tr></thead>'
         "<tbody>" + "".join(rows) + "</tbody></table>"
     )
 

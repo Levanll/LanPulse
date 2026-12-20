@@ -999,6 +999,8 @@ def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, mo
 
 def test_full_report_export_respects_raw_evidence_setting(monkeypatch, subtests, tmp_path):
     import html
+    import re
+    from xml.etree import ElementTree as ET
 
     from PySide6.QtWidgets import QMessageBox
 
@@ -1011,7 +1013,8 @@ def test_full_report_export_respects_raw_evidence_setting(monkeypatch, subtests,
     report = DiagnosticReport(host="SYNTHETIC-HOST", results=[
         CheckResult(check_id="lab", title="Lab", category="Fixture", severity=Severity.WARN,
                     summary="SYNTHETIC-SUMMARY", detail="SYNTHETIC-DETAIL",
-                    metrics=[Metric("Metric", "SYNTHETIC-METRIC")],
+                    metrics=[Metric("Metric & units", "SYNTHETIC-METRIC", note="Written as < units"),
+                             Metric("Other metric", "2", ok=False)],
                     evidence={"command": {"stdout": [marker]}}),
     ])
     original = report.to_dict()
@@ -1058,6 +1061,21 @@ def test_full_report_export_respects_raw_evidence_setting(monkeypatch, subtests,
                             hint = i18n.t("report.backups_in_app", page=backup_page)
                             assert hint in (html.unescape(body) if fmt == "html" else body)
                             assert backup_page in hint
+                        if fmt == "html":
+                            match = re.search(r'<table class="kv">.*?</table>', body, re.DOTALL)
+                            assert match is not None
+                            table = ET.fromstring(match.group())
+                            columns = table.findall("./thead/tr/th")
+                            assert [c.get("scope") for c in columns] == ["col", "col", "col"]
+                            rows = table.findall("./tbody/tr")
+                            assert len(rows) == 2
+                            for row, metric in zip(rows, report.results[0].metrics):
+                                label, value, note = row
+                                assert (label.tag, label.get("scope"), label.text) == (
+                                    "th", "row", metric.name)
+                                assert len(label) == 0  # Metric names remain plain escaped text.
+                                assert (value.tag, value.text) == ("td", metric.value)
+                                assert (note.tag, note.text or "") == ("td", metric.note)
                         if fmt == "json":
                             expected = (original if include else
                                         original | {"results": [original["results"][0] | {"evidence": {}}]})
