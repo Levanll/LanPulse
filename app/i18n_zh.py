@@ -1827,6 +1827,8 @@ CATALOG: dict[str, str] = {
     'diagnose.accessible.results': '诊断结果',
     'diagnose.accessible.details': '所选检测项详情',
     'diagnose.metrics': '指标',
+    'diagnose.metric_indicator.expected': '符合预期',
+    'diagnose.metric_indicator.attention': '需留意',
     'diagnose.advice': '建议',
     "diagnose.evidence_truncated": "…（已截断）",
     'diagnose.evidence': '原始证据',

@@ -1326,16 +1326,23 @@ def test_feedback_preview_copies_only_after_click(app, monkeypatch):
 
 
 def _assert_localized_window_accessibility(window):
-    from PySide6.QtGui import QAccessible
+    from PySide6.QtGui import QAccessible, QTextDocument
 
     from core import i18n
+    from core.models import Metric
+
+    fixture = CheckResult(check_id="synthetic", title="Synthetic", category="Fixture", metrics=[
+        Metric("metric.link_speed", "expected <fixture>", "expected & note", ok=True),
+        Metric("metric.link_speed", "attention <fixture>", "attention & note", ok=False),
+        Metric("metric.link_speed", "neutral <fixture>", "neutral & note", ok=None),
+    ])
 
     def name(widget):
         interface = QAccessible.queryAccessibleInterface(widget)
         assert interface is not None
         return interface.text(QAccessible.Text.Name)
 
-    def check(scenario, settings, dismiss, results, details):
+    def check(scenario, settings, dismiss, results, details, expected_hint, attention_hint):
         for button, (glyph, key) in zip(window._nav_buttons, window._nav_specs):
             label = i18n.t(key)
             assert name(button) == label
@@ -1347,6 +1354,16 @@ def _assert_localized_window_accessibility(window):
         assert window.btn_update_dismiss.text() == "✕"
         assert name(window.diagnose_page.table) == results
         assert name(window.diagnose_page.detail_view) == details
+        document = QTextDocument()
+        markup = window.diagnose_page._render_html(fixture)
+        assert "<fixture>" not in markup and "&lt;fixture&gt;" in markup
+        assert "&amp; note" in markup
+        document.setHtml(markup)
+        plain = " ".join(document.toPlainText().split())
+        assert f"expected <fixture> ({expected_hint}) expected & note" in plain
+        assert f"attention <fixture> ({attention_hint}) attention & note" in plain
+        assert "neutral <fixture> neutral & note" in plain
+        assert plain.count(expected_hint) == plain.count(attention_hint) == 1
 
     assert name(window.diagnose_page.table) == i18n.t("diagnose.accessible.results")
     assert name(window.diagnose_page.detail_view) == i18n.t("diagnose.accessible.details")
@@ -1355,9 +1372,9 @@ def _assert_localized_window_accessibility(window):
     try:
         window._on_language_changed("en")
         check("Scenarios", "Settings", "Dismiss update notice",
-              "Diagnostic results", "Selected diagnostic details")
+              "Diagnostic results", "Selected diagnostic details", "As expected", "Needs attention")
         window._on_language_changed("zh")
-        check("场景", "设置", "关闭更新提示", "诊断结果", "所选检测项详情")
+        check("场景", "设置", "关闭更新提示", "诊断结果", "所选检测项详情", "符合预期", "需留意")
         window.update_bar.show()
         assert not window.update_bar.isHidden()
         window.btn_update_dismiss.click()
