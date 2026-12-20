@@ -350,7 +350,8 @@ CATALOG: dict[str, str] = {
     "report.not_yet": "尚未体检",
     "report.tip_html": "完整网页报告，仅供本地查看或私下排查。",
     "report.tip_json": "完整结构化数据，适合本地存档或处理。",
-    "report.tip_text": "完整纯文本报告，分享前请先脱敏。",
+    "report.tip_text": ("启用原始证据时，TXT 仅包含异常或严重检测项的证据摘录。"
+                        "查看其他检测项的原始证据，请使用 HTML 或 JSON。分享前请先脱敏。"),
     "report.feedback.preview": "预览脱敏反馈摘要",
     "report.feedback.hint": "仅包含 LanPulse 版本、检测项代号和状态。复制后由你决定是否分享，应用不会自动上传。",
     "report.feedback.snapshot": "此预览为快照，打开后不会刷新。",
