@@ -1,7 +1,7 @@
 {
-  "version": "1.6.43",
+  "version": "1.6.44",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "任务运行时，关闭确认和等待提示现在跟随界面语言。默认仍为「继续运行」，受保护任务仍会阻止窗口关闭。无法在系统浏览器中打开更新页面时，现在会显示提示。官方地址和重试入口不变。",
-  "notes_en": "The busy-task close confirmation and waiting messages now follow the interface language. Keep running remains the default, and protected tasks still prevent the window from closing. If the default browser cannot open the update page, LanPulse now shows a message. The official release address and retry option are unchanged.",
+  "notes_zh": "报告与日志中的审计记录显示完整日期和时间，便于区分不同年份的记录。详情保留原始时间。修复或演练进行中，从仪表盘重新打开修复页会保留当前选择和进度，操作按钮仍锁定。",
+  "notes_en": "The audit table shows the full date and time, making records from different years easier to distinguish. The detail view retains the original timestamp. Reopening the repair page from the Dashboard during a repair or rehearsal preserves the selection and progress and keeps action controls locked.",
   "mandatory": false
 }
