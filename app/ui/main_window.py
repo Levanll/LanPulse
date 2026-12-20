@@ -1157,14 +1157,17 @@ class _EnvDialog(QDialog):
         title.setObjectName("H2")
         lay.addWidget(title)
 
+        colors = {"ok": T.ACCENT, "warn": T.WARN, "critical": T.DANGER}
+        status_labels = {severity: t(f"sev.{severity}") for severity in colors}
+        unknown = t("common.unknown")
         for c in checks:
             row = QWidget()
             h = QHBoxLayout(row)
             h.setContentsMargins(0, 3, 0, 3)
-            dot = QLabel("●")
-            color = {"ok": T.ACCENT, "warn": T.WARN, "critical": T.DANGER}.get(c.severity, T.TEXT_FAINT)
-            dot.setStyleSheet(f"color:{color};")
-            h.addWidget(dot)
+            status = QLabel(status_labels.get(c.severity, unknown))
+            status.setFixedWidth(max(status.fontMetrics().horizontalAdvance(label) for label in (*status_labels.values(), unknown)))
+            status.setStyleSheet(f"color:{colors.get(c.severity, T.TEXT_FAINT)};")
+            h.addWidget(status)
             name = QLabel(c.name)
             name.setFixedWidth(130)
             name.setStyleSheet(f"color:{T.TEXT};")
