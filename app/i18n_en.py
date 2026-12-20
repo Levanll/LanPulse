@@ -505,6 +505,8 @@ CATALOG: dict[str, str] = {
                            "Backups & Rollback.\nWrong content can make some sites unreachable."
                            "\n\nSave now?",
     "msg.backup_done": "Backup snapshot created",
+    "msg.backup_empty_title": "No restorable items captured",
+    "msg.backup_empty_body": "A backup record was kept for review, but it cannot be used to roll back changes.",
     "msg.hosts_saved": "HOSTS saved; the original file was backed up",
     "msg.task_failed_title": "Task failed",
     "msg.task_failed_body": "The operation could not complete:\n\n{err}\n\n"

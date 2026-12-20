@@ -926,9 +926,16 @@ class MainWindow(QMainWindow):
         if kind == "backup":
             self.state.set_last_backup(value)
             self.backup_page.refresh()
+            has_items = bool(value.items)
+            if not has_items:
+                box = QMessageBox(QMessageBox.Icon.Warning, t("msg.backup_empty_title"),
+                                  t("msg.backup_empty_body"), QMessageBox.StandardButton.Ok, self)
+                box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+                box.open()
             write_audit(event="backup", target="手动备份",
-                        detail=value.session_id, ok=True, session_id=value.session_id)
-            self.toast.show_message("已创建备份快照")
+                        detail=value.session_id, ok=has_items, session_id=value.session_id)
+            if has_items:
+                self.toast.show_message("已创建备份快照")
             return
 
         if kind == "update":

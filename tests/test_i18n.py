@@ -116,6 +116,7 @@ class TestResultRetranslation:
         self._check_export_audit_write_failure(monkeypatch)
         self._check_report_export_preference(monkeypatch)
         self._check_backup_language_switch(monkeypatch)
+        self._check_manual_backup_completion_feedback(monkeypatch)
         self._check_backup_keyboard_tab_preserves_selection(monkeypatch)
 
     def _check_export_audit_write_failure(self, monkeypatch):
@@ -982,6 +983,89 @@ class TestResultRetranslation:
                 page.deleteLater()
                 app.processEvents()
             i18n.set_language(orig)
+
+    def _check_manual_backup_completion_feedback(self, monkeypatch):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+
+        from app.ui import main_window
+        from core.backup import BackupItem, BackupSession
+
+        app = QApplication.instance() or QApplication(["backup-feedback", "-platform", "offscreen"])
+        previous_language = i18n.get_language()
+        audit = Mock()
+        monkeypatch.setattr(main_window, "write_audit", audit)
+        try:
+            for locale in ("en", "zh"):
+                i18n.set_language(locale)
+                for mode in ("empty", "audit-error", "nonempty", "worker-error"):
+                    window = QWidget()
+                    window._pending_kind = "backup"
+                    window._dispatch_task_done = lambda value: main_window.MainWindow._dispatch_task_done(window, value)
+                    window._dispatch_task_failed = lambda msg: main_window.MainWindow._dispatch_task_failed(window, msg)
+                    window.pt = Mock()
+                    window.state = SimpleNamespace(set_last_backup=Mock(), report_historical=False)
+                    window.toast = Mock()
+                    window.backup_page = Mock()
+                    window._set_status = Mock()
+                    warning_expected = mode in ("empty", "audit-error")
+                    def after_dispatch():
+                        visible = [box for box in window.findChildren(QMessageBox) if box.isVisible()]
+                        assert bool(visible) == warning_expected
+                    window._flush_pending_update_check = Mock(side_effect=after_dispatch)
+                    audit.reset_mock(side_effect=True)
+                    session = BackupSession("fixture-id", 1, "manual", "PRIVATE-PATH", note="PRIVATE-NOTE")
+                    critical = Mock()
+                    monkeypatch.setattr(QMessageBox, "critical", critical)
+                    window.show()
+                    try:
+                        if mode == "worker-error":
+                            main_window.MainWindow._on_task_failed(window, "synthetic failure")
+                            critical.assert_called_once()
+                            audit.assert_not_called()
+                            window.state.set_last_backup.assert_not_called()
+                            window.toast.show_message.assert_not_called()
+                        else:
+                            ok = mode == "nonempty"
+                            if ok:
+                                session.items.append(BackupItem("fixture", "fixture", "item", {}))
+                            if mode == "audit-error":
+                                audit.side_effect = OSError("synthetic audit disk error")
+                                with pytest.raises(OSError, match="synthetic audit disk error"):
+                                    main_window.MainWindow._on_task_done(window, session)
+                            else:
+                                main_window.MainWindow._on_task_done(window, session)
+                            critical.assert_not_called()
+                            window.state.set_last_backup.assert_called_once_with(session)
+                            window.backup_page.refresh.assert_called_once_with()
+                            audit.assert_called_once()
+                            assert audit.call_args.kwargs["ok"] is ok
+                            assert audit.call_args.kwargs["session_id"] == "fixture-id"
+                            if ok:
+                                window.toast.show_message.assert_called_once()
+                            else:
+                                window.toast.show_message.assert_not_called()
+                                [box] = [box for box in window.findChildren(QMessageBox) if box.isVisible()]
+                                assert box.windowModality() is Qt.WindowModality.WindowModal
+                                assert box.icon() is QMessageBox.Icon.Warning
+                                assert box.windowTitle() == i18n.t("msg.backup_empty_title")
+                                assert box.text() == i18n.t("msg.backup_empty_body")
+                                assert "PRIVATE" not in box.text()
+                                QTest.keyClick(box, Qt.Key.Key_Return)
+                                assert not any(b.isVisible() for b in window.findChildren(QMessageBox))
+                        window.pt.stop.assert_called_once()
+                        window._flush_pending_update_check.assert_called_once()
+                        assert window._pending_kind == ""
+                    finally:
+                        window.close()
+                        window.deleteLater()
+                        app.processEvents()
+        finally:
+            i18n.set_language(previous_language)
 
     def _check_backup_keyboard_tab_preserves_selection(self, monkeypatch):
         from types import SimpleNamespace
