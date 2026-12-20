@@ -1,8 +1,29 @@
 """Compare existing local snapshots. No IO, scoring, or repair decisions."""
 from collections import Counter
 from dataclasses import dataclass
+from enum import Enum
 
 from .models import DiagnosticReport, Severity
+
+
+class ScopeMismatch(str, Enum):
+    MISSING_SCOPE = "missing_scope"
+    SCENARIO = "scenario"
+    PROBE_PERMISSION = "probe_permission"
+    REGION_SETTING = "region_setting"
+    TIMEOUT = "timeout"
+    EFFECTIVE_REGION = "effective_region"
+    PRIVILEGES = "privileges"
+
+
+# Order matches DiagnosticReport.checkup_scope. Only reason IDs leave this helper.
+_SCOPE_FIELDS = (
+    ScopeMismatch.SCENARIO,
+    ScopeMismatch.PROBE_PERMISSION,
+    ScopeMismatch.REGION_SETTING,
+    ScopeMismatch.TIMEOUT,
+    ScopeMismatch.EFFECTIVE_REGION,
+)
 
 
 @dataclass(frozen=True)
@@ -12,6 +33,22 @@ class CheckupComparison:
     higher: int = 0
     same: int = 0
     excluded: int = 0
+    mismatches: tuple[ScopeMismatch, ...] = ()
+
+
+def _scope_mismatches(before: DiagnosticReport, after: DiagnosticReport) -> tuple[ScopeMismatch, ...]:
+    previous_scope, current_scope = before.checkup_scope, after.checkup_scope
+    if previous_scope is None or current_scope is None:
+        reasons = [ScopeMismatch.MISSING_SCOPE]
+    else:
+        reasons = [
+            reason
+            for reason, previous, current in zip(_SCOPE_FIELDS, previous_scope, current_scope)
+            if previous != current
+        ]
+    if before.elevated != after.elevated:
+        reasons.append(ScopeMismatch.PRIVILEGES)
+    return tuple(reasons)
 
 
 def _assessed(report: DiagnosticReport) -> tuple[set[str], dict[str, Severity]]:
@@ -28,7 +65,7 @@ def _assessed(report: DiagnosticReport) -> tuple[set[str], dict[str, Severity]]:
 def compare_checkups(before: DiagnosticReport, after: DiagnosticReport) -> CheckupComparison:
     if (before.checkup_scope is None or before.checkup_scope != after.checkup_scope
             or before.elevated != after.elevated):
-        return CheckupComparison(comparable_scope=False)
+        return CheckupComparison(comparable_scope=False, mismatches=_scope_mismatches(before, after))
     before_ids, before_usable = _assessed(before)
     after_ids, after_usable = _assessed(after)
     comparable = before_usable.keys() & after_usable.keys()

@@ -609,7 +609,7 @@ class TestResultRetranslation:
         from PySide6.QtTest import QTest
         from PySide6.QtWidgets import QApplication
         from app.ui.pages import report as page_module
-        from core.checkup_comparison import CheckupComparison
+        from core.checkup_comparison import CheckupComparison, compare_checkups
         from core.models import CheckResult, DiagnosticReport, Severity
 
         class State(QObject):
@@ -775,6 +775,21 @@ class TestResultRetranslation:
                 state.checkup_comparison = result
                 state.report_changed.emit(state.report)
                 assert comparison.text() == i18n.t(key)
+            before = DiagnosticReport(checkup_scope=("full", False, "auto", 1.0, "tw"))
+            state.report.checkup_scope = ("web", False, "auto", 1.0, "hk")
+            state.checkup_comparison = compare_checkups(before, state.report)
+            state.report_changed.emit(state.report)
+            for language, message in (
+                ("zh", "无法对比前后体检：检测场景不同；实际区域配置不同。"),
+                ("en", "Before/after comparison unavailable: checkup scenario differs; effective regional profile differs."),
+            ):
+                i18n.set_language(language)
+                page.retranslate()
+                assert comparison.text() == message
+            state.report.checkup_scope = None
+            state.checkup_comparison = compare_checkups(before, state.report)
+            state.report_changed.emit(state.report)
+            assert comparison.text() == "Before/after comparison unavailable: checkup scope was not recorded."
             state.checkup_comparison = None
             state.report_changed.emit(state.report)
             assert comparison.isHidden() and not comparison.text()

@@ -164,7 +164,7 @@ class TestDiagnosticReport:
         restored = CheckResult.from_dict(data["results"][0])
         assert restored.severity is Severity.WARN
         assert restored.metrics[0].ok is False
-        from core.checkup_comparison import CheckupComparison, compare_checkups
+        from core.checkup_comparison import CheckupComparison, ScopeMismatch, compare_checkups
 
         scope = ("full", False, "auto", 1.0, "tw")
         def check(cid, severity, error=""):
@@ -183,14 +183,29 @@ class TestDiagnosticReport:
         ])
         assert compare_checkups(before, after) == CheckupComparison(True, 1, 1, 1, 5)
         assert "checkup_scope" not in json.loads(before.to_json())
-        for other in (None, ("web", False, "auto", 1.0, "tw"), ("full", True, "auto", 1.0, "tw"),
-                      ("full", False, "hk", 1.0, "hk"), ("full", False, "auto", 1.2, "tw"),
-                      ("full", False, "auto", 1.0, "hk")):
+        mismatch = ScopeMismatch
+        for other, reasons in (
+            (None, (mismatch.MISSING_SCOPE,)),
+            (("web", False, "auto", 1.0, "tw"), (mismatch.SCENARIO,)),
+            (("full", True, "auto", 1.0, "tw"), (mismatch.PROBE_PERMISSION,)),
+            (("full", False, "hk", 1.0, "hk"), (mismatch.REGION_SETTING, mismatch.EFFECTIVE_REGION)),
+            (("full", False, "auto", 1.2, "tw"), (mismatch.TIMEOUT,)),
+            (("full", False, "auto", 1.0, "hk"), (mismatch.EFFECTIVE_REGION,)),
+        ):
             after.checkup_scope = other
-            assert compare_checkups(before, after) == CheckupComparison(False)
+            assert compare_checkups(before, after) == CheckupComparison(False, mismatches=reasons)
         after.checkup_scope = scope
         after.elevated = not before.elevated
-        assert compare_checkups(before, after) == CheckupComparison(False)
+        assert compare_checkups(before, after) == CheckupComparison(False, mismatches=(mismatch.PRIVILEGES,))
+        after.checkup_scope = ("web", True, "hk", 1.2, "hk")
+        assert compare_checkups(before, after).mismatches == (
+            mismatch.SCENARIO, mismatch.PROBE_PERMISSION, mismatch.REGION_SETTING,
+            mismatch.TIMEOUT, mismatch.EFFECTIVE_REGION, mismatch.PRIVILEGES,
+        )
+        after.checkup_scope = None
+        assert compare_checkups(before, after).mismatches == (mismatch.MISSING_SCOPE, mismatch.PRIVILEGES)
+        assert compare_checkups(after, before).mismatches == (mismatch.MISSING_SCOPE, mismatch.PRIVILEGES)
+        assert compare_checkups(DiagnosticReport(), DiagnosticReport()).mismatches == (mismatch.MISSING_SCOPE,)
         assert compare_checkups(before, DiagnosticReport(checkup_scope=scope)).excluded == 7
 
     def test_empty_report_safe(self):
