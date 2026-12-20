@@ -1,7 +1,7 @@
 {
-  "version": "1.6.42",
+  "version": "1.6.43",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "切换界面语言时，仪表盘上的 DNS、HOSTS、备份和报告入口会同步更新标题、说明和无障碍标签。原有焦点和导航行为不变。",
-  "notes_en": "The DNS, HOSTS, Backup, and Reports cards on the dashboard now refresh their titles, descriptions, and accessible labels when you switch the interface language. Keyboard focus and navigation behavior are unchanged.",
+  "notes_zh": "任务运行时，关闭确认和等待提示现在跟随界面语言。默认仍为「继续运行」，受保护任务仍会阻止窗口关闭。无法在系统浏览器中打开更新页面时，现在会显示提示。官方地址和重试入口不变。",
+  "notes_en": "The busy-task close confirmation and waiting messages now follow the interface language. Keep running remains the default, and protected tasks still prevent the window from closing. If the default browser cannot open the update page, LanPulse now shows a message. The official release address and retry option are unchanged.",
   "mandatory": false
 }
