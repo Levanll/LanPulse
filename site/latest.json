@@ -1,7 +1,7 @@
 {
-  "version": "1.6.40",
+  "version": "1.6.41",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "HOSTS 页的编辑风险、清理范围和恢复默认提示会随界面语言切换，不会清空正在编辑的内容。保存 HOSTS 前的覆盖、备份和访问风险说明，以及普通权限提示，均使用当前界面语言。确认框仍默认取消，备份和写入流程不变。",
-  "notes_en": "The HOSTS page shows editing risks, what cleanup removes, and what restoring defaults replaces in the current interface language. Switching languages does not clear an in-progress edit. The HOSTS save confirmation and administrator-rights notice now use the current interface language. The confirmation still explains overwrite, backup, and site access risks, and still defaults to Cancel. Backup and write behavior is unchanged.",
+  "notes_zh": "备份列表和备份详情区增加随界面语言切换的无障碍名称；切换语言不改变所选备份或回滚行为。网络健康度仪表向辅助技术提供当前状态：等待检测、评分不可用、部分或完整评分，以及历史检测标记。说明使用报告的最终分数，不读出动画中的数值。",
+  "notes_en": "The backup list and backup details now have distinct accessible names in the interface language. Changing languages does not change the selected backup or rollback behavior. The network health gauge exposes its state to assistive technology: waiting for a checkup, score unavailable, partial or full score, and whether the checkup is historical. Its description uses the final report score rather than animation frames.",
   "mandatory": false
 }
