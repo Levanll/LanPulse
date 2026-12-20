@@ -650,15 +650,63 @@ def _assert_sidebar_focus_differs_from_selected_state(app):
 
 
 def test_hosts_discard_restores_edit_toggle(app, monkeypatch):
-    from PySide6.QtCore import QObject, Qt, Signal
-    from PySide6.QtTest import QSignalSpy, QTest
-    from PySide6.QtWidgets import QLabel
+    from types import SimpleNamespace
 
+    from PySide6.QtCore import QObject, Qt, Signal, QTimer
+    from PySide6.QtTest import QSignalSpy, QTest
+    from PySide6.QtWidgets import QLabel, QMessageBox, QWidget
+
+    from app.ui.main_window import MainWindow
     from app.ui.pages.hosts import HostsPage
     from core import i18n, platform_win
 
     class State(QObject):
         report_changed = Signal(object)
+
+    def assert_save_confirmation():
+        window = QWidget()
+        window.elevated = True
+        window._runner = SimpleNamespace(busy=False)
+        window.pt = SimpleNamespace(start=Mock())
+        window._submit_write = Mock()
+        window.toast = SimpleNamespace(show_message=Mock())
+        observed = []
+        yes, no = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
+
+        def capture_and_cancel():
+            box = app.activeModalWidget()
+            if not isinstance(box, QMessageBox):
+                box = window.findChild(QMessageBox)
+            if box is None:
+                return
+            try:
+                observed.append((
+                    box.windowTitle(), box.text(), box.button(yes).text(), box.button(no).text(),
+                    box.defaultButton() is box.button(no), box.icon(),
+                ))
+            finally:
+                box.done(int(no))
+
+        stop = QTimer(window)
+        stop.setSingleShot(True)
+        stop.timeout.connect(window.close)
+        try:
+            stop.start(2000)
+            QTimer.singleShot(0, capture_and_cancel)
+            MainWindow._save_hosts_text(window, "# synthetic draft")
+            stop.stop()
+            assert observed == [(
+                i18n.t("msg.hosts_save_title"), i18n.t("msg.hosts_save_body"),
+                i18n.t("btn.confirm_save"), i18n.t("btn.no"), True, QMessageBox.Icon.Warning,
+            )]
+            window.elevated = False
+            MainWindow._save_hosts_text(window, "# synthetic draft")
+            window.toast.show_message.assert_called_once_with(i18n.t("msg.need_admin_hosts"))
+            window._submit_write.assert_not_called()
+            window.pt.start.assert_not_called()
+        finally:
+            window.close()
+            window.deleteLater()
 
     original = "192.0.2.1 fixture.example\n"
     with monkeypatch.context() as patch:
@@ -672,6 +720,7 @@ def test_hosts_discard_restores_edit_toggle(app, monkeypatch):
                     ("en", "Advanced edit", "Exit editing", "Discard"),
                     ("zh", "高级编辑", "退出编辑", "放弃修改")):
                 i18n.set_language(lang)
+                assert_save_confirmation()
                 state = State()
                 page = HostsPage(state)
                 emitted = []

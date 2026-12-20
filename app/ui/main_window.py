@@ -812,19 +812,15 @@ class MainWindow(QMainWindow):
 
     def _save_hosts_text(self, text: str) -> None:
         if not self.elevated:
-            self.toast.show_message("修改 HOSTS 需要管理员权限")
+            self.toast.show_message(t("msg.need_admin_hosts"))
             return
         box = QMessageBox(self)
-        box.setWindowTitle("确认保存 HOSTS")
+        box.setWindowTitle(t("msg.hosts_save_title"))
         box.setIcon(QMessageBox.Icon.Warning)
-        box.setText(
-            "将用编辑后的内容覆盖 HOSTS 文件。\n\n"
-            "保存前会自动备份当前文件，可在「备份与回滚」中还原。\n"
-            "错误的内容可能导致部分网站无法访问。\n\n是否保存？"
-        )
+        box.setText(t("msg.hosts_save_body"))
         box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        box.button(QMessageBox.StandardButton.Yes).setText("确认保存")
-        box.button(QMessageBox.StandardButton.No).setText("取消")
+        box.button(QMessageBox.StandardButton.Yes).setText(t("btn.confirm_save"))
+        box.button(QMessageBox.StandardButton.No).setText(t("btn.no"))
         box.setDefaultButton(QMessageBox.StandardButton.No)
         if box.exec() != QMessageBox.StandardButton.Yes:
             return
