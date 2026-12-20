@@ -1885,6 +1885,7 @@ CATALOG: dict[str, str] = {
     'update.consent.no': '不用了',
     'update.available': '发现新版本 v{version}',
     'update.view': '查看',
+    'update.open_failed': '无法在浏览器中打开更新页面。',
     'update.dismiss': '关闭更新提示',
     'update.check_now': '立即检查',
     'update.checking': '正在检查…',

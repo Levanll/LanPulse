@@ -26,7 +26,48 @@ def app():
     return QApplication.instance() or QApplication(["runtime-test", "-platform", "offscreen"])
 
 
-def test_exact_release_page_only():
+def _assert_update_release_browser_result(monkeypatch):
+    import webbrowser
+    from core.i18n import get_language, set_language, t
+
+    canonical = update.RELEASE_URL
+    previous = get_language()
+    warning = Mock()
+    monkeypatch.setattr(ui_main.log, "warning", warning)
+    try:
+        for language in ("en", "zh"):
+            set_language(language)
+            for outcome in (True, False, OSError("synthetic browser unavailable")):
+                warning.reset_mock()
+                browser = Mock(side_effect=outcome) if isinstance(outcome, Exception) else Mock(return_value=outcome)
+                monkeypatch.setattr(webbrowser, "open", browser)
+                info = update.UpdateInfo("99.0.0", canonical)
+                surface = SimpleNamespace(_update_info=info, toast=SimpleNamespace(show_message=Mock()))
+                MainWindow._open_update_page(surface)
+                browser.assert_called_once_with(canonical)
+                assert surface._update_info is info
+                if outcome is True:
+                    warning.assert_not_called()
+                    surface.toast.show_message.assert_not_called()
+                else:
+                    warning.assert_called_once()
+                    surface.toast.show_message.assert_called_once_with(t("update.open_failed"))
+
+            for info in (None, update.UpdateInfo("99.0.0", canonical + "?wrong=1")):
+                browser.reset_mock()
+                warning.reset_mock()
+                surface = SimpleNamespace(_update_info=info, toast=SimpleNamespace(show_message=Mock()))
+                MainWindow._open_update_page(surface)
+                browser.assert_not_called()
+                warning.assert_not_called()
+                surface.toast.show_message.assert_not_called()
+                assert surface._update_info is info
+    finally:
+        set_language(previous)
+
+
+def test_exact_release_page_only(monkeypatch):
+    _assert_update_release_browser_result(monkeypatch)
     for url in ("https://example.com/", update.RELEASE_URL + "?redirect=1",
                 "https://github.com/another/LanPulse/releases/latest",
                 "https://github.com.example.com/Levanll/LanPulse/releases/latest"):

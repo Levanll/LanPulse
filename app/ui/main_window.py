@@ -518,9 +518,12 @@ class MainWindow(QMainWindow):
             return
         url = update_mod.RELEASE_URL
         try:
-            webbrowser.open(url)
+            if webbrowser.open(url):
+                return
         except Exception:  # noqa: BLE001 - 打不开浏览器不该崩
-            log.warning("打开更新页面失败: %s", url)
+            pass
+        log.warning("打开更新页面失败: %s", url)
+        self.toast.show_message(t("update.open_failed"))
 
     def _dismiss_update(self) -> None:
         self.update_bar.setVisible(False)
