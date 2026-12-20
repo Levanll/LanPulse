@@ -116,6 +116,7 @@ class TestResultRetranslation:
         self._check_export_audit_write_failure(monkeypatch)
         self._check_report_export_preference(monkeypatch)
         self._check_backup_language_switch(monkeypatch)
+        self._check_backup_keyboard_tab_preserves_selection(monkeypatch)
 
     def _check_export_audit_write_failure(self, monkeypatch):
         from types import SimpleNamespace
@@ -837,6 +838,67 @@ class TestResultRetranslation:
                 page.deleteLater()
                 app.processEvents()
             i18n.set_language(orig)
+
+    def _check_backup_keyboard_tab_preserves_selection(self, monkeypatch):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        from PySide6.QtCore import QObject, Qt, Signal
+        from PySide6.QtTest import QSignalSpy, QTest
+        from PySide6.QtWidgets import QApplication
+
+        from app.ui.pages.backup import BackupPage
+        from core.backup import BackupItem, BackupSession
+
+        class State(QObject):
+            backups_changed = Signal()
+
+        app = QApplication.instance() or QApplication(["backup-keyboard", "-platform", "offscreen"])
+        sessions = [
+            BackupSession(f"synthetic-{index}", 1_700_000_000 + index, "manual", "<synthetic folder>",
+                          items=[BackupItem("fixture", "fixture", f"fixture-note-{index}", {})])
+            for index in range(3)
+        ]
+        state = State()
+        state.store = SimpleNamespace(list_sessions=Mock(return_value=sessions))
+        forbidden = Mock(side_effect=AssertionError("keyboard focus must not initiate rollback"))
+        monkeypatch.setattr(BackupPage, "_do_rollback", forbidden)
+        page = BackupPage(state)
+        rollback = QSignalSpy(page.request_rollback)
+        create = QSignalSpy(page.request_create)
+        page.resize(1100, 650)
+        page.show()
+        try:
+            page.btn_new.setFocus()
+            app.processEvents()
+            QTest.keyClick(page.btn_new, Qt.Key.Key_Tab)
+            assert app.focusWidget() is page.table
+            assert page._current_session() is sessions[0]
+
+            QTest.keyClick(page.table, Qt.Key.Key_Down)
+            QTest.keyClick(page.table, Qt.Key.Key_Right)
+            QTest.keyClick(page.table, Qt.Key.Key_Right)
+            assert (page.table.currentRow(), page.table.currentColumn()) == (1, 2)
+            assert page._current_session() is sessions[1]
+            QTest.keyClick(page.table, Qt.Key.Key_Tab)
+            assert page._current_session() is sessions[1]
+            assert app.focusWidget() is page.detail and "fixture-note-1" in page.detail.toPlainText()
+            QTest.keyClick(page.detail, Qt.Key.Key_Tab)
+            assert app.focusWidget() is page.btn_rollback
+            assert page._current_session() is sessions[1]
+            QTest.keyClick(page.btn_rollback, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+            assert app.focusWidget() is page.detail
+            QTest.keyClick(page.detail, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+            assert app.focusWidget() is page.table and page._current_session() is sessions[1]
+            QTest.keyClick(page.table, Qt.Key.Key_Up)
+            assert page._current_session() is sessions[0]
+            assert rollback.count() == 0 and create.count() == 0
+            forbidden.assert_not_called()
+            state.store.list_sessions.assert_called_once_with()
+        finally:
+            page.close()
+            page.deleteLater()
+            app.processEvents()
 
     def _check_diagnosis_language_and_selection(self):
         from PySide6.QtCore import QObject, Qt, Signal
