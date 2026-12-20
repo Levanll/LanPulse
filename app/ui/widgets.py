@@ -405,8 +405,6 @@ class ModuleCard(QPushButton):
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAutoDefault(False)
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
-        self.setAccessibleName(title)
-        self.setAccessibleDescription(desc)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(12)
@@ -422,15 +420,18 @@ class ModuleCard(QPushButton):
 
         texts = QVBoxLayout()
         texts.setSpacing(2)
-        t = QLabel(title)
+        t = QLabel()
         t.setFont(ui_font(10, QFont.Weight.DemiBold))
         t.setStyleSheet(f"color:{T.TEXT};")
-        d = QLabel(desc)
+        d = QLabel()
         d.setObjectName("Caption")
         d.setWordWrap(True)
         texts.addWidget(t)
         texts.addWidget(d)
         lay.addLayout(texts, 1)
+        self._title_label = t
+        self._description_label = d
+        self.set_labels(title, desc)
 
         arrow = QLabel("›")
         arrow.setStyleSheet(f"color:{T.TEXT_FAINT}; font-size:14pt;")
@@ -438,6 +439,12 @@ class ModuleCard(QPushButton):
 
         for label in (badge, t, d, arrow):
             label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def set_labels(self, title: str, description: str) -> None:
+        self._title_label.setText(title)
+        self._description_label.setText(description)
+        self.setAccessibleName(title)
+        self.setAccessibleDescription(description)
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return self.layout().totalSizeHint()
