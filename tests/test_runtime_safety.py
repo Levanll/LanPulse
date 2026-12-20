@@ -485,7 +485,9 @@ def test_settings_reset_does_not_prune_backups(app, tmp_path, monkeypatch, subte
     from core import i18n
 
     monkeypatch.setattr(controls.region_mod, "detect_region", lambda **_: ("cn", {}))
-    monkeypatch.setattr(pw, "atomic_write", Mock())
+    atomic_write = Mock()
+    monkeypatch.setattr(pw, "atomic_write", atomic_write)
+    protected_flags = ("auto_scan_on_start", "allow_network_probe", "report_include_evidence")
     confirm = Mock()
     box_factory = Mock(return_value=confirm)
     box_factory.StandardButton = QMessageBox.StandardButton
@@ -495,7 +497,8 @@ def test_settings_reset_does_not_prune_backups(app, tmp_path, monkeypatch, subte
         with subtests.test(case=case):
             region = "auto" if case == "idle" else "hk"
             prefs = Settings(str(tmp_path / "prefs.json"),
-                             {"backup_keep": 100, "region": region})
+                             {"backup_keep": 100, "region": region,
+                              **dict.fromkeys(protected_flags, False)})
             prune = Mock(return_value=[])
             state = SimpleNamespace(context=None, store=SimpleNamespace(prune=prune))
             runner = SimpleNamespace(busy=case != "idle")
@@ -516,11 +519,30 @@ def test_settings_reset_does_not_prune_backups(app, tmp_path, monkeypatch, subte
                     page.keep_spin.setValue(75)
                     assert prefs.get_int("backup_keep") == 75 and window._prune_pending
                     prune.assert_not_called()
+                assert not any(prefs.get_bool(flag) for flag in protected_flags)
+                before_cancel = atomic_write.call_count
+                confirm.exec.return_value = QMessageBox.StandardButton.No
+                for language, phrases in (
+                    ("en", ("automatic checkups at startup", "network probes", "raw evidence")),
+                    ("zh", ("启动时自动体检", "联网探测", "原始证据")),
+                ):
+                    i18n.set_language(language)
+                    page.btn_reset.click()
+                    prompt = confirm.setText.call_args.args[0]
+                    assert all(phrase in prompt for phrase in phrases)
+                    confirm.setDefaultButton.assert_called_with(QMessageBox.StandardButton.No)
+                    assert not any(prefs.get_bool(flag) for flag in protected_flags)
+                    assert atomic_write.call_count == before_cancel
+                    assert not region_changes
+                i18n.set_language(previous_language)
+
                 confirmed = not case.startswith("cancel")
                 confirm.exec.return_value = (QMessageBox.StandardButton.Yes if confirmed
                                              else QMessageBox.StandardButton.No)
                 page.btn_reset.click()
                 confirm.setDefaultButton.assert_called_with(QMessageBox.StandardButton.No)
+                assert all(prefs.get_bool(flag) is confirmed for flag in protected_flags)
+                assert not prefs.get_bool("check_updates")
                 assert region_changes == (["auto"] if confirmed and region != "auto" else [])
                 runner.busy = False
                 MainWindow._flush_pending_update_check(window)
