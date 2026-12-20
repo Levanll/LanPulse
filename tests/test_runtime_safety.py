@@ -375,6 +375,8 @@ def test_region_change_does_not_publish_old_profile_result(app, tmp_path, monkey
 
 
 def test_opening_settings_never_probes_or_rewrites_preferences(app, tmp_path, monkeypatch):
+    from PySide6.QtCore import Qt
+
     from app.ui.pages.settings import SettingsPage, region_mod
     from core.context import DiagnosticContext
 
@@ -387,12 +389,21 @@ def test_opening_settings_never_probes_or_rewrites_preferences(app, tmp_path, mo
 
     monkeypatch.setattr(region_mod, "detect_region", detect)
     monkeypatch.setattr(pw, "app_data_dir", lambda: str(tmp_path))
-    settings = Settings(str(tmp_path / "prefs.json"), {"backup_keep": 1, "allow_network_probe": "false"})
+    settings = Settings(str(tmp_path / "测试 & 🧪 prefs.json"), {"backup_keep": 1, "allow_network_probe": "false"})
     page = SettingsPage(SimpleNamespace(context=ctx), settings)
     page.refresh_region_hint()
     assert calls and not any(calls)
     assert page.keep_spin.value() == 1
     assert not page.chk_probe.isChecked()
+    path_label = page.path_label
+    assert path_label.textFormat() == Qt.TextFormat.PlainText
+    assert path_label.textInteractionFlags() == (
+        Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.TextSelectableByKeyboard
+    )
+    assert path_label.focusPolicy() == Qt.FocusPolicy.StrongFocus
+    assert not path_label.hasSelectedText()
+    path_label.setSelection(0, len(settings.path.encode("utf-16-le")) // 2)
+    assert path_label.selectedText() == settings.path
     assert not Path(settings.path).exists()
     page.deleteLater()
 
