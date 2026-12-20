@@ -288,6 +288,8 @@ class TestResultRetranslation:
         try:
             i18n.set_language("en")
             page.retranslate()
+            tip = controls["text"].toolTip()
+            assert "excerpts from warnings and critical results" in tip and "HTML or JSON" in tip
             host.show()
             app.processEvents()
             for button in controls.values():
@@ -323,6 +325,8 @@ class TestResultRetranslation:
             i18n.set_language("zh")
             page.retranslate()
             assert app.focusWidget() is controls["text"] and controls["text"].text() == "导出 TXT"
+            tip = controls["text"].toolTip()
+            assert "仅包含异常或严重检测项的证据摘录" in tip and "HTML 或 JSON" in tip
             for fmt in ("text", "html", "json"):
                 controls[fmt].click()
             assert captured == ["json", "text", "html", "json"]

@@ -372,7 +372,8 @@ CATALOG: dict[str, str] = {
     "report.export_confirm.cancel": "Cancel",
     "report.tip_html": "Full HTML report for local viewing or private troubleshooting.",
     "report.tip_json": "Full structured data for local processing or archiving.",
-    "report.tip_text": "Full plain-text report. Redact before sharing.",
+    "report.tip_text": ("With raw evidence enabled, TXT only includes excerpts from warnings and critical results. "
+                        "Use HTML or JSON for evidence from other checks. Redact before sharing."),
     "report.feedback.preview": "Preview redacted feedback summary",
     "report.feedback.hint": "Includes only the LanPulse version, check IDs, and statuses. Nothing is uploaded automatically; you decide whether to share it.",
     "report.feedback.snapshot": "This preview is a snapshot and does not update while open.",
