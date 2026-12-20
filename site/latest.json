@@ -1,7 +1,7 @@
 {
-  "version": "1.6.51",
+  "version": "1.6.52",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "在只读 HOSTS 表格中，Tab 和 Shift+Tab 可移到表格外，方向键仍可选择行。环境摘要现在用文字显示检测状态，不必只靠颜色辨认。检测方式和结果不变。",
-  "notes_en": "In the read-only HOSTS table, Tab and Shift+Tab move focus out of the table. Arrow keys still select rows. The environment summary now labels check statuses in text, so color is no longer the only cue. Checks and outcomes are unchanged.",
+  "notes_zh": "场景页底部的「诊断详情」直接打开最近一次体检的结果，不再启动新的体检。复检期间「一键修复」保持禁用。如果复检未启动或被取消，只有仍有当前报告和修复建议时才恢复按钮。修复确认和执行方式不变。",
+  "notes_en": "The Diagnostics button at the bottom of the Scenarios page opens the most recent checkup results without starting another checkup. One-click repair stays disabled while a checkup runs. If a checkup cannot start or is cancelled, the button returns only when the current report still has repair suggestions. Repair confirmation and execution are unchanged.",
   "mandatory": false
 }
