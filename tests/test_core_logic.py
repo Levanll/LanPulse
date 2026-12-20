@@ -551,13 +551,13 @@ class TestReportEscape:
                 set_language(lang)
                 for fmt in ("html", "text", "json"):
                     exporter.export(report, fmt)
-                assert f"<td>{label}</td>" in out["html"]
+                assert f'<th scope="row">{label}</th>' in out["html"]
                 assert label in out["txt"]
                 for raw in ("metric.link_speed", "btn.refresh", "metric.current_adapter",
                             "metric.not_a_real_catalog_key", "original note"):
                     assert raw in out["html"] and raw in out["txt"]
-                assert "<td>metric.current_adapter</td>" not in out["html"]
-                assert "<td>btn.refresh</td>" in out["html"]
+                assert '<th scope="row">metric.current_adapter</th>' not in out["html"]
+                assert '<th scope="row">btn.refresh</th>' in out["html"]
                 assert "&lt;literal&gt;" in out["html"] and "<literal>" not in out["html"]
                 assert "<literal>" in out["txt"]
                 assert out["json"] == expected_json == report.to_json(indent=2)
