@@ -473,8 +473,52 @@ class TestReportEscape:
             assert "报告内容是导出时刻的状态快照" not in output[fmt]
         assert output["json"] == original_json == snapshot.to_json(indent=2)
 
+        self._assert_failed_checks_reported_separately(exporter, monkeypatch)
         self._assert_human_metric_labels_preserve_raw_fields(tmp_path, monkeypatch)
         self._assert_default_report_paths_do_not_overwrite(monkeypatch)
+
+    def _assert_failed_checks_reported_separately(self, exporter, monkeypatch):
+        from types import SimpleNamespace
+
+        from app import report as export_module
+        from core.registry import run_check
+
+        def raise_synthetic(_context):
+            raise RuntimeError("fixture check did not complete")
+
+        failed = run_check(SimpleNamespace(
+            check_id="fixture-failed", title="Failed sample", category="Fixture", run=raise_synthetic,
+        ), None)
+        assert failed.severity is Severity.SKIP and failed.failed
+        results = [
+            failed,
+            CheckResult(check_id="fixture-skipped", title="Skipped sample", category="Fixture",
+                        severity=Severity.SKIP),
+            CheckResult(check_id="fixture-ok", title="Evaluated sample", category="Fixture",
+                        severity=Severity.OK),
+            CheckResult(check_id="fixture-ungraded", title="Unavailable sample", category="Fixture",
+                        severity=Severity.WARN, error="fixture grade unavailable"),
+        ]
+        report = DiagnosticReport(results=results)
+        original = report.to_json(indent=2)
+        out = {}
+        monkeypatch.setattr(export_module.pw, "atomic_write", out.__setitem__)
+        for fmt in ("html", "text", "json"):
+            exporter.export(report, fmt)
+
+        html_body, text_body = out["html"], out["txt"]
+        assert "已评估 1 项 · 未评估 3 项" in html_body and "已评估 1 项 · 未评估 3 项" in text_body
+        assert "100 / 100（仅基于已评估检查项）" in text_body
+        assert "<b>1</b><span>跳过</span>" in html_body
+        assert "<b>2</b><span>执行失败</span>" in html_body
+        assert "<b>0</b><span>异常</span>" in html_body
+        assert "异常 0 | 严重 0 | 跳过 1 | 执行失败 2" in text_body
+        assert "[1] 执行失败 | Failed sample" in text_body
+        assert "[2] 跳过 | Skipped sample" in text_body
+        assert "[4] 执行失败 | Unavailable sample" in text_body
+        assert '执行失败</span>' in html_body and "fixture check did not complete" in html_body
+        assert "fixture check did not complete" in text_body
+        assert out["json"] == original == report.to_json(indent=2)
 
     def _assert_default_report_paths_do_not_overwrite(self, monkeypatch):
         import ntpath
