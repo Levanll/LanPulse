@@ -481,21 +481,37 @@ class TestReportEscape:
         from types import SimpleNamespace
 
         from app import report as export_module
-        from core.registry import run_check
+        from core import registry
 
         def raise_synthetic(_context):
             raise RuntimeError("fixture check did not complete")
 
-        failed = run_check(SimpleNamespace(
-            check_id="fixture-failed", title="Failed sample", category="Fixture", run=raise_synthetic,
-        ), None)
+        synthetic_ok = CheckResult(
+            check_id="fixture-ok", title="Evaluated sample", category="Fixture", severity=Severity.OK,
+        )
+        wall_steps = iter((100, 90, 90, 135))
+        monotonic_steps = iter((1_000_000_000, 1_125_500_000, 2_000_000_000, 2_019_900_000))
+        with monkeypatch.context() as clock:
+            clock.setattr(registry, "time", SimpleNamespace(
+                time=lambda: next(wall_steps), monotonic_ns=lambda: next(monotonic_steps),
+            ))
+            failed = registry.run_check(SimpleNamespace(
+                check_id="fixture-failed", title="Failed sample", category="Fixture", run=raise_synthetic,
+            ), None)
+            ok = registry.run_check(SimpleNamespace(
+                check_id="fixture-ok", title="Evaluated sample", category="Fixture",
+                run=lambda _context: synthetic_ok,
+            ), None)
+            assert failed.duration_ms == 125 and type(failed.duration_ms) is int
+            assert ok is synthetic_ok and ok.duration_ms == 19 and type(ok.duration_ms) is int
+            assert next(wall_steps) == 100
         assert failed.severity is Severity.SKIP and failed.failed
+        assert "RuntimeError: fixture check did not complete" in failed.error
         results = [
             failed,
             CheckResult(check_id="fixture-skipped", title="Skipped sample", category="Fixture",
                         severity=Severity.SKIP),
-            CheckResult(check_id="fixture-ok", title="Evaluated sample", category="Fixture",
-                        severity=Severity.OK),
+            ok,
             CheckResult(check_id="fixture-ungraded", title="Unavailable sample", category="Fixture",
                         severity=Severity.WARN, error="fixture grade unavailable"),
         ]
@@ -507,6 +523,7 @@ class TestReportEscape:
             exporter.export(report, fmt)
 
         html_body, text_body = out["html"], out["txt"]
+        assert "fixture-failed · 125 ms" in html_body and "fixture-ok · 19 ms" in html_body
         assert "已评估 1 项 · 未评估 3 项" in html_body and "已评估 1 项 · 未评估 3 项" in text_body
         assert "100 / 100（仅基于已评估检查项）" in text_body
         assert "<b>1</b><span>跳过</span>" in html_body
