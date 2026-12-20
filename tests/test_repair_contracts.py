@@ -307,7 +307,7 @@ class TestRefreshAdaptersContract:
         assert ctx.refresh_adapters() is recovered
         assert ctx.adapters is recovered and collect.call_count == 4
 
-    def test_missing_method_is_tolerated(self, tmp_path):
+    def test_missing_method_is_tolerated(self, tmp_path, monkeypatch):
         """没有 refresh_adapters 的轻量 ctx（测试替身）应当被放过。"""
         from core.backup import BackupStore
         from core.repair.engine import RepairEngine, RepairPlan
@@ -320,6 +320,93 @@ class TestRefreshAdaptersContract:
         eng = RepairEngine(store=BackupStore(root=str(tmp_path / "bk")), dry_run=True)
         # 不应抛异常
         eng.execute(RepairPlan(action_ids=[]), _Bare())
+        _assert_dry_run_plan_coverage(monkeypatch)
+
+
+def _assert_dry_run_plan_coverage(monkeypatch):
+    from types import SimpleNamespace
+
+    from app.ui import main_window
+    from core.i18n import get_language, set_language, t
+    from core.repair import engine
+
+    dialogs = []
+    saved = []
+    unexpected = []
+
+    def fail(*args, **kwargs):
+        unexpected.append((args, kwargs))
+        raise AssertionError("dry-run must not apply or verify an action")
+
+    def backup(store, session, ctx):
+        if ctx.abort:
+            raise OSError("synthetic backup failure")
+
+    def record(kind):
+        return lambda _parent, title, body: dialogs.append((kind, title, body))
+
+    action = SimpleNamespace(backup=backup, apply=fail, verify=fail)
+    monkeypatch.setattr(engine, "REGISTRY", SimpleNamespace(get=lambda *_: action))
+    monkeypatch.setattr(engine, "pw", SimpleNamespace(now=lambda: 0))
+    monkeypatch.setattr(main_window, "QMessageBox", SimpleNamespace(
+        information=record("info"), warning=record("warning"),
+    ))
+    store = SimpleNamespace(
+        begin=lambda **_: SimpleNamespace(session_id="synthetic", path="", items=[]),
+        save=saved.append,
+    )
+    runner = engine.RepairEngine(store, dry_run=True)
+    window = SimpleNamespace(
+        repair_page=SimpleNamespace(set_running=lambda *_: None, update_result=lambda *_: None),
+        backup_page=SimpleNamespace(refresh=lambda: None),
+    )
+
+    previous = get_language()
+    try:
+        for language in ("en", "zh"):
+            set_language(language)
+            for planned, skipped in ((0, 0), (0, 2), (1, 0), (1, 2)):
+                plan = engine.RepairPlan(
+                    action_ids=["synthetic-action"] if planned else [],
+                    skipped_action_ids=[f"synthetic-skipped-{i}" for i in range(skipped)],
+                )
+                report = runner.execute(plan, SimpleNamespace(abort=False))
+                main_window.MainWindow._render_repair_report(window, report, dry_run=True)
+                kind, title, body = dialogs[-1]
+                assert kind == "info"
+                title_key = "empty_title" if planned == 0 else "title"
+                assert title == t(f"repair.dry_result.{title_key}")
+                lines = [t("repair.dry_result.unchanged")]
+                if planned:
+                    lines.append(t("repair.dry_result.planned", n=planned))
+                else:
+                    lines.append(t("repair.dry_result.empty"))
+                if skipped:
+                    lines.append(t("repair.dry_result.skipped", n=skipped))
+                lines.append(t("repair.dry_result.session", id="synthetic"))
+                assert body == "\n\n".join(lines)
+                assert report.planned_action_count == planned and report.skipped_count == skipped
+                assert "planned_action_count" not in report.to_dict()
+
+            report = engine.RepairReport(dry_run=True)
+            assert report.planned_action_count is None
+            main_window.MainWindow._render_repair_report(window, report, dry_run=True)
+            kind, title, body = dialogs[-1]
+            assert kind == "info" and title == t("repair.dry_result.title")
+            assert body == "\n\n".join((
+                t("repair.dry_result.unchanged"), t("repair.dry_result.unknown"),
+            ))
+    finally:
+        set_language(previous)
+
+    report = runner.execute(engine.RepairPlan(action_ids=["synthetic-action"]),
+                            SimpleNamespace(abort=True))
+    main_window.MainWindow._render_repair_report(window, report, dry_run=True)
+    kind, title, body = dialogs[-1]
+    assert report.aborted and kind == "warning" and title == "演练中止"
+    assert "synthetic backup failure" in body and "可直接点" not in body
+    assert len(saved) == 8 and not unexpected
+
 
 class TestMtuAliasResolution:
     """netsh 别名解析必须整列精确匹配，不能做子串包含。

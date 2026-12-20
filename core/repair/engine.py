@@ -77,6 +77,7 @@ class RepairReport:
     aborted: bool = False
     abort_reason: str = ""
     note: str = ""
+    planned_action_count: int | None = None
 
     @property
     def ok_count(self) -> int:
@@ -407,6 +408,7 @@ class RepairEngine:
         )
         actions = plan.action_ids
         total = len(actions)
+        report.planned_action_count = total
 
         # --- 1) 建会话 -------------------------------------------------
         note = "、".join(actions) if actions else "无动作"
