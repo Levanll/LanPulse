@@ -108,7 +108,74 @@ def test_manifest_fetch_never_follows_redirects(monkeypatch):
     assert update.check_for_update("1.0") is None
 
 
-def test_rejected_update_not_throttled(tmp_path, monkeypatch):
+def _assert_update_consent_keyboard(app, monkeypatch):
+    from PySide6.QtCore import Qt, QTimer
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QMessageBox, QWidget
+
+    from core import i18n
+
+    previous_language = i18n.get_language()
+    original_exec = QMessageBox.exec
+    try:
+        for language in ("en", "zh"):
+            i18n.set_language(language)
+            for choice in ("return", "escape", "explicit-yes"):
+                host = QWidget()
+                host.settings = Mock()
+                host.settings_page = SimpleNamespace(chk_update=Mock())
+                host._run_update_check = Mock()
+                audit = Mock()
+                observed = []
+
+                def test_exec(dialog):
+                    yes = next(button for button in dialog.buttons()
+                               if dialog.buttonRole(button) == QMessageBox.ButtonRole.AcceptRole)
+                    no = next(button for button in dialog.buttons()
+                              if dialog.buttonRole(button) == QMessageBox.ButtonRole.RejectRole)
+
+                    def press():
+                        try:
+                            observed.append((dialog.defaultButton() is no, dialog.escapeButton() is no,
+                                             not yes.autoDefault()))
+                            if choice == "explicit-yes":
+                                QTest.mouseClick(yes, Qt.MouseButton.LeftButton)
+                            else:
+                                key = Qt.Key.Key_Return if choice == "return" else Qt.Key.Key_Escape
+                                QTest.keyClick(dialog.focusWidget() or dialog, key)
+                        finally:
+                            if dialog.isVisible():
+                                dialog.reject()  # Do not hang the suite if a key is ignored.
+
+                    QTimer.singleShot(0, press)
+                    result = original_exec(dialog)
+                    observed.append(dialog.clickedButton() is (yes if choice == "explicit-yes" else no))
+                    return result
+
+                try:
+                    with monkeypatch.context() as isolated:
+                        isolated.setattr(QMessageBox, "exec", test_exec)
+                        isolated.setattr(ui_main, "write_audit", audit)
+                        MainWindow._ask_update_consent(host)
+                    enabled = choice == "explicit-yes"
+                    assert observed == [(True, True, True), True]
+                    host.settings.update.assert_called_once_with({
+                        "check_updates": enabled, "update_prompt_seen": True,
+                    })
+                    host.settings_page.chk_update.setChecked.assert_called_once_with(enabled)
+                    audit.assert_called_once_with(event="settings", target="update_check",
+                                                  detail="on" if enabled else "off", ok=True)
+                    assert host._run_update_check.call_count == int(enabled)
+                finally:
+                    host.close()
+                    host.deleteLater()
+                    app.processEvents()
+    finally:
+        i18n.set_language(previous_language)
+
+
+def test_rejected_update_not_throttled(app, tmp_path, monkeypatch):
+    _assert_update_consent_keyboard(app, monkeypatch)
     window = Mock()
     window.settings = Settings(str(tmp_path / "settings.json"))
     window._runner.busy = False
