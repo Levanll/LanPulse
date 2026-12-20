@@ -92,6 +92,7 @@ class ScenarioPage(QWidget):
     """场景选择页。"""
 
     scenario_chosen = Signal(str)
+    diagnostics_requested = Signal()
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -149,10 +150,10 @@ class ScenarioPage(QWidget):
         self.adv_label.setObjectName("Caption")
         self.adv_label.setWordWrap(True)
         row.addWidget(self.adv_label, 1)
-        self.btn_all = QPushButton("")
-        self.btn_all.setObjectName("Ghost")
-        self.btn_all.clicked.connect(lambda: self.scenario_chosen.emit("full"))
-        row.addWidget(self.btn_all)
+        self.btn_diagnostics = QPushButton("")
+        self.btn_diagnostics.setObjectName("Ghost")
+        self.btn_diagnostics.clicked.connect(self.diagnostics_requested.emit)
+        row.addWidget(self.btn_diagnostics)
         adv.body.addLayout(row)
         lay.addWidget(adv)
         lay.addStretch(1)
@@ -162,7 +163,7 @@ class ScenarioPage(QWidget):
     def retranslate(self) -> None:
         self.intro.setText(t("scenario.intro"))
         self.adv_label.setText(t("scenario.advanced_hint"))
-        self.btn_all.setText(t("scenario.btn_full"))
+        self.btn_diagnostics.setText(t("nav.diagnose"))
         for card in self._cards:
             card.retranslate()
 

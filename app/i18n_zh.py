@@ -1776,8 +1776,7 @@ CATALOG: dict[str, str] = {
     # ---- 场景页 ----
     'scenario.intro': '先选一个最接近你遇到的情况，系统会只跑相关的检查项',
     'scenario.checks_count': '{n} 项检查',
-    'scenario.advanced_hint': '想逐项查看全部检测？用「诊断详情」页可以选择任意单项',
-    'scenario.btn_full': '运行完整体检',
+    'scenario.advanced_hint': '在「诊断详情」中查看最近一次体检的各项结果。',
 
     # ---- 根因分析展示 ----
     'nav.scenario': '场景',
@@ -1837,8 +1836,7 @@ CATALOG: dict[str, str] = {
     'repair.empty_hint': '先做一次网络体检，系统会在这里列出建议的修复项。',
     'scenario.intro': '先选一个最接近你遇到的情况，系统会只跑相关的检查项',
     'scenario.checks_count': '{n} 项检查',
-    'scenario.advanced_hint': '想逐项查看全部检测？用「诊断详情」页可以选择任意单项',
-    'scenario.btn_full': '运行完整体检',
+    'scenario.advanced_hint': '在「诊断详情」中查看最近一次体检的各项结果。',
     'nav.scenario': '场景',
 
     # ---- UI 骨架补充 ----
