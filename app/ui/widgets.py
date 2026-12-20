@@ -9,14 +9,14 @@ import math
 from collections import deque
 
 from PySide6.QtCore import (
-    QEasingCurve, QPropertyAnimation, QRectF, Qt, Property, QTimer, Signal,
+    QEasingCurve, QPropertyAnimation, QRectF, QSize, Qt, Property, QTimer, Signal,
 )
 from PySide6.QtGui import (
     QBrush, QColor, QConicalGradient, QFont, QLinearGradient, QPainter, QPainterPath,
     QPen, QRadialGradient,
 )
 from PySide6.QtWidgets import (
-    QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget,
+    QFrame, QGraphicsDropShadowEffect, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from core.i18n import t
@@ -394,16 +394,19 @@ class Toast(QLabel):
         self._timer.start(msec)
 
 
-class ModuleCard(QFrame):
-    """左侧导航卡 / 功能入口卡：标题 + 说明 + 可点击。"""
-
-    clicked = Signal()
+class ModuleCard(QPushButton):
+    """功能入口卡：标题 + 说明 + 原生按钮交互。"""
 
     def __init__(self, title: str, desc: str, icon: str = "◆",
                  accent: str = T.ACCENT, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("Card")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setAutoDefault(False)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        self.setAccessibleName(title)
+        self.setAccessibleDescription(desc)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(14, 12, 14, 12)
         lay.setSpacing(12)
@@ -433,10 +436,14 @@ class ModuleCard(QFrame):
         arrow.setStyleSheet(f"color:{T.TEXT_FAINT}; font-size:14pt;")
         lay.addWidget(arrow)
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.clicked.emit()
-        super().mouseReleaseEvent(event)
+        for label in (badge, t, d, arrow):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return self.layout().totalSizeHint()
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self.layout().totalMinimumSize()
 
 
 def hline() -> Divider:
