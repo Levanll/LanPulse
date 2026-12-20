@@ -362,7 +362,8 @@ CATALOG: dict[str, str] = {
     "report.not_yet": "No checkup yet",
     "report.export_confirm.title": "Save full report?",
     "report.export_confirm.message": "Full reports may include hostnames and network configuration. "
-                                     "The file is saved locally. For public feedback, use the redacted summary instead.",
+                                     "LanPulse does not upload the file. If the save folder is synced or backed up, "
+                                     "that service may still copy it. For public feedback, use the redacted summary instead.",
     "report.export_confirm.save": "Save full report",
     "report.export_confirm.historical": "This report is from an earlier checkup and may not reflect current settings. "
                                         "For a current report, run another checkup.",
