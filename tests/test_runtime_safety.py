@@ -956,6 +956,11 @@ def _assert_localized_busy_close_dialog(monkeypatch):
 def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, monkeypatch):
     _assert_localized_busy_close_dialog(monkeypatch)
     _assert_action_buttons_show_keyboard_focus(app)
+    for kind in ("repair", "dryrun"):
+        path = tmp_path / kind
+        path.mkdir()
+        with monkeypatch.context() as isolated:
+            _assert_dashboard_reopen_keeps_running_repair_plan_locked(app, path, isolated, kind)
     from app.ui import main_window as ui
     from PySide6.QtWidgets import QMessageBox
 
@@ -1194,3 +1199,60 @@ def _assert_localized_window_accessibility(window):
     finally:
         i18n.set_language(previous_language)
         window.retranslate()
+
+
+def _assert_dashboard_reopen_keeps_running_repair_plan_locked(app, tmp_path, monkeypatch, kind):
+    monkeypatch.setattr(pw, "app_data_dir", lambda: str(tmp_path))
+    monkeypatch.setattr(ui_main.HostsPage, "reload", lambda self: None)
+    monkeypatch.setattr(ui_main.MainWindow, "_maybe_check_updates", lambda self: None)
+    prefs = Settings(str(tmp_path / "prefs.json"), {"auto_scan_on_start": False})
+    state = state_mod.AppState(settings=prefs)
+    window = MainWindow(state, settings=prefs)
+    state.report = object()
+    suggested = Mock(return_value=(["firewall.ensure_enabled", "netbios.disable_public"], {}))
+    monkeypatch.setattr(window, "_suggested_with_params", suggested)
+    runner = SimpleNamespace(busy=False, run=Mock())
+    window._runner = runner
+    requested = Mock()
+    page = window.repair_page
+    page.request_execute.connect(requested)
+    try:
+        window.switch_page(window.PAGE_OVERVIEW)
+        button = window.dashboard.btn_fix
+        button.setEnabled(True)
+        button.click()
+        assert window.stack.currentWidget() is page
+        suggested.assert_called_once_with()
+        rows = tuple(page._rows.values())
+        assert len(rows) == 2
+        rows[0].check.setChecked(False)
+        assert page.selected_ids() == ["netbios.disable_public"]
+
+        runner.busy = True
+        window._pending_kind = kind
+        page.set_running(True, "synthetic progress")
+        page.set_progress(1, 2, "synthetic halfway")
+        window._nav_buttons[window.PAGE_OVERVIEW].click()
+        assert window.stack.currentWidget() is window.dashboard
+        button.click()
+
+        assert window.stack.currentWidget() is page
+        assert tuple(page._rows.values()) == rows
+        assert page.selected_ids() == ["netbios.disable_public"]
+        assert page.progress.value() == 50 and page.phase_label.text() == "synthetic halfway"
+        assert not page.btn_run.isEnabled() and not page.btn_dry.isEnabled()
+        assert all(not row.check.isEnabled() for row in rows)
+        suggested.assert_called_once_with()
+        requested.assert_not_called()
+        runner.run.assert_not_called()
+
+        runner.busy = False
+        window._pending_kind = ""
+        page.set_running(False)
+        assert page.btn_run.isEnabled() and page.btn_dry.isEnabled()
+        window._nav_buttons[window.PAGE_OVERVIEW].click()
+        button.click()
+        assert suggested.call_count == 2
+        assert tuple(page._rows.values()) != rows
+    finally:
+        window.deleteLater()

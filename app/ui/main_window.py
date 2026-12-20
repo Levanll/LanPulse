@@ -583,7 +583,11 @@ class MainWindow(QMainWindow):
 
         不能只做 switch_page——那会显示上一次遗留的勾选状态，
         用户可能对早已不存在的动作点下执行。
+        正在修复或演练时只打开当前任务，不重建已锁定的计划。
         """
+        if self._runner.busy and self._pending_kind in ("repair", "dryrun"):
+            self.switch_page(self.PAGE_REPAIR)
+            return
         if self.state.report is None:
             self.toast.show_message("请先完成一次网络体检")
             return
