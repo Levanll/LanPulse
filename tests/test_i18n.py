@@ -118,6 +118,61 @@ class TestResultRetranslation:
         self._check_backup_language_switch(monkeypatch)
         self._check_manual_backup_completion_feedback(monkeypatch)
         self._check_backup_keyboard_tab_preserves_selection(monkeypatch)
+        self._check_environment_status_text()
+
+    def _check_environment_status_text(self):
+        from types import SimpleNamespace
+
+        from PySide6.QtGui import QAccessible
+        from PySide6.QtTest import QTest
+        from PySide6.QtCore import Qt
+        from PySide6.QtWidgets import QApplication, QDialogButtonBox, QLabel
+
+        from app.ui.main_window import _EnvDialog
+        from app.ui.theme import T
+
+        app = QApplication.instance() or QApplication(["env-status-text", "-platform", "offscreen"])
+        before = i18n.get_language()
+        values = ("ok", "warn", "critical", "unrecognized")
+        checks = [
+            SimpleNamespace(name=f"synthetic {n}", severity=severity, detail="same synthetic detail",
+                            ok=severity == "ok", fix_hint="synthetic hint" if n == 1 else "")
+            for n, severity in enumerate(values)
+        ]
+        try:
+            for locale in ("zh", "en"):
+                i18n.set_language(locale)
+                dialog = _EnvDialog(checks)
+                dialog.show()
+                try:
+                    app.processEvents()
+                    widths = []
+                    for index, severity in enumerate(values):
+                        exact_name = f"synthetic {index}"
+                        [label] = [label for label in dialog.findChildren(QLabel) if label.text() == exact_name]
+                        layout = label.parentWidget().layout()
+                        status = layout.itemAt(0).widget()
+                        detail = layout.itemAt(2).widget()
+                        expected = i18n.t(f"sev.{severity}") if severity != "unrecognized" else i18n.t("common.unknown")
+                        assert status.isVisible() and status.text() == expected
+                        interface = QAccessible.queryAccessibleInterface(status)
+                        assert interface.text(QAccessible.Text.Name) == expected
+                        colors = (T.ACCENT, T.WARN, T.DANGER, T.TEXT_FAINT)
+                        assert status.styleSheet() == f"color:{colors[index]};"
+                        assert status.width() >= status.fontMetrics().horizontalAdvance(expected)
+                        widths.append(status.width())
+                        assert detail.text() == "same synthetic detail"
+                    assert len(set(widths)) == 1
+                    assert any("synthetic hint" in label.text() for label in dialog.findChildren(QLabel))
+                    close = dialog.findChild(QDialogButtonBox).button(QDialogButtonBox.StandardButton.Close)
+                    QTest.mouseClick(close, Qt.MouseButton.LeftButton)
+                    assert not dialog.isVisible()
+                finally:
+                    dialog.close()
+                    dialog.deleteLater()
+                    app.processEvents()
+        finally:
+            i18n.set_language(before)
 
     def _check_export_audit_write_failure(self, monkeypatch):
         from types import SimpleNamespace
