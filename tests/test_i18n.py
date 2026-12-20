@@ -1023,6 +1023,22 @@ class TestResultRetranslation:
             QTest.keyClick(page.table, Qt.Key.Key_Tab)
             assert page._current_session() is sessions[1]
             assert app.focusWidget() is page.detail and "fixture-note-1" in page.detail.toPlainText()
+            original_language = i18n.get_language()
+            try:
+                for language in ("en", "zh"):
+                    i18n.set_language(language)
+                    page.retranslate()
+                    assert app.focusWidget() is page.detail and page._current_session() is sessions[1]
+                    assert page.detail.isReadOnly()
+                    QTest.keyClick(page.detail, Qt.Key.Key_Home, Qt.KeyboardModifier.ControlModifier)
+                    QTest.keyClick(
+                        page.detail, Qt.Key.Key_End,
+                        Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier,
+                    )
+                    assert "fixture-note-1" in page.detail.textCursor().selectedText()
+            finally:
+                i18n.set_language(original_language)
+                page.retranslate()
             QTest.keyClick(page.detail, Qt.Key.Key_Tab)
             assert app.focusWidget() is page.btn_rollback
             assert page._current_session() is sessions[1]

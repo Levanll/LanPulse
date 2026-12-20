@@ -85,6 +85,9 @@ class BackupPage(QWidget):
         self.detail_title = self._title(t("backup.pick_hint"))
         panel.body.addWidget(self.detail_title)
         self.detail = QTextBrowser()
+        self.detail.setTextInteractionFlags(
+            self.detail.textInteractionFlags() | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
         self.detail.setStyleSheet(
             f"QTextBrowser{{background:rgba(9,14,23,0.65);border:1px solid {T.LINE_SOFT};"
             f"border-radius:8px;padding:10px;font-size:9.5pt;}}"
