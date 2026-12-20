@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import stat
 import threading
 import time
 from logging.handlers import RotatingFileHandler
@@ -88,10 +89,14 @@ def write_audit(
 def read_audit(limit: int = 200) -> list[dict[str, Any]]:
     """读取最近 N 条审计记录（新的在前）。文件不存在时返回空列表。"""
     path = audit_path()
-    if not os.path.isfile(path):
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            return []
+        fh = open(path, "r", encoding="utf-8", errors="replace")
+    except FileNotFoundError:
         return []
     out: list[dict[str, Any]] = []
-    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+    with fh:
         for line in fh:
             line = line.strip()
             if not line:
