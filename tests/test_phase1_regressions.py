@@ -296,8 +296,55 @@ def test_repair_confirmation_guards_direct_cancel_and_changed_page_plan(monkeypa
     window._execute_ids(["hosts.clean_bad_lines"])
     assert confirm.call_count == 3
     window._do_execute.assert_not_called()
+    _check_repair_checkbox_accessible_names()
     _check_repair_page_confirmation_requires_the_same_plan(monkeypatch)
 
+
+def _check_repair_checkbox_accessible_names():
+    from PySide6.QtCore import QObject, Qt, Signal
+    from PySide6.QtGui import QAccessible
+    from PySide6.QtTest import QSignalSpy, QTest
+    from PySide6.QtWidgets import QApplication
+
+    from app.ui.pages.repair import RepairPage
+    from core import i18n
+
+    class State(QObject):
+        report_changed = Signal(object)
+        report_historical = False
+
+    app = QApplication.instance() or QApplication(["repair-checkbox-test", "-platform", "offscreen"])
+    state = State()
+    page = RepairPage(state)
+    ids = ("dns.flush_cache", "tcp.autotuning")
+    requests = QSignalSpy(page.request_execute)
+    original = i18n.get_language()
+    page.resize(1100, 800)
+    page.show()
+    try:
+        for language in ("en", "zh"):
+            i18n.set_language(language)
+            page.show_actions(list(ids))
+            rows = [page._rows[aid] for aid in ids]
+            for aid, row in zip(ids, rows):
+                accessible = QAccessible.queryAccessibleInterface(row.check)
+                assert accessible.role() == QAccessible.Role.CheckBox
+                assert accessible.text(QAccessible.Text.Name) == row.title.text() == i18n.t(f"action.{aid}.title")
+                assert not row.check.text()
+            assert rows[0].title.text() != rows[1].title.text()
+            before = [row.check.isChecked() for row in rows]
+            rows[0].check.setFocus()
+            app.processEvents()
+            QTest.keyClick(rows[0].check, Qt.Key.Key_Tab)
+            assert app.focusWidget() is rows[1].check
+            QTest.keyClick(rows[1].check, Qt.Key.Key_Space)
+            assert [row.check.isChecked() for row in rows] == [before[0], not before[1]]
+            assert requests.count() == 0
+    finally:
+        page.close()
+        page.deleteLater()
+        app.processEvents()
+        i18n.set_language(original)
 
 def _check_repair_page_confirmation_requires_the_same_plan(monkeypatch):
     from PySide6.QtCore import QObject, QTimer, Signal

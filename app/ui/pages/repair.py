@@ -158,6 +158,7 @@ class ActionRow(QWidget):
         self.check = QCheckBox()
         self.check.setChecked(meta.default_selected)
         self.check.setToolTip(meta.description)
+        self.check.setAccessibleName(meta.title)
         lay.addWidget(self.check, 0, Qt.AlignmentFlag.AlignTop)
 
         body = QVBoxLayout()
