@@ -22,7 +22,8 @@ def test_scenario_cards_are_reachable_and_only_deliberate_activation_emits():
         app.processEvents()
         first, second = page._cards[:2]
         spy = QSignalSpy(page.scenario_chosen)
-        page.btn_all.setFocus()
+        page.btn_diagnostics.setFocus()
+        assert page.btn_diagnostics.hasFocus()
         for _ in range(12):
             QTest.keyClick(app.focusWidget(), Qt.Key.Key_Tab)
             if first.hasFocus():
@@ -56,6 +57,29 @@ def test_scenario_cards_are_reachable_and_only_deliberate_activation_emits():
         QTest.keyClick(second, Qt.Key.Key_Space)
         QTest.mouseClick(second, Qt.MouseButton.LeftButton, pos=position)
         assert spy.count() == 3
+
+        diagnostic_spy = QSignalSpy(page.diagnostics_requested)
+        assert diagnostic_spy.count() == 0
+        for index, lang in enumerate(("zh", "en"), start=1):
+            i18n.set_language(lang)
+            page.retranslate()
+            button = page.btn_diagnostics
+            assert QAccessible.queryAccessibleInterface(button).text(
+                QAccessible.Text.Name
+            ) == i18n.t("nav.diagnose")
+            button.setFocus()
+            assert button.hasFocus()
+            QTest.keyClick(button, Qt.Key.Key_Space)
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton, pos=button.rect().center())
+            assert diagnostic_spy.count() == 2 * index
+            assert spy.count() == 3
+
+        full = next(card for card in page._cards if card.scenario.scenario_id == "full")
+        full.setFocus()
+        assert full.hasFocus()
+        QTest.keyClick(full, Qt.Key.Key_Space)
+        assert spy.count() == 4 and spy.at(3) == ["full"]
+        assert diagnostic_spy.count() == 4
     finally:
         i18n.set_language(previous)
         if page is not None:

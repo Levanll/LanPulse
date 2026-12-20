@@ -313,6 +313,9 @@ class MainWindow(QMainWindow):
         self.settings_page.request_open_data_dir.connect(self._open_data_dir)
 
         self.scenario_page.scenario_chosen.connect(self._on_scenario_chosen)
+        self.scenario_page.diagnostics_requested.connect(
+            lambda: self.switch_page(self.PAGE_DIAGNOSE)
+        )
 
         self.state.report_changed.connect(self._on_report_set)
         self.state.report_invalidated.connect(self._on_report_invalidated)

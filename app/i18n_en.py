@@ -1975,8 +1975,7 @@ CATALOG: dict[str, str] = {
     # ---- 场景页 ----
     'scenario.intro': 'Pick whatever matches your situation; only the relevant checks will run',
     'scenario.checks_count': '{n} checks',
-    'scenario.advanced_hint': 'Want every check individually? Use the Diagnostics page',
-    'scenario.btn_full': 'Run full checkup',
+    'scenario.advanced_hint': 'View individual results from the most recent checkup in Diagnostics.',
 
     # ---- 根因分析展示 ----
     'nav.scenario': 'Scenarios',
@@ -2036,8 +2035,7 @@ CATALOG: dict[str, str] = {
     'repair.empty_hint': 'Run a scan first and the suggested fixes will appear here.',
     'scenario.intro': 'Pick whatever matches your situation; only the relevant checks will run',
     'scenario.checks_count': '{n} checks',
-    'scenario.advanced_hint': 'Want every check individually? Use the Diagnostics page',
-    'scenario.btn_full': 'Run full checkup',
+    'scenario.advanced_hint': 'View individual results from the most recent checkup in Diagnostics.',
     'nav.scenario': 'Scenarios',
 
     # ---- UI 骨架补充 ----
