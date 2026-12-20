@@ -1,7 +1,7 @@
 {
-  "version": "1.6.44",
+  "version": "1.6.45",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "报告与日志中的审计记录显示完整日期和时间，便于区分不同年份的记录。详情保留原始时间。修复或演练进行中，从仪表盘重新打开修复页会保留当前选择和进度，操作按钮仍锁定。",
-  "notes_en": "The audit table shows the full date and time, making records from different years easier to distinguish. The detail view retains the original timestamp. Reopening the repair page from the Dashboard during a repair or rehearsal preserves the selection and progress and keeps action controls locked.",
+  "notes_zh": "离线 HTML 报告为指标表提供明确的行与列标题，便于辅助技术把数值与指标名对应。HTML 和文本报告现在分开标明检测执行失败和主动跳过。覆盖统计、健康评分和原始 JSON 不变。",
+  "notes_en": "Offline HTML reports identify row and column headers in metric tables so assistive technology can associate a value with its metric. HTML and text reports now distinguish checks that failed to run from checks intentionally skipped. Coverage, health scores, and raw JSON are unchanged.",
   "mandatory": false
 }
