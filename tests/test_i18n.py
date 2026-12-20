@@ -364,7 +364,7 @@ class TestResultRetranslation:
                             lambda parent, title, message: notices.append((title, message)))
         original_language = i18n.get_language()
         fixture = DiagnosticReport(host="synthetic-private.local", elevated=False)
-        cases = (("en", False), ("en", True), ("zh", True))
+        cases = (("en", False), ("en", True), ("zh", False), ("zh", True))
         try:
             def unexpected_box(*args, **kwargs):
                 raise AssertionError("No report must not open export confirmation")
@@ -405,6 +405,12 @@ class TestResultRetranslation:
                                     message += "\n\n" + i18n.t("report.export_confirm.historical")
                                 assert box.text() == message
                                 assert "synthetic-private.local" not in box.text()
+                                upload_scope, sync_scope = {
+                                    "en": ("LanPulse does not upload the file", "that service may still copy it"),
+                                    "zh": ("LanPulse 不会上传该文件", "相关服务仍可能复制该文件"),
+                                }[language]
+                                assert upload_scope in box.text()
+                                assert sync_scope in box.text()
                                 cancel = box.defaultButton()
                                 assert cancel is box.escapeButton()
                                 assert box.buttonRole(cancel) == QMessageBox.ButtonRole.RejectRole
