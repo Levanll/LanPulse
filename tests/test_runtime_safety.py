@@ -846,7 +846,74 @@ def test_hosts_reload_clears_the_empty_placeholder_span(app, monkeypatch):
     write.assert_not_called()
 
 
+def _assert_localized_busy_close_dialog(monkeypatch):
+    from PySide6.QtGui import QCloseEvent
+    from PySide6.QtWidgets import QMessageBox, QWidget
+    from core.i18n import get_language, set_language, t
+
+    class Surface(QWidget):
+        def __init__(self):
+            super().__init__()
+            self._runner = SimpleNamespace(busy=True, cancel=Mock(return_value=True))
+            self._pending_kind = "scan"
+            self._closing = False
+            self._update_check_pending = True
+            self.toast = SimpleNamespace(show_message=Mock())
+            self._set_status = Mock()
+            self.pt = SimpleNamespace(stop=Mock())
+
+    local = get_language()
+    yes, no = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
+    try:
+        for language in ("en", "zh"):
+            set_language(language)
+            window = Surface()
+            dialogs = []
+
+            def decline(box):
+                dialogs.append(box.windowTitle())
+                assert box.windowTitle() == t("msg.exit_title")
+                assert box.text() == t("msg.exit_body")
+                assert box.standardButtons() == yes | no
+                assert box.button(yes).text() == t("msg.exit_cancel_task")
+                assert box.button(no).text() == t("msg.exit_keep_running")
+                assert box.defaultButton() == box.button(no)
+                return box.standardButton(box.defaultButton())
+
+            with monkeypatch.context() as patch:
+                patch.setattr(QMessageBox, "exec", decline)
+                event = QCloseEvent()
+                MainWindow.closeEvent(window, event)
+                assert not event.isAccepted() and not window._closing
+                assert window.isEnabled() and window._update_check_pending
+                assert len(dialogs) == 1
+                for kind in ("repair", "rollback", "hosts_save", "backup", "dryrun"):
+                    window._pending_kind = kind
+                    event = QCloseEvent()
+                    MainWindow.closeEvent(window, event)
+                    assert not event.isAccepted()
+                    window.toast.show_message.assert_called_with(t("msg.exit_guarded_wait"))
+                assert len(dialogs) == 1
+                window._runner.cancel.assert_not_called()
+                window.pt.stop.assert_not_called()
+                window._set_status.assert_not_called()
+
+                window._pending_kind = "scan"
+                patch.setattr(QMessageBox, "exec", lambda box: yes)
+                event = QCloseEvent()
+                MainWindow.closeEvent(window, event)
+                assert not event.isAccepted() and window._closing
+                assert not window.isEnabled() and not window._update_check_pending
+                window._runner.cancel.assert_called_once_with()
+                window._set_status.assert_called_once_with(t("msg.exit_wait_status"))
+                window.pt.stop.assert_not_called()
+            window.deleteLater()
+    finally:
+        set_language(local)
+
+
 def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, monkeypatch):
+    _assert_localized_busy_close_dialog(monkeypatch)
     _assert_action_buttons_show_keyboard_focus(app)
     from app.ui import main_window as ui
     from PySide6.QtWidgets import QMessageBox
