@@ -651,7 +651,8 @@ def _assert_sidebar_focus_differs_from_selected_state(app):
 
 def test_hosts_discard_restores_edit_toggle(app, monkeypatch):
     from PySide6.QtCore import QObject, Qt, Signal
-    from PySide6.QtTest import QTest
+    from PySide6.QtTest import QSignalSpy, QTest
+    from PySide6.QtWidgets import QLabel
 
     from app.ui.pages.hosts import HostsPage
     from core import i18n, platform_win
@@ -675,6 +676,7 @@ def test_hosts_discard_restores_edit_toggle(app, monkeypatch):
                 page = HostsPage(state)
                 emitted = []
                 page.request_save_text.connect(emitted.append)
+                actions = (QSignalSpy(page.request_clean), QSignalSpy(page.request_restore))
                 page.show()
                 try:
                     app.processEvents()
@@ -685,7 +687,24 @@ def test_hosts_discard_restores_edit_toggle(app, monkeypatch):
                     assert page.btn_edit.text() == exit_text
                     assert page.btn_cancel_edit.text() == discard
                     assert page.btn_save.isEnabled() and not page.btn_reload.isEnabled()
+                    keys = ("hosts.warn", "hosts.tip")
+                    visible_text = {label.text() for label in page.findChildren(QLabel) if label.isVisible()}
+                    assert {i18n.t(key) for key in keys} <= visible_text
+                    labels = (page.edit_warning, page.action_warning)
+                    assert all(label.isVisible() for label in labels)
+                    assert tuple(label.text() for label in labels) == tuple(i18n.t(key) for key in keys)
                     page.editor.setPlainText("synthetic discard draft")
+                    cursor = page.editor.textCursor()
+                    cursor.setPosition(6)
+                    page.editor.setTextCursor(cursor)
+                    for language in (("zh", "en") if lang == "en" else ("en", "zh")):
+                        i18n.set_language(language)
+                        page.retranslate()
+                        assert tuple(label.text() for label in labels) == tuple(i18n.t(key) for key in keys)
+                        assert page.btn_edit.isChecked() and page.editor_panel.isVisible()
+                        assert page.editor.toPlainText() == "synthetic discard draft"
+                        assert page.editor.textCursor().position() == 6
+                    assert all(spy.count() == 0 for spy in actions)
                     QTest.mouseClick(page.btn_cancel_edit, Qt.MouseButton.LeftButton)
                     assert not page.editor_panel.isVisible() and not page.btn_save.isEnabled()
                     assert page.btn_reload.isEnabled()
