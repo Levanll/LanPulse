@@ -472,6 +472,8 @@ CATALOG: dict[str, str] = {
                            "保存前会自动备份当前文件，可在「备份与回滚」中还原。\n"
                            "错误的内容可能导致部分网站无法访问。\n\n是否保存？",
     "msg.backup_done": "已创建备份快照",
+    "msg.backup_empty_title": "未采集到可恢复的项目",
+    "msg.backup_empty_body": "已保留备份记录供查看，但不能用它回滚更改。",
     "msg.hosts_saved": "HOSTS 已保存，原始文件已备份",
     "msg.task_failed_title": "任务失败",
     "msg.task_failed_body": "操作未能完成：\n\n{err}\n\n"
