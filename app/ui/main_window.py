@@ -24,7 +24,7 @@ from core.context import DiagnosticContext
 from core.branding import NAME, NAME_ZH, VERSION
 from core.i18n import t
 from core.scenarios import checks_for, get_scenario
-from core.models import ActionState
+from core.models import ActionState, DiagnosticReport
 from core.repair import engine as repair_engine
 from app.logging_setup import write_audit
 from app.sysutil import WINDOW_TITLE
@@ -43,6 +43,19 @@ from app.ui.widgets import Toast
 from app.ui.worker import TaskRunner
 
 log = logging.getLogger("netpulse.window")
+
+
+def _scan_status_summary(report: DiagnosticReport) -> tuple[int, str, str]:
+    """Use the same assessment coverage and score label in the UI and audit."""
+    evaluated = report.evaluated_count
+    unavailable = len(report.results) - evaluated
+    coverage = t("dashboard.status_coverage", n=evaluated, k=unavailable)
+    if not evaluated:
+        score_label = t("dashboard.status_no_score")
+    else:
+        key = "dashboard.status_partial_score" if unavailable else "dashboard.status_score"
+        score_label = t(key, score=report.score)
+    return evaluated, coverage, score_label
 
 
 class MainWindow(QMainWindow):
@@ -667,16 +680,12 @@ class MainWindow(QMainWindow):
                 f"color:{T.WARN};font-size:9pt;border:1px solid {T.WARN};border-radius:9px;padding:3px 11px;"
             )
             return
-        evaluated = report.evaluated_count
-        unavailable = len(report.results) - evaluated
+        evaluated, coverage, score_label = _scan_status_summary(report)
         if not evaluated:
-            score_label, c = t("dashboard.status_no_score"), T.TEXT_DIM
+            c = T.TEXT_DIM
         else:
-            key = "dashboard.status_partial_score" if unavailable else "dashboard.status_score"
-            score_label = t(key, score=report.score)
             c = T.ACCENT if report.score >= 85 else (T.WARN if report.score >= 60 else T.DANGER)
         self._set_status(score_label)
-        coverage = t("dashboard.status_coverage", n=evaluated, k=unavailable)
         self.status_chip.setToolTip(coverage)
         self.status_chip.setAccessibleDescription(coverage)
         self.status_chip.setStyleSheet(
@@ -694,8 +703,9 @@ class MainWindow(QMainWindow):
 
     def _on_report_set(self, report) -> None:
         self._render_scan_status(report)
+        evaluated, coverage, score_label = _scan_status_summary(report)
         write_audit(event="scan", target="网络体检",
-                    detail=f"{len(report.results)} 项，健康分 {report.score}", ok=True)
+                    detail=f"{coverage} · {score_label}", ok=True if evaluated else None)
 
     # ------------------------------------------------------------------ #
     # 修复

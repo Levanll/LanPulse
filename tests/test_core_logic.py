@@ -1069,7 +1069,7 @@ def _assert_dashboard_scan_buttons(page, state, report):
 
 def _assert_status_score_coverage():
     from types import SimpleNamespace
-    from unittest.mock import patch
+    from unittest.mock import Mock, patch
 
     from app.ui import main_window as ui
     from app.ui.theme import T
@@ -1077,6 +1077,7 @@ def _assert_status_score_coverage():
 
     class Surface:
         _set_status = ui.MainWindow._set_status
+        _render_scan_status = ui.MainWindow._render_scan_status
 
         def __init__(self):
             self.status_chip = self
@@ -1099,6 +1100,8 @@ def _assert_status_score_coverage():
         for language in ("en", "zh"):
             set_language(language)
             for results, key, color in [
+                ([], "dashboard.status_no_score", T.TEXT_DIM),
+                ([_result(Severity.SKIP)], "dashboard.status_no_score", T.TEXT_DIM),
                 ([_result(Severity.SKIP, error="mock timeout")], "dashboard.status_no_score", T.TEXT_DIM),
                 ([_result(Severity.INFO), _result(Severity.SKIP)], "dashboard.status_partial_score", T.ACCENT),
                 ([_result(Severity.OK)], "dashboard.status_score", T.ACCENT),
@@ -1107,11 +1110,17 @@ def _assert_status_score_coverage():
             ]:
                 report = DiagnosticReport(results=results)
                 target = Surface()
-                ui.MainWindow._render_scan_status(target, report)
+                audit = Mock()
+                with patch.object(ui, "write_audit", audit):
+                    ui.MainWindow._on_report_set(target, report)
                 assert target.label == t(key, score=report.score)
                 coverage = t("dashboard.status_coverage", n=report.evaluated_count,
                              k=len(results) - report.evaluated_count)
                 assert target.tooltip == target.description == coverage
+                audit.assert_called_once_with(
+                    event="scan", target="网络体检", detail=f"{coverage} · {target.label}",
+                    ok=True if report.evaluated_count else None,
+                )
                 score_style = target.stylesheet
                 assert f"color:{color};" in score_style and f"border:1px solid {color};" in score_style
 
