@@ -141,13 +141,10 @@ class HostsPage(QWidget):
 
         # 编辑器（默认隐藏）
         editor_panel = Panel()
-        warn = QLabel(
-            "⚠ 直接编辑 HOSTS 存在风险：错误内容可能导致部分网站无法访问。"
-            "保存前会自动备份当前文件，可在「备份与回滚」中还原。"
-        )
-        warn.setWordWrap(True)
-        warn.setStyleSheet(f"color:{T.WARN};font-size:9pt;")
-        editor_panel.body.addWidget(warn)
+        self.edit_warning = QLabel(t("hosts.warn"))
+        self.edit_warning.setWordWrap(True)
+        self.edit_warning.setStyleSheet(f"color:{T.WARN};font-size:9pt;")
+        editor_panel.body.addWidget(self.edit_warning)
         self.editor = QPlainTextEdit()
         self.editor.setObjectName("Editor")
         editor_panel.body.addWidget(self.editor, 1)
@@ -171,13 +168,10 @@ class HostsPage(QWidget):
         bar = Panel()
         brow = QHBoxLayout()
         brow.setSpacing(10)
-        tip = QLabel(
-            "清理只移除「屏蔽」与「劫持」两类记录，其余行原样保留；"
-            "恢复默认会把整个文件替换为系统模板，自定义记录将全部丢失。"
-        )
-        tip.setObjectName("Caption")
-        tip.setWordWrap(True)
-        brow.addWidget(tip, 1)
+        self.action_warning = QLabel(t("hosts.tip"))
+        self.action_warning.setObjectName("Caption")
+        self.action_warning.setWordWrap(True)
+        brow.addWidget(self.action_warning, 1)
         self.btn_clean = QPushButton(t("btn.clean_hosts"))
         self.btn_clean.setObjectName("Ghost")
         self.btn_clean.clicked.connect(self.request_clean)
@@ -190,6 +184,10 @@ class HostsPage(QWidget):
         root.addWidget(bar)
 
     # ------------------------------------------------------------------ #
+    def retranslate(self) -> None:
+        self.edit_warning.setText(t("hosts.warn"))
+        self.action_warning.setText(t("hosts.tip"))
+
     def reload(self) -> None:
         try:
             self._raw = pw.read_text_file(pw.HOSTS_PATH)
