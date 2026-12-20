@@ -1,7 +1,7 @@
 {
-  "version": "1.6.48",
+  "version": "1.6.49",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "系统时钟调整后，诊断耗时不再出现负值或被放大。报告时间戳和评分规则不变。保存报告后可按 Esc 关闭完成提示。只有明确选择「打开」才会打开文件所在位置。",
-  "notes_en": "Diagnostic durations no longer become negative or inflated when the system clock changes. Report timestamps and scoring are unchanged. Press Esc to dismiss the report export confirmation. The file location opens only when you explicitly choose Open.",
+  "notes_zh": "DNS 配置页用中性色标记服务商和自定义地址，不再用红绿暗示解析器好坏。实际诊断状态不变。TXT 导出提示说明：启用原始证据时，TXT 仅含异常或严重检测项的证据摘录。其他检测项可查看 HTML 或 JSON，分享前仍需脱敏。",
+  "notes_en": "The DNS configuration page uses a neutral color for provider names and custom resolvers. These labels no longer suggest DNS health; the diagnostic result is unchanged. The TXT export tooltip explains that, when raw evidence is enabled, TXT includes only excerpts from warning or critical checks. Use HTML or JSON for other checks, and redact before sharing.",
   "mandatory": false
 }
