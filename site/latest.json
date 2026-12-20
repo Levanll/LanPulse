@@ -1,7 +1,7 @@
 {
-  "version": "1.6.38",
+  "version": "1.6.39",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "备份列表中按 Tab 或 Shift+Tab 移动焦点时，不再切换已选备份。方向键仍可更换选择。概览上的 DNS、HOSTS、备份和报告入口可用 Tab 聚焦、空格打开。入口只切换页面，不执行扫描或修复。审计列表可以用 Tab 进入当前记录的只读 JSON 详情，不会改选记录；详情支持键盘选取文本。",
-  "notes_en": "Tab and Shift+Tab move focus without changing the selected backup. Arrow keys still move the selection. Use Tab and Space to open the Overview shortcuts for DNS, HOSTS, backups and reports. The shortcuts only navigate; they do not scan or repair. Tab opens the current audit record’s read-only JSON details without changing the selected record. Use the keyboard to select text in the details.",
+  "notes_zh": "脱敏反馈预览说明打开后不会刷新；来自较早体检的结果会标为历史。复制到剪贴板的摘要不变。普通权限报告只说明运行权限，未评估数量仍按实际结果单独显示。因检测范围或运行权限无法对比两次体检时，报告会说明哪些已记录的条件不同，或说明缺少范围记录，不展示原始设置值。",
+  "notes_en": "The redacted feedback preview explains that it does not update while open and flags results from a previous checkup. The copied summary is unchanged. The non-admin report note now describes privileges only. The unavailable count still reflects the actual results. When checkup scope or privileges prevent a before/after comparison, the report identifies which recorded conditions differ or says that scope was not recorded, without showing raw settings.",
   "mandatory": false
 }
