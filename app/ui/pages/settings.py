@@ -212,6 +212,12 @@ class SettingsPage(QWidget):
         dm.addWidget(btn_row)
 
         self.path_label = QLabel(self.settings.path)
+        self.path_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.path_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.TextSelectableByKeyboard
+        )
+        self.path_label.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.path_label.setFont(mono_font(8))
         self.path_label.setStyleSheet(f"color:{T.TEXT_FAINT};")
         self.path_label.setWordWrap(True)
