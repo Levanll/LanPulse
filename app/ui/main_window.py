@@ -1020,13 +1020,21 @@ class MainWindow(QMainWindow):
                     f"{getattr(report, 'abort_reason', '') or '未知错误'}"
                 )
             else:
-                QMessageBox.information(
-                    self, "演练完成",
-                    f"演练未修改任何系统设置。\n\n"
-                    f"已创建备份会话：{report.session_id}\n"
-                    f"{getattr(report, 'note', '') or '全部选中动作已通过备份阶段校验。'}\n\n"
-                    f"确认无误后可直接点「执行修复」。"
-                )
+                planned = getattr(report, "planned_action_count", None)
+                title = t("repair.dry_result.title")
+                lines = [t("repair.dry_result.unchanged")]
+                if planned == 0:
+                    title = t("repair.dry_result.empty_title")
+                    lines.append(t("repair.dry_result.empty"))
+                elif planned is None:
+                    lines.append(t("repair.dry_result.unknown"))
+                else:
+                    lines.append(t("repair.dry_result.planned", n=planned))
+                if report.skipped_count:
+                    lines.append(t("repair.dry_result.skipped", n=report.skipped_count))
+                if report.session_id:
+                    lines.append(t("repair.dry_result.session", id=report.session_id))
+                QMessageBox.information(self, title, "\n\n".join(lines))
             return
 
         ok = report.ok_count
