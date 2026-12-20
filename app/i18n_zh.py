@@ -500,7 +500,11 @@ CATALOG: dict[str, str] = {
     "msg.env_title": "环境自检",
     "msg.env_heading": "运行环境自检",
     "msg.exit_title": "任务进行中",
-    "msg.exit_body": "仍有任务在执行，立即退出可能中断系统修改并留下未完成的配置。\n\n确定退出？",
+    "msg.exit_body": "是否取消当前任务并退出？正在进行的探测可能需要等待结束或超时。",
+    "msg.exit_cancel_task": "取消任务并退出",
+    "msg.exit_keep_running": "继续运行",
+    "msg.exit_guarded_wait": "请等待当前任务结束后再关闭窗口。",
+    "msg.exit_wait_status": "正在等待当前任务结束…",
     "msg.no_report": "还没有体检结果，先做一次体检",
 
     "err.open_failed": "无法打开文件",

@@ -1101,7 +1101,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:  # noqa: N802
         if self._runner.busy and self._pending_kind in ("repair", "rollback", "hosts_save", "backup", "dryrun"):
             event.ignore()
-            self.toast.show_message("请等待备份、修复或回滚完成后再关闭窗口")
+            self.toast.show_message(t("msg.exit_guarded_wait"))
             return
         if self._runner.busy:
             event.ignore()
@@ -1109,9 +1109,11 @@ class MainWindow(QMainWindow):
                 return
             # 对话框有嵌套事件循环，任务可能在用户选择前自然结束。
             box = QMessageBox(self)
-            box.setWindowTitle("任务进行中")
-            box.setText("是否取消当前任务并退出？正在进行的探测可能需要等待超时。")
+            box.setWindowTitle(t("msg.exit_title"))
+            box.setText(t("msg.exit_body"))
             box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            box.button(QMessageBox.StandardButton.Yes).setText(t("msg.exit_cancel_task"))
+            box.button(QMessageBox.StandardButton.No).setText(t("msg.exit_keep_running"))
             box.setDefaultButton(QMessageBox.StandardButton.No)
             if box.exec() != QMessageBox.StandardButton.Yes:
                 return
@@ -1120,7 +1122,7 @@ class MainWindow(QMainWindow):
                     self._closing = True
                     self._update_check_pending = False
                     self.setEnabled(False)
-                    self._set_status("正在等待当前任务结束…")
+                    self._set_status(t("msg.exit_wait_status"))
                 return
         self._closing = True
         self.pt.stop()

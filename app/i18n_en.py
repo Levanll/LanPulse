@@ -536,8 +536,11 @@ CATALOG: dict[str, str] = {
     "msg.env_title": "Environment check",
     "msg.env_heading": "Runtime environment check",
     "msg.exit_title": "Task in progress",
-    "msg.exit_body": "A task is still running. Quitting now may interrupt a system change and "
-                     "leave a half-applied configuration behind.\n\nQuit anyway?",
+    "msg.exit_body": "Cancel the current task and exit? An in-progress check may have to finish or time out.",
+    "msg.exit_cancel_task": "Cancel task and exit",
+    "msg.exit_keep_running": "Keep running",
+    "msg.exit_guarded_wait": "Wait for the current task to finish before closing this window.",
+    "msg.exit_wait_status": "Waiting for the current task to finish…",
     "msg.no_report": "No checkup result yet — run one first",
 
     "err.open_failed": "Cannot open the file",
