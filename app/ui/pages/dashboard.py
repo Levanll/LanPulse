@@ -32,6 +32,7 @@ class DashboardPage(QWidget):
         super().__init__(parent)
         self.state = state
         self._last_report: DiagnosticReport | None = None
+        self._busy = False
         self._build()
         self.state.report_changed.connect(self.on_report)
 
@@ -144,8 +145,11 @@ class DashboardPage(QWidget):
     def set_busy(self, busy: bool) -> None:
         self.btn_scan.setEnabled(not busy)
         self.btn_scan.setText(t("dashboard.scanning") if busy else t("btn.scan"))
-        if busy:
-            self.btn_fix.setEnabled(False)
+        self._busy = busy
+        self._sync_fix_availability()
+
+    def _sync_fix_availability(self) -> None:
+        self.btn_fix.setEnabled(not self._busy and bool(self.state.suggested_actions()))
 
     # ------------------------------------------------------------------ #
     def retranslate(self) -> None:
@@ -174,7 +178,7 @@ class DashboardPage(QWidget):
     def on_report(self, report: DiagnosticReport) -> None:
         self._last_report = report
         self._render_report(report)
-        self.btn_fix.setEnabled(bool(self.state.suggested_actions()))
+        self._sync_fix_availability()
 
     def _render_report(self, report: DiagnosticReport) -> None:
         sev = report.overall
