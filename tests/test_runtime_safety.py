@@ -128,7 +128,7 @@ def _assert_update_consent_keyboard(app, monkeypatch):
                 audit = Mock()
                 observed = []
 
-                def test_exec(dialog):
+                def run_consent_dialog(dialog):
                     yes = next(button for button in dialog.buttons()
                                if dialog.buttonRole(button) == QMessageBox.ButtonRole.AcceptRole)
                     no = next(button for button in dialog.buttons()
@@ -154,7 +154,7 @@ def _assert_update_consent_keyboard(app, monkeypatch):
 
                 try:
                     with monkeypatch.context() as isolated:
-                        isolated.setattr(QMessageBox, "exec", test_exec)
+                        isolated.setattr(QMessageBox, "exec", run_consent_dialog)
                         isolated.setattr(ui_main, "write_audit", audit)
                         MainWindow._ask_update_consent(host)
                     enabled = choice == "explicit-yes"
