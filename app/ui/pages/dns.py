@@ -278,7 +278,7 @@ class DnsPage(QWidget):
         if servers:
             for ip in servers:
                 vendor = DNS_VENDORS.get(ip, t("dns.owner.custom"))
-                self.cur_body.addWidget(kv_row(ip, vendor, ok=(ip in DNS_VENDORS), plain_text=True))
+                self.cur_body.addWidget(kv_row(ip, vendor, plain_text=True))
         else:
             empty = evidence.get("ipv4_confirmed_empty") is True
             key = ("status.not_configured" if empty

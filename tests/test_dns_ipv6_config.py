@@ -95,7 +95,9 @@ class DnsIPv6ConfigTests(unittest.TestCase):
     def _check_page_configuration_evidence(self):
         from PySide6.QtCore import QObject, Qt, Signal
         from PySide6.QtWidgets import QApplication, QLabel
-        from app.ui.pages.dns import DnsPage
+        from app.ui.pages.dns import DNS_VENDORS, DnsPage
+        from app.ui.theme import T
+        from app.ui.widgets import SeverityBadge
         from core import i18n
         from core.models import CheckResult, DiagnosticReport
 
@@ -111,7 +113,9 @@ class DnsIPv6ConfigTests(unittest.TestCase):
             state = State()
             page = DnsPage(state)
             scoped_v6 = "fe80::1%<br>synthetic"
-            for mode in ("unknown", "empty", "v6", "failed", "no-primary"):
+            known = "1.1.1.1"
+            custom = "192.0.2.53"
+            for mode in ("unknown", "empty", "v6", "failed", "no-primary", "v4-vendor"):
                 evidence = {"interface":"<synthetic adapter>", "servers":[]}
                 severity = Severity.SKIP
                 if mode in {"empty", "failed"}:
@@ -119,6 +123,10 @@ class DnsIPv6ConfigTests(unittest.TestCase):
                     severity = Severity.CRITICAL
                 if mode == "v6":
                     evidence["ipv6_configured"] = [{"interface":"Lab","servers":["2001:db8::53", scoped_v6]}]
+                if mode in {"v4-vendor", "failed"}:
+                    evidence["servers"] = [known, custom]
+                if mode == "v4-vendor":
+                    severity = Severity.WARN
                 if mode == "no-primary":
                     evidence["primary_identified"] = False
                 result = CheckResult(check_id="dns_server", title="Synthetic DNS", category="DNS",
@@ -137,7 +145,18 @@ class DnsIPv6ConfigTests(unittest.TestCase):
                     empty,unknown = (i18n.t("status.not_configured"),
                                      i18n.t("check.dns_server.value_configuration_unknown"))
                     assert (empty in texts) == (mode == "empty")
-                    assert (unknown in texts) == (mode != "empty")
+                    assert (unknown in texts) == (mode not in {"empty", "v4-vendor"})
+                    if mode == "failed":
+                        assert known not in texts and custom not in texts
+                    if mode == "v4-vendor":
+                        badge = page.cur_body.itemAt(0).widget().findChild(SeverityBadge)
+                        assert badge._sev == Severity.WARN.value
+                        for address, owner in ((known, DNS_VENDORS[known]), (custom, i18n.t("dns.owner.custom"))):
+                            key = next(label for label in labels if label.text() == address)
+                            value = next(label for label in key.parentWidget().findChildren(QLabel) if label is not key)
+                            assert key.textFormat() == value.textFormat() == Qt.TextFormat.PlainText
+                            assert value.text() == owner
+                            assert value.styleSheet() == f"color:{T.TEXT};"
                     ipv6_labels = [label for label in labels if scoped_v6 in label.text()]
                     assert bool(ipv6_labels) == (mode == "v6")
                     if ipv6_labels:
