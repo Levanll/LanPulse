@@ -263,7 +263,8 @@ class BackupPage(QWidget):
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setIcon(QMessageBox.Icon.Warning)
         items = "\n".join(f"  • {i.label}" for i in s.items[:10])
-        stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(s.created_at))
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(s.created_at))
+        stamp = f"{stamp} ({s.session_id})"
         content = t("backup.confirm_body", n=len(s.items), time=stamp, items=items)
         if len(s.items) > 10:
             content += t("backup.confirm_more")
