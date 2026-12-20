@@ -929,10 +929,12 @@ def _assert_dashboard_coverage():
         def __init__(self):
             super().__init__()
             self.action_reads = 0
+            self.action_ids = []
+            self.report_historical = False
 
         def suggested_actions(self):
             self.action_reads += 1
-            return []
+            return [] if self.report_historical else self.action_ids
 
     app = QApplication.instance() or QApplication(["dashboard-coverage", "-platform", "offscreen"])
     language = get_language()
@@ -1004,11 +1006,64 @@ def _assert_dashboard_coverage():
             assert state.action_reads == reads
             assert report.evaluated_count == assessed
             assert report.score == score
+        _assert_dashboard_scan_buttons(page, state, report)
     finally:
         page.close()
         page.deleteLater()
         app.processEvents()
         set_language(language)
+
+
+def _assert_dashboard_scan_buttons(page, state, report):
+    from types import SimpleNamespace
+
+    from app.ui.main_window import MainWindow
+    from core.i18n import t
+
+    def unexpected_worker(*args, **kwargs):
+        raise AssertionError("the synthetic runner must not run a diagnosis")
+
+    state.action_ids = ["synthetic-suggestion"]
+    state.create_context = object
+    state.run_diagnosis = unexpected_worker
+    state.report_changed.emit(report)
+    assert page.btn_scan.isEnabled() and page.btn_fix.isEnabled()
+
+    def reject(*args, **kwargs):
+        assert not page.btn_scan.isEnabled() and not page.btn_fix.isEnabled()
+        assert page.btn_scan.text() == t("dashboard.scanning")
+        return False
+
+    host = SimpleNamespace(
+        dashboard=page, state=state, _closing=False,
+        _runner=SimpleNamespace(busy=False, run=reject),
+        _set_status=lambda *_: None, pt=SimpleNamespace(start=lambda: None, stop=lambda: None),
+        _flush_pending_update_check=lambda: None,
+    )
+    MainWindow._start_scan_for(host, "synthetic")
+    assert host._pending_kind == ""
+    assert page.btn_scan.isEnabled() and page.btn_fix.isEnabled()
+    assert page.btn_scan.text() == t("btn.scan")
+
+    page.set_busy(True)
+    host._pending_kind = "scan"
+    state.report_changed.emit(report)
+    assert not page.btn_scan.isEnabled() and not page.btn_fix.isEnabled()
+    assert page.btn_scan.text() == t("dashboard.scanning")
+    MainWindow._on_task_cancelled(host)
+    assert host._pending_kind == ""
+    assert page.btn_scan.isEnabled() and page.btn_fix.isEnabled()
+    assert page.btn_scan.text() == t("btn.scan")
+
+    page.set_busy(True)
+    state.report_historical = True
+    page.set_busy(False)
+    assert page.btn_scan.isEnabled() and not page.btn_fix.isEnabled()
+    state.report_historical = False
+    state.action_ids = []
+    page.set_busy(True)
+    page.set_busy(False)
+    assert page.btn_scan.isEnabled() and not page.btn_fix.isEnabled()
 
 
 def _assert_status_score_coverage():
