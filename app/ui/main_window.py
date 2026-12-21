@@ -871,12 +871,17 @@ class MainWindow(QMainWindow):
             return
         from app.report import ReportExporter
 
+        historical = getattr(self.state, "report_historical", False)
         try:
             if not self.settings.get_bool("report_include_evidence"):
                 # 导出时只省略原始证据，不修改内存中的诊断结果或 JSON 结构。
                 report = replace(report, results=[replace(result, evidence={})
                                                   for result in report.results])
-            path = ReportExporter().export(report, fmt)
+            exporter = ReportExporter()
+            if historical and fmt in ("html", "text"):
+                path = exporter.export(report, fmt, historical=True)
+            else:
+                path = exporter.export(report, fmt)
         except Exception as exc:  # noqa: BLE001 - 导出失败要让用户看到原因
             log.exception("报告导出失败")
             QMessageBox.warning(self, "导出失败", f"无法生成报告：\n{exc}")

@@ -367,7 +367,7 @@ def _coverage_label(report: DiagnosticReport) -> str:
     return f"已评估 {evaluated} 项 · 未评估 {len(report.results) - evaluated} 项"
 
 
-def _build_html(report: DiagnosticReport) -> str:
+def _build_html(report: DiagnosticReport, *, historical: bool = False) -> str:
     overall = report.overall
     evaluated = report.evaluated_count
     color = _sev_color(overall)
@@ -404,6 +404,7 @@ def _build_html(report: DiagnosticReport) -> str:
         cards = '<section class="card"><p class="summary-line">本次没有任何检测结果。</p></section>'
 
     backup_hint = _e(t("report.backups_in_app", page=t("nav.backup")))
+    history_notice = f'<p>{_e(t("report.export.historical_notice"))}</p>\n' if historical else ""
 
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -425,7 +426,7 @@ def _build_html(report: DiagnosticReport) -> str:
       <span class="tagline">NETWORK DIAGNOSTICS</span>
     </div>
     <h1>网络体检报告</h1>
-    <dl class="facts">
+{history_notice}    <dl class="facts">
       <div><dt>主机名</dt><dd class="mono">{_e(report.host or "未知")}</dd></div>
       <div><dt>操作系统</dt><dd>{_e(report.os_name or "未知")}</dd></div>
       <div><dt>检测时间</dt><dd class="mono">{_e(_time_text(finished))}</dd></div>
@@ -512,7 +513,7 @@ def _evidence_lines(evidence: dict[str, Any], limit: int = 1600) -> list[str]:
     return ["  原始证据:", *[f"    {line}" for line in text.splitlines()]]
 
 
-def _build_text(report: DiagnosticReport) -> str:
+def _build_text(report: DiagnosticReport, *, historical: bool = False) -> str:
     overall = report.overall
     counts, failed = _visible_result_counts(report)
     started = report.started_at or time.time()
@@ -531,6 +532,7 @@ def _build_text(report: DiagnosticReport) -> str:
         _RULE,
         " LanPulse 网络体检报告",
         _RULE,
+        *([f" {t('report.export.historical_notice')}"] if historical else []),
         f" 主机名       : {report.host or '未知'}",
         f" 操作系统     : {report.os_name or '未知'}",
         f" 检测时间     : {_time_text(finished)}",
@@ -666,9 +668,9 @@ class ReportExporter:
         return target
 
     # ---- 三种格式 ----
-    def export_html(self, report: DiagnosticReport, path: str | None = None) -> str:
+    def export_html(self, report: DiagnosticReport, path: str | None = None, *, historical: bool = False) -> str:
         target = self._resolve(_EXT["html"], path)
-        pw.atomic_write(target, _build_html(report))
+        pw.atomic_write(target, _build_html(report, historical=historical))
         return target
 
     def export_json(self, report: DiagnosticReport, path: str | None = None) -> str:
@@ -677,16 +679,20 @@ class ReportExporter:
         pw.atomic_write(target, report.to_json(indent=2))
         return target
 
-    def export_text(self, report: DiagnosticReport, path: str | None = None) -> str:
+    def export_text(self, report: DiagnosticReport, path: str | None = None, *, historical: bool = False) -> str:
         target = self._resolve(_EXT["text"], path)
-        pw.atomic_write(target, _build_text(report))
+        pw.atomic_write(target, _build_text(report, historical=historical))
         return target
 
-    def export(self, report: DiagnosticReport, fmt: str) -> str:
+    def export(self, report: DiagnosticReport, fmt: str, *, historical: bool = False) -> str:
         key = (fmt or "").strip().lower()
         handlers = {"html": self.export_html, "json": self.export_json, "text": self.export_text}
         if key not in handlers:
             raise ValueError(f"不支持的报告格式: {fmt!r}（可选 html / json / text）")
+        if historical and key == "html":
+            return self.export_html(report, historical=True)
+        if historical and key == "text":
+            return self.export_text(report, historical=True)
         return handlers[key](report)
 
 

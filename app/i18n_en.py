@@ -424,6 +424,7 @@ CATALOG: dict[str, str] = {
     "report.comparison_caution": "This compares recorded outcomes, not whether a repair worked.",
     "report.historical_short": "Previous checkup · scan again",
     "report.historical_hint": "Settings may have changed. Run another checkup before using these suggestions.",
+    "report.export.historical_notice": "The app marked this checkup as historical. Do not use it to assess current settings.",
     "report.summary": "Latest checkup: {time} | host {host} | {n} assessed, {un} unavailable | "
                       "{score_label} | {k} issues found",
     "report.summary_unelevated": " | ran without administrator privileges",

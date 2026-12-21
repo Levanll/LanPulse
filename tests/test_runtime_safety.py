@@ -1423,6 +1423,22 @@ def test_full_report_export_respects_raw_evidence_setting(app, monkeypatch, subt
                                         original | {"results": [original["results"][0] | {"evidence": {}}]})
                             assert json.loads(body) == expected
                         assert window.state.report is report and report.to_dict() == original
+                        notice = i18n.t("report.export.historical_notice")
+                        assert notice not in body
+                        window.state.report_historical = True
+                        try:
+                            atomic_write.reset_mock()
+                            main_window.MainWindow._export_report(window, fmt)
+                            atomic_write.assert_called_once()
+                            historical_body = atomic_write.call_args.args[1]
+                            if fmt == "json":
+                                assert historical_body == body
+                            else:
+                                assert notice in html.unescape(historical_body)
+                                assert (marker in historical_body) is include
+                            assert window.state.report is report and report.to_dict() == original
+                        finally:
+                            window.state.report_historical = False
     finally:
         i18n.set_language(previous_language)
 
