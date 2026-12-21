@@ -447,6 +447,7 @@ CATALOG: dict[str, str] = {
     "settings.region.auto_hint": "The region is inferred from time zone, system language and "
                                  "measured latency.",
     "settings.region.detected": "Detected as “{region}”",
+    "settings.region.detected_cached": "Last checkup detected “{region}”",
     "settings.region.basis": "Based on: {basis}",
     "settings.region.basis.timezone": "system time zone {tz}",
     "settings.region.basis.latency_cn": "latency pointing to mainland China (China anchor {cn} ms)",

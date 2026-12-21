@@ -424,6 +424,7 @@ CATALOG: dict[str, str] = {
     "settings.region.auto": "自动识别",
     "settings.region.auto_hint": "根据时区、系统语言与实测延迟自动判断当前区域。",
     "settings.region.detected": "当前识别为「{region}」",
+    "settings.region.detected_cached": "上次体检识别为「{region}」",
     "settings.region.basis": "依据：{basis}",
     "settings.region.basis.timezone": "系统时区 {tz}",
     "settings.region.basis.latency_cn": "实测延迟倾向中国大陆（国内锚点 {cn} ms）",
