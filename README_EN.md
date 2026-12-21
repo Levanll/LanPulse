@@ -423,7 +423,7 @@ Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) fi
 
 ### Reporting a bug
 
-Check [existing issues](https://github.com/Levanll/LanPulse/issues) first. Include your LanPulse version, Windows version, and steps to reproduce. In a public issue, share only relevant, redacted check results or log excerpts. Do not upload raw reports or full logs.
+Check [existing issues](https://github.com/Levanll/LanPulse/issues) first. Include your LanPulse version, Windows version, and steps to reproduce. In a public issue, share only relevant, redacted check results or log excerpts. Turning off raw evidence does not anonymize a report. For public feedback, prefer the in-app redacted summary. Do not upload full reports or full logs.
 
 ### Credits
 

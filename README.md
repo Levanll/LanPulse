@@ -417,7 +417,7 @@ LanPulse/
 
 ### 缺陷报告
 
-提交前请先看 [已有 Issues](https://github.com/Levanll/LanPulse/issues)。请填写 LanPulse 版本、Windows 版本和复现步骤。公开 Issue 中只需提供与问题相关、已脱敏的检测结果或日志片段，请勿上传原始报告或完整日志。
+提交前请先看 [已有 Issues](https://github.com/Levanll/LanPulse/issues)。请填写 LanPulse 版本、Windows 版本和复现步骤。公开 Issue 中只需提供与问题相关、已脱敏的检测结果或日志片段。关闭原始证据不等于匿名。公开反馈请优先使用应用内脱敏摘要，不要上传完整报告或完整日志。
 
 ### 致谢
 
