@@ -352,6 +352,7 @@ CATALOG: dict[str, str] = {
     "report.export_confirm.message": "完整报告可能包含主机名和网络配置。LanPulse 不会上传该文件；如果保存位置已加入同步或备份，相关服务仍可能复制该文件。公开反馈请改用脱敏摘要。",
     "report.export_confirm.save": "保存完整报告",
     "report.export_confirm.historical": "这份报告来自上一轮体检，可能不反映当前设置。如需当前报告，请重新体检。",
+    "report.export_confirm.historical_json": "导出的 JSON 文件不会标注该体检已被应用标记为历史记录。",
     "report.export_confirm.changed": "确认期间报告已变更，未保存任何文件。请检查报告后重试。",
     "report.export.audit_write_failed": "报告已保存，但未能将本次导出记录写入审计日志。",
     "report.export_confirm.cancel": "取消",
