@@ -445,6 +445,7 @@ def test_opening_settings_never_probes_or_rewrites_preferences(app, tmp_path, mo
     from PySide6.QtCore import Qt
 
     from app.ui.pages.settings import SettingsPage, region_mod
+    from core import i18n
     from core.context import DiagnosticContext
 
     ctx = DiagnosticContext(hostname="TEST", elevated=False, os_name="Windows", build=1)
@@ -462,6 +463,26 @@ def test_opening_settings_never_probes_or_rewrites_preferences(app, tmp_path, mo
     assert calls and not any(calls)
     assert page.keep_spin.value() == 1
     assert not page.chk_probe.isChecked()
+
+    previous = i18n.get_language()
+    try:
+        for language, cached_prefix, local_prefix in (
+            ("en", "Last checkup detected", "Detected as"),
+            ("zh", "上次体检识别为", "当前识别为"),
+        ):
+            i18n.set_language(language)
+            ctx.cached_region = lambda: ("cn", {"reason": "latency:cn_faster", "cn_anchor_ms": 17})
+            calls.clear()
+            page.refresh_region_hint()
+            assert page.region_hint.text().splitlines()[0].startswith(cached_prefix)
+            assert "17" in page.region_hint.text()
+            assert not calls
+            ctx.cached_region = lambda: None
+            page.refresh_region_hint()
+            assert page.region_hint.text().splitlines()[0].startswith(local_prefix)
+            assert calls == [False]
+    finally:
+        i18n.set_language(previous)
     path_label = page.path_label
     assert path_label.textFormat() == Qt.TextFormat.PlainText
     assert path_label.textInteractionFlags() == (
@@ -661,7 +682,7 @@ def _assert_disabling_probes_commits_both_flags(app, tmp_path, monkeypatch):
             changed = []
             alert = Mock()
             patch.setattr(controls, "QMessageBox", alert)
-            patch.setattr(controls.SettingsPage, "_detect_region_basis", lambda self: (None, ""))
+            patch.setattr(controls.SettingsPage, "_detect_region_basis", lambda self: (None, "", False))
             prefs = Settings(str(tmp_path / "synthetic.json"), {
                 "allow_network_probe": True, "check_updates": True,
             })
