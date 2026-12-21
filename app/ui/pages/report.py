@@ -258,6 +258,8 @@ class ReportPage(QWidget):
             message += "\n\n" + t(evidence_key)
         if historical:
             message += "\n\n" + t("report.export_confirm.historical")
+            if fmt == "json":
+                message += "\n\n" + t("report.export_confirm.historical_json")
         box.setText(message)
         save = box.addButton(t("report.export_confirm.save"), QMessageBox.ButtonRole.AcceptRole)
         save.setAutoDefault(False)

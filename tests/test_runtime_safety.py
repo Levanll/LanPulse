@@ -1318,6 +1318,8 @@ def _assert_full_export_evidence_confirmation(monkeypatch):
                             expected += "\n\n" + i18n.t(f"report.export_confirm.{evidence_key}")
                         if outcome == "historical-save":
                             expected += "\n\n" + i18n.t("report.export_confirm.historical")
+                            if fmt == "json":
+                                expected += "\n\n" + i18n.t("report.export_confirm.historical_json")
                         dialog.setText.assert_called_once_with(expected)
                         save.setAutoDefault.assert_called_once_with(False)
                         if outcome in ("save", "historical-save"):

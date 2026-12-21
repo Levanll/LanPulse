@@ -463,6 +463,11 @@ class TestResultRetranslation:
                                 message = i18n.t("report.export_confirm.message")
                                 if historical:
                                     message += "\n\n" + i18n.t("report.export_confirm.historical")
+                                    if fmt == "json":
+                                        message += "\n\n" + {
+                                            "en": "The JSON file will not indicate that the app marked this checkup as historical.",
+                                            "zh": "导出的 JSON 文件不会标注该体检已被应用标记为历史记录。",
+                                        }[language]
                                 assert box.text() == message
                                 assert "synthetic-private.local" not in box.text()
                                 upload_scope, sync_scope = {
