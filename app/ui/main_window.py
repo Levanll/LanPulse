@@ -429,7 +429,10 @@ class MainWindow(QMainWindow):
         box.setText(t("update.consent.body"))
         box.setInformativeText(t("update.consent.detail"))
         yes = box.addButton(t("update.consent.yes"), QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(t("update.consent.no"), QMessageBox.ButtonRole.RejectRole)
+        no = box.addButton(t("update.consent.no"), QMessageBox.ButtonRole.RejectRole)
+        yes.setAutoDefault(False)
+        box.setDefaultButton(no)
+        box.setEscapeButton(no)
         box.exec()
         enabled = box.clickedButton() is yes
         try:
