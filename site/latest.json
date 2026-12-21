@@ -1,7 +1,7 @@
 {
-  "version": "1.6.56",
+  "version": "1.6.57",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "保存完整报告前，确认框会显示「包含原始证据」选项的当前状态，默认仍为取消。如果选项在确认期间变化，不会保存文件，需重新确认。关闭原始证据不等于匿名化。筛选操作审计流水时，如果已加载到上限，会注明计数仅涵盖最近 300 条记录。新写入的体检审计记录会注明已评估和未评估的项目数，并区分暂无健康分、部分检查评分和完整评分。没有可评估结果时不再记为成功或健康分 0。",
-  "notes_en": "Before saving a full report, the confirmation shows whether the option to include raw evidence is on. Cancel remains the default. If the option changes while the confirmation is open, nothing is saved and you must confirm again. Turning off raw evidence does not anonymize the report. When the audit view reaches its record limit, filtered counts say that they cover only the latest 300 records. New checkup audit entries show assessed and unavailable counts and distinguish unavailable, partial, and complete scores. A checkup with no assessed results is no longer logged as a success or a health score of zero.",
+  "notes_zh": "DNS 配置卡会区分读取失败和真正跳过。读取失败时仍不显示无效证据。诊断摘要的数量标签现在带有辅助技术可读的状态和数量。视觉显示不变。首次询问是否开启更新检查时，Enter 默认不启用，Esc 也不启用；仍可主动选择开启。如果设置页显示上次体检缓存的自动区域结果，会在首行标明来源。本地推断不变。",
+  "notes_en": "The DNS configuration card distinguishes a failed read from a genuinely skipped check. Evidence from failed reads remains hidden. Diagnostic summary counts expose their status and count to assistive technology. The visual display is unchanged. In the first-run update-check prompt, Enter defaults to declining and Escape also declines. You can still choose to enable checks. Settings labels cached automatic region results as coming from the last checkup. Local inference is unchanged.",
   "mandatory": false
 }
