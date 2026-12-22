@@ -2,6 +2,7 @@
 
 > 面向：接手继续开发的新会话
 > 2026-12-22 新路线（当前开发候选）：从实际用户网络故障和同类工具出发。微软 NCSI 文档说明系统报告的连接状态可能与实际连通性不同；新增 Windows 显示未联网场景，将本地系统状态与独立探测分开显示，不据此改变评分或自动修复。后续优先评估间歇断网时间线及用户指定目标的分层诊断。当前实际发布状态始终以 GitHub 最新正式版为准。
+> 2026-12-22：v1.7.1 已发布，含只读本机近期 Wi-Fi 连接记录摘要。下一候选仅在用户手动请求且允许联网探测时，对单个完整 ASCII 主机名使用系统名称解析；不直接连接网站，不更改设置、不保存域名或地址、不改变报告或评分。系统解析可能使用 HOSTS 或缓存，浏览器安全 DNS/代理可能走不同路径；等待超时不证明 DNS 故障。合成测试验证限时等待、单个未结束系统请求、取消与迟到结果隔离，真实 Windows 系统解析行为未实测。
 > 参考：[微软 NCSI 指南](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-overview)、[Windows 无线网络报告](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/analyze-the-wireless-network-report)、[WinMTR](https://github.com/WinMTR/WinMTR-Official)、[PingPlotter](https://www.pingplotter.com/desktop/)。
 >
 > 2026-12-13 复核。v1.4.0 是诊断准确度专项发布，包含报告/根因统一评分、区域感知负载源与安全加固。发布基线已从 v1.3.3 推进到 v1.4.0。
@@ -35,7 +36,7 @@
 
 技术栈：Python 3.12 + PySide6 6.8 + PyInstaller 6.22（onedir）+ Inno Setup 6.7.3。
 
-**规模**：14 项检测 / 7 个场景 / 10 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1569 条双语文案 / 384 项测试。
+**规模**：14 项检测 / 7 个场景 / 10 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1585 条双语文案 / 450 项测试。
 
 ---
 
@@ -49,7 +50,7 @@ cd D:\Documents\deepseek-harness\default-workspace\lanpulse
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（384 项）
+# 全量测试（450 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -114,11 +115,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 1439 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 1585 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     384 项
+├── tests/                     450 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -329,7 +330,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 384 项 |
+| 单元 | `pytest tests -q` | 450 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
