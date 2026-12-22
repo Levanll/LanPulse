@@ -156,7 +156,35 @@ class ScenarioPage(QWidget):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(14)
 
+        jump_nav = QWidget()
+        jump_layout = QVBoxLayout(jump_nav)
+        jump_layout.setContentsMargins(0, 0, 0, 0)
+        jump_layout.setSpacing(4)
+        self.jump_hint = QLabel("")
+        self.jump_hint.setWordWrap(True)
+        self.jump_hint.setTextFormat(Qt.TextFormat.PlainText)
+        jump_layout.addWidget(self.jump_hint)
+        jump_row = QHBoxLayout()
+        jump_row.setSpacing(6)
+        self.btn_jump_proxy = QPushButton("")
+        self.btn_jump_lan = QPushButton("")
+        self.btn_jump_dns = QPushButton("")
+        for button in (self.btn_jump_proxy, self.btn_jump_lan, self.btn_jump_dns):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            jump_row.addWidget(button, 1)
+        self.btn_jump_proxy.clicked.connect(
+            lambda: self._jump_to(self.btn_jump_proxy, self.proxy_env_hint, self.btn_proxy_env))
+        self.btn_jump_lan.clicked.connect(
+            lambda: self._jump_to(self.btn_jump_lan, self.lan_route_hint, self.lan_route_input))
+        self.btn_jump_dns.clicked.connect(
+            lambda: self._jump_to(self.btn_jump_dns, self.dns_policy_hint, self.btn_dns_policy))
+        jump_layout.addLayout(jump_row)
+        root.addWidget(jump_nav)
+
         scroll = QScrollArea()
+        self._scenario_scroll = scroll
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QScrollArea.Shape.NoFrame)
         inner = QWidget()
@@ -425,6 +453,14 @@ class ScenarioPage(QWidget):
             text = "\n".join(display_lines(self._wlan_history))
         self.wlan_history_result.setText(text)
         self.wlan_history_result.setVisible(bool(text))
+
+    def _jump_to(self, source: QPushButton, hint: QWidget, target: QWidget) -> None:
+        """Navigate to an existing control without invoking its action."""
+        scroll = self._scenario_scroll
+        focus = target if target.isEnabled() and target.isVisible() else source
+        focus.setFocus(Qt.FocusReason.OtherFocusReason)
+        scroll.verticalScrollBar().setValue(max(0, hint.mapTo(scroll.widget(), hint.rect().topLeft()).y() - 12))
+        scroll.ensureWidgetVisible(target, 12, 80)
 
     def begin_dns_policy(self) -> None:
         self._dns_policy = None
@@ -763,6 +799,15 @@ class ScenarioPage(QWidget):
         self.net_device_codes_hint.setText(t("net_device_codes.hint"))
         self.btn_net_device_codes.setText(t("net_device_codes.button"))
         self._render_net_device_codes()
+        self.jump_hint.setText(t("scenario.jump_hint"))
+        for button, text, description in (
+            (self.btn_jump_proxy, t("scenario.jump_proxy"), t("scenario.jump_proxy_description")),
+            (self.btn_jump_lan, t("scenario.jump_lan"), t("scenario.jump_lan_description")),
+            (self.btn_jump_dns, t("scenario.jump_dns"), t("scenario.jump_dns_description")),
+        ):
+            button.setText(text)
+            button.setAccessibleName(text)
+            button.setAccessibleDescription(description)
         self.proxy_env_hint.setText(t("proxy_env.hint"))
         self.btn_proxy_env.setText(t("proxy_env.button"))
         self._render_proxy_env()
