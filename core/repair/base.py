@@ -421,19 +421,22 @@ def _check_alias(alias: str) -> None:
 _DNS_IPV4_RE = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 
 
-def read_dns_config(alias: str, *, strict_source: bool = False) -> tuple[list[str], bool]:
+def read_dns_config(alias: str, *, strict_source: bool = False,
+                    reject_duplicates: bool = False) -> tuple[list[str], bool]:
     """读取网卡的 DNS 现状，返回 (服务器列表, 是否由 DHCP 下发)。
 
     备份必须记下 was_dhcp：回滚时"原本是自动获取"和"原本是静态列表"
     走的是两条完全不同的命令，搞错会把用户的手工配置写死。
     """
+    if reject_duplicates and not strict_source:
+        raise ValueError("DNS duplicate validation requires strict source")
     out = run_or_raise(
         ["netsh", "interface", "ipv4", "show", "dnsservers", f"name={alias}"],
         timeout=_NETSH_TIMEOUT,
         what=f"读取「{alias}」的 DNS 配置",
     )
     if strict_source:
-        return _parse_dns_backup_snapshot(out, alias)
+        return _parse_dns_backup_snapshot(out, alias, reject_duplicates=reject_duplicates)
     # 中英文输出里 DHCP 分支都会出现 "DHCP" 字样；静态分支不会。
     # 接口标题可能包含 DHCP 或 IPv4 文本，只分析配置行。
     out = "\n".join(line for line in out.splitlines()
@@ -456,7 +459,8 @@ _DNS_BACKUP_INTERFACE = re.compile(r'^(?:Configuration for interface "([^"]+)"|�
                                    re.IGNORECASE)
 
 
-def _parse_dns_backup_snapshot(output: str, alias: str) -> tuple[list[str], bool]:
+def _parse_dns_backup_snapshot(output: str, alias: str, *,
+                               reject_duplicates: bool = False) -> tuple[list[str], bool]:
     """Require an exact target and unambiguous source before writing DNS settings."""
     lines = output.splitlines()
     section_seen = False
@@ -498,7 +502,10 @@ def _parse_dns_backup_snapshot(output: str, alias: str) -> tuple[list[str], bool
         if "dns" in normalized and ("server" in normalized or "服务器" in normalized):
             reject()
         if address_continuation and raw[:1].isspace() and pw.is_valid_ipv4(head):
-            if head not in servers:
+            if head in servers:
+                if reject_duplicates:
+                    reject()
+            else:
                 servers.append(head)
             continue
         if delim and normalized in {"register with which suffix", "注册使用哪个后缀"}:
