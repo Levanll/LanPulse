@@ -238,7 +238,11 @@ def _rollback_hosts(store, session, item, result: ActionResult) -> str:
             raise RuntimeError(t("msg.hosts_rollback.readback_failed"))
         return t("msg.hosts_rollback.created_verified")
     backup_path = Path(store.snapshot_path(session, item.file_name, "files"))
-    raw, _ = _hosts_read_regular(backup_path)
+    try:
+        raw, _ = _hosts_read_regular(backup_path)
+    except FileNotFoundError:
+        # Preserve the actionable relative filename rather than an escaped OS path.
+        raise FileNotFoundError(f"备份文件不存在：{item.file_name}") from None
     expected = item.payload.get("sha256")
     if not expected or hashlib.sha256(raw).hexdigest() != expected:
         raise ValueError("HOSTS 备份 sha256 无法确认，拒绝恢复")
