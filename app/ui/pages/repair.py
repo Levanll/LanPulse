@@ -273,16 +273,13 @@ class RepairPage(QWidget):
         root.addLayout(head)
 
         # 安全承诺条
-        pledge = QLabel(
-            "🔒 执行前会自动备份所有将被修改的配置，备份位置与内容完全对本机可见。"
-            "任一步骤失败都不会中断其它步骤，且随时可在「备份与回滚」还原到本次执行前。"
-        )
-        pledge.setWordWrap(True)
-        pledge.setStyleSheet(
+        self.pledge = QLabel(t("page.repair.pledge"))
+        self.pledge.setWordWrap(True)
+        self.pledge.setStyleSheet(
             f"background:rgba(0,229,160,0.08);border:1px solid rgba(0,229,160,0.3);"
             f"border-radius:9px;padding:10px 13px;color:{T.ACCENT};font-size:9pt;"
         )
-        root.addWidget(pledge)
+        root.addWidget(self.pledge)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -369,6 +366,7 @@ class RepairPage(QWidget):
         self._refresh_info()
 
     def retranslate(self) -> None:
+        self.pledge.setText(t("page.repair.pledge"))
         self.btn_rescan.setText(t("btn.scan_again"))
         if getattr(self.state, "report_historical", False):
             self._refresh_info()

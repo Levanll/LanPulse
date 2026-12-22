@@ -119,6 +119,40 @@ class TestResultRetranslation:
         self._check_manual_backup_completion_feedback(monkeypatch)
         self._check_backup_keyboard_tab_preserves_selection(monkeypatch)
         self._check_environment_status_text()
+        self._check_repair_pledge_language_switch()
+
+    def _check_repair_pledge_language_switch(self):
+        from PySide6.QtCore import QObject, Signal
+        from PySide6.QtWidgets import QApplication
+        from app.ui.pages.repair import RepairPage
+
+        class State(QObject):
+            report_changed = Signal(object)
+
+        app = QApplication.instance() or QApplication(["repair-pledge", "-platform", "offscreen"])
+        orig = i18n.get_language()
+        page = None
+        try:
+            i18n.set_language("zh")
+            state = State()
+            page = RepairPage(state)
+            for phrase in ("备份失败则不会执行任何修复", "已记录且支持回滚", "重启后不能完全撤销"):
+                assert phrase in page.pledge.text()
+            assert not page.btn_run.isEnabled() and not page.btn_dry.isEnabled()
+            i18n.set_language("en")
+            page.retranslate()
+            for phrase in ("If backup fails, no fixes are applied.", "supported settings recorded in the backup",
+                           "cannot be fully undone after a restart"):
+                assert phrase in page.pledge.text()
+            assert not page.btn_run.isEnabled() and not page.btn_dry.isEnabled()
+            i18n.set_language("zh")
+            page.retranslate()
+            assert page.pledge.text() == i18n.t("page.repair.pledge")
+        finally:
+            if page is not None:
+                page.close()
+                page.deleteLater()
+            i18n.set_language(orig)
 
     def _check_environment_status_text(self):
         from types import SimpleNamespace
