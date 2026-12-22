@@ -178,6 +178,8 @@ Rollback confirmation lists all configuration items and warns that later manual 
 
 Proxy diagnostics distinguish matching, differing and non-comparable reported static endpoint maps, preventing false mismatches from equivalent HTTP/HTTPS map order or representation. This compares explicit endpoints only, not bypass lists, automatic configuration or actual proxy paths. Existing probe and repair safeguards are unchanged.
 
+If a browser works but a command-line tool or app fails, explicitly inspect the presence (not the values) of HTTP_PROXY, HTTPS_PROXY, ALL_PROXY and NO_PROXY in the LanPulse process, current account saved user settings and saved system settings. No values, credentials, other variables, network probes or changes. Saved settings can differ from an already running process; nonempty is not proof of validity or use. See [Microsoft PowerToys Environment Variables](https://learn.microsoft.com/en-us/windows/powertoys/environment-variables).
+
 ### Root cause analysis · several anomalies, one plain-language finding
 
 Seeing "gateway anomaly + slow DNS + MTU mismatch" leaves a user with no idea what to fix first, or whether these share a cause.
