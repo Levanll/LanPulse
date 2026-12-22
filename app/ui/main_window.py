@@ -31,6 +31,7 @@ from core.lan_route_hint import RouteHint, normalize_private_ipv4, read_lan_rout
 from core.portal_hint import PortalHint, read_hint
 from core.network_profile_hint import ProfileSnapshot, ProfileStatus, read_profiles
 from core.branding import NAME, NAME_ZH, VERSION
+from core.backup import valid_rollback_fingerprint
 from core.i18n import t
 from core.scenarios import checks_for, get_scenario
 from core.models import ActionState, DiagnosticReport
@@ -998,19 +999,22 @@ class MainWindow(QMainWindow):
         return eng.execute(plan, ctx, progress=_cb)
 
     # ------------------------------------------------------------------ #
-    def _do_rollback(self, session_id: str) -> None:
-        if self._runner.busy:
+    def _do_rollback(self, session_id: str, fingerprint: str) -> None:
+        if self._closing or self._runner.busy:
             self.toast.show_message("正在执行其它任务，请稍候")
+            return
+        if not valid_rollback_fingerprint(fingerprint):
+            self.toast.show_message(t("backup.confirm_changed"))
             return
         ctx = self.state.create_context()
         self._pending_kind = "rollback"
         self.pt.start()
         self._set_status("正在回滚…")
-        self._submit_write(self._task_rollback, session_id=session_id, ctx=ctx)
+        self._submit_write(self._task_rollback, session_id=session_id, ctx=ctx, expected_fingerprint=fingerprint)
 
-    def _task_rollback(self, session_id, ctx, progress=None):
+    def _task_rollback(self, session_id, ctx, expected_fingerprint, progress=None):
         eng = repair_engine.RepairEngine(store=self.state.store)
-        return eng.rollback(session_id, ctx)
+        return eng.rollback(session_id, ctx, expected_fingerprint=expected_fingerprint)
 
     def _manual_backup(self) -> None:
         if self._runner.busy:

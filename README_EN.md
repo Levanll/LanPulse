@@ -174,6 +174,8 @@ DNS rollback also validates the recorded mode and address list, locates the curr
 
 For DNS rollback, when the manifest references a saved state copy, first compare its strict JSON with the inline configuration. A missing or inconsistent copy stops automatic restoration and retains the backup. Valid inline-only legacy backups remain supported; consistency checking is not tamper authentication.
 
+Rollback confirmation lists all configuration items and warns that later manual changes may be overwritten. The selected session is compared again before executing; if its contents change, this restoration is stopped. The transient fingerprint is not retained or a tamper-authentication mechanism and does not replace backup file checks.
+
 ### Root cause analysis · several anomalies, one plain-language finding
 
 Seeing "gateway anomaly + slow DNS + MTU mismatch" leaves a user with no idea what to fix first, or whether these share a cause.

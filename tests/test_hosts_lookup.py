@@ -155,7 +155,7 @@ def test_main_window_snapshot_invalidation(tmp_path, monkeypatch, kind, completi
         page.lookup_input.setText('target'); page.lookup_button.click()
         assert page._lookup_result.total == 1
         if kind == 'rollback':
-            window._do_rollback('synthetic session')
+            window._do_rollback('synthetic session', '0'*64)
         elif kind == 'save':
             window._save_hosts_text('# synthetic changed')
         else:

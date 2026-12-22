@@ -353,7 +353,7 @@ CATALOG: dict[str, str] = {
                    "to the system afterwards are left untouched.",
     "backup.restore_unavailable": "This backup contains no restorable items",
     "backup.confirm_cancel": "Cancel",
-    "backup.confirm_hosts_created": "This will undo the recreated HOSTS file while keeping a copy of the template. If the file has changed, this item will be skipped.",
+    "backup.confirm_hosts_created": "This will undo the recreated HOSTS file while keeping a copy of the template. If the file has changed, restoration of this item will stop.",
     "backup.accessible.sessions": "Backup sessions",
     "backup.accessible.details": "Backup details",
     "backup.pick_hint": "Select a backup on the left to see details",
@@ -378,11 +378,14 @@ CATALOG: dict[str, str] = {
     "backup.no_persist": "This operation touched no persistent configuration and is recorded "
                          "for audit purposes only.",
     "backup.dir": "Folder: {path}",
+    "backup.confirm_summary": "Attempt to restore the following {n} configuration items to the state recorded at {time}.",
+    "backup.confirm_items_accessible": "Complete list of configuration items to restore",
+    "backup.confirm_changed": "The selected backup or manifest content changed or could not be confirmed. No restoration was started; refresh and confirm again.",
     "backup.confirm_title": "Confirm rollback",
     "backup.confirm_body": "{n} configuration item(s) will be restored to the state of {time}:\n\n"
                            "{items}",
     "backup.confirm_more": "\n  …",
-    "backup.confirm_tail": "The network may drop briefly during rollback. Continue?",
+    "backup.confirm_tail": "Rollback may overwrite manual changes made after this backup, and the network may drop briefly. Continue?",
     "backup.open_fail_title": "Cannot open folder",
     "backup.new_tip": "Snapshot the current network configuration before changing anything",
 
