@@ -150,6 +150,8 @@ For intermittent dropouts, the scenario page offers an explicit local read of re
 
 The scenario page also offers an explicit, roughly one-minute local observation of interface-type status counts and Windows-reported connectivity, at most six samples about ten seconds apart. Stop at any time. It adds no connectivity probes, settings changes, saved history, or scoring. No observed change does not prove stability or Internet reachability.
 
+If public Wi-Fi connects but the sign-in page does not appear, explicitly read the aggregate Windows connectivity hint (Windows 10 version 2004 or later). Constrained access can indicate sign-in is required; other levels do not rule out a portal. No additional network probe, URL opening, configuration or scoring changes. Verify the official network and use the Windows sign-in action if offered, or contact the operator/IT. The interface waits about two seconds at most; a pending native local read can outlive stop/timeout and blocks repeat calls until it finishes.
+
 If a single website fails, the scenario page can explicitly check Windows name resolution for one ASCII full hostname (punycode for international names) when network probes are enabled. It shows returned address families, non-global answers or a bounded lookup outcome without displaying addresses. The OS may use HOSTS, cache, or a system resolver; browser Secure DNS and proxy paths can differ. It does not connect to the site, change settings, save/upload the input, or affect the report or score. A timeout does not prove DNS failure; a previous native lookup may still be running.
 
 ### Root cause analysis · several anomalies, one plain-language finding

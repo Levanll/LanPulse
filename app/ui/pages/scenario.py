@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from core.i18n import t
 from core.destination_lookup import LookupResult
+from core.portal_hint import PortalHint
 from core.connection_observation import Observation, display_lines as observation_lines, valid_observation
 from core.wlan_history import display_lines, validate_result
 from core.scenarios import all_scenarios, get_scenario
@@ -100,6 +101,8 @@ class ScenarioPage(QWidget):
     destination_requested = Signal(str)
     observation_requested = Signal()
     observation_stop_requested = Signal()
+    portal_hint_requested = Signal()
+    portal_hint_stop_requested = Signal()
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -113,6 +116,8 @@ class ScenarioPage(QWidget):
         self._destination_allowed = True
         self._observation_result = None
         self._observation_state = 'idle'
+        self._portal_hint_result = None
+        self._portal_hint_state = 'idle'
         self._build()
 
     def _build(self) -> None:
@@ -185,6 +190,28 @@ class ScenarioPage(QWidget):
         self.observation_result.setTextFormat(Qt.TextFormat.PlainText)
         observation.body.addWidget(self.observation_result)
         lay.addWidget(observation)
+
+        portal = Panel()
+        self.portal_hint = QLabel("")
+        self.portal_hint.setWordWrap(True)
+        portal.body.addWidget(self.portal_hint)
+        buttons = QHBoxLayout()
+        self.btn_portal_hint = QPushButton("")
+        self.btn_portal_hint.setObjectName("Ghost")
+        self.btn_portal_hint.setAutoDefault(False)
+        self.btn_portal_hint.clicked.connect(self.portal_hint_requested.emit)
+        buttons.addWidget(self.btn_portal_hint)
+        self.btn_portal_hint_stop = QPushButton("")
+        self.btn_portal_hint_stop.setObjectName("Ghost")
+        self.btn_portal_hint_stop.setAutoDefault(False)
+        self.btn_portal_hint_stop.clicked.connect(self.portal_hint_stop_requested.emit)
+        buttons.addWidget(self.btn_portal_hint_stop)
+        portal.body.addLayout(buttons)
+        self.portal_hint_result = QLabel("")
+        self.portal_hint_result.setWordWrap(True)
+        self.portal_hint_result.setTextFormat(Qt.TextFormat.PlainText)
+        portal.body.addWidget(self.portal_hint_result)
+        lay.addWidget(portal)
 
         destination = Panel()
         self.destination_hint = QLabel("")
@@ -293,6 +320,33 @@ class ScenarioPage(QWidget):
         self.btn_destination.setEnabled(allowed and not self._destination_loading)
         self._render_destination()
 
+    def begin_portal_hint(self) -> None:
+        self._portal_hint_result = None
+        self._portal_hint_state = "running"
+        self._render_portal_hint()
+
+    def stop_portal_hint(self) -> None:
+        self._portal_hint_state = "stopping"
+        self._render_portal_hint()
+
+    def finish_portal_hint(self, result: PortalHint | None) -> None:
+        self._portal_hint_result = result if isinstance(result, PortalHint) else None
+        self._portal_hint_state = "idle"
+        self._render_portal_hint()
+
+    def _render_portal_hint(self) -> None:
+        state = self._portal_hint_state
+        self.btn_portal_hint.setEnabled(state == "idle")
+        self.btn_portal_hint_stop.setEnabled(state == "running")
+        if state != "idle":
+            text = t("portal_hint." + state)
+        elif self._portal_hint_result is not None:
+            text = t("portal_hint." + self._portal_hint_result.value)
+        else:
+            text = ""
+        self.portal_hint_result.setText(text)
+        self.portal_hint_result.setVisible(bool(text))
+
     def begin_destination(self) -> None:
         self._destination_owner = self.destination_input.text()
         self._destination_loading = True
@@ -327,6 +381,10 @@ class ScenarioPage(QWidget):
         self.btn_observation.setText(t("observation.start"))
         self.btn_observation_stop.setText(t("observation.stop"))
         self._render_observation()
+        self.portal_hint.setText(t("portal_hint.hint") + "\n" + t("portal_hint.caution"))
+        self.btn_portal_hint.setText(t("portal_hint.start"))
+        self.btn_portal_hint_stop.setText(t("portal_hint.stop"))
+        self._render_portal_hint()
         self.destination_hint.setText(t("destination.hint"))
         self.destination_input.setAccessibleName(t("destination.input"))
         self.destination_input.setPlaceholderText(t("destination.input"))
