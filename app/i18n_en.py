@@ -268,10 +268,9 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "page.repair.subtitle": "Items are pre-selected from the checkup; adjust them as you like. "
                             "High-risk items start unchecked",
-    "page.repair.pledge": "🔒 Everything that will be modified is backed up first, and both the "
-                          "backup location and contents stay visible on this machine. A failing "
-                          "step never stops the others, and you can always roll back to the state "
-                          "before this run from Backups & Rollback.",
+    "page.repair.pledge": "🔒 Before applying fixes, LanPulse creates a backup. If backup fails, no fixes are applied. "
+                          "Backups & Rollback can attempt to restore supported settings recorded in the backup; "
+                          "protocol stack resets cannot be fully undone after a restart.",
     "page.repair.empty": "Run a network checkup first; suggested fixes will be listed here.",
     "page.repair.nothing": "This checkup found nothing that needs fixing ✓",
     "page.repair.selected": "{n} item(s) selected",
