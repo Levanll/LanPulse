@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.i18n import t
+from core.wlan_history import display_lines, validate_result
 from core.scenarios import all_scenarios, get_scenario
 from app.ui.theme import T, ui_font
 from app.ui.widgets import Panel
@@ -93,11 +94,14 @@ class ScenarioPage(QWidget):
 
     scenario_chosen = Signal(str)
     diagnostics_requested = Signal()
+    wlan_history_requested = Signal()
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.state = state
         self._cards: list[ScenarioCard] = []
+        self._wlan_history = None
+        self._wlan_history_loading = False
         self._build()
 
     def _build(self) -> None:
@@ -135,6 +139,20 @@ class ScenarioPage(QWidget):
             grid.addWidget(card, i // 2, i % 2)
         lay.addLayout(grid)
 
+        history = Panel()
+        self.wlan_history_hint = QLabel("")
+        self.wlan_history_hint.setWordWrap(True)
+        history.body.addWidget(self.wlan_history_hint)
+        self.btn_wlan_history = QPushButton("")
+        self.btn_wlan_history.setObjectName("Ghost")
+        self.btn_wlan_history.clicked.connect(self.wlan_history_requested.emit)
+        history.body.addWidget(self.btn_wlan_history)
+        self.wlan_history_result = QLabel("")
+        self.wlan_history_result.setWordWrap(True)
+        self.wlan_history_result.setTextFormat(Qt.TextFormat.PlainText)
+        history.body.addWidget(self.wlan_history_result)
+        lay.addWidget(history)
+
         # 完整体检单独一条，视觉上区分
         full = get_scenario("full")
         full_card = ScenarioCard(full)
@@ -160,7 +178,32 @@ class ScenarioPage(QWidget):
 
         self.retranslate()
 
+    def begin_wlan_history(self) -> None:
+        self._wlan_history = None
+        self._wlan_history_loading = True
+        self.btn_wlan_history.setEnabled(False)
+        self._render_wlan_history()
+
+    def finish_wlan_history(self, result) -> None:
+        self._wlan_history = validate_result(result) if result is not None else None
+        self._wlan_history_loading = False
+        self.btn_wlan_history.setEnabled(True)
+        self._render_wlan_history()
+
+    def _render_wlan_history(self) -> None:
+        if self._wlan_history_loading:
+            text = t("wlan_history.reading")
+        elif self._wlan_history is None:
+            text = ""
+        else:
+            text = "\n".join(display_lines(self._wlan_history))
+        self.wlan_history_result.setText(text)
+        self.wlan_history_result.setVisible(bool(text))
+
     def retranslate(self) -> None:
+        self.wlan_history_hint.setText(t("wlan_history.hint"))
+        self.btn_wlan_history.setText(t("wlan_history.button"))
+        self._render_wlan_history()
         self.intro.setText(t("scenario.intro"))
         self.adv_label.setText(t("scenario.advanced_hint"))
         self.btn_diagnostics.setText(t("nav.diagnose"))

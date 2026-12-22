@@ -146,6 +146,8 @@ Users do not know which technical check they need. So the entry point is the sym
 
 A scenario **only selects which checks run — it never changes how any check decides**. The same check produces identical data in every scenario.
 
+For intermittent dropouts, the scenario page offers an explicit local read of recorded Windows Wi-Fi connection events over the past 24 hours, grouped by time band. Counts cover at most 200 matching records; disconnections can be intentional, and an empty record set does not prove stable Internet access.
+
 ### Root cause analysis · several anomalies, one plain-language finding
 
 Seeing "gateway anomaly + slow DNS + MTU mismatch" leaves a user with no idea what to fix first, or whether these share a cause.
