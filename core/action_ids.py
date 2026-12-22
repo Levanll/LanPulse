@@ -35,8 +35,8 @@ ACTIONS: dict[str, ActionMeta] = {
         action_id="dns.flush_cache",
         title="清空 DNS 解析缓存",
         risk=RiskLevel.LOW,
-        description="清除本机 DNS 缓存，解决域名解析结果过期、劫持残留导致的访问异常。"
-                    "该操作不影响任何配置，可随时重做。",
+        description="清除 Windows DNS 客户端的动态缓存（包括失败查询），可能帮助排查过期解析。"
+                    "不修改 DNS 设置或 HOSTS 文件，旧缓存不可恢复，不保证网站恢复访问。",
         requires_elevation=False,
     ),
     "dns.set_public": ActionMeta(
