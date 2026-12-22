@@ -939,7 +939,7 @@ class TestResultRetranslation:
                                 (CheckupComparison(True, excluded=1), "report.comparison_no_match")):
                 state.checkup_comparison = result
                 state.report_changed.emit(state.report)
-                assert comparison.text() == i18n.t(key)
+                assert i18n.t(key) in comparison.text()
             before = DiagnosticReport(checkup_scope=("full", False, "auto", 1.0, "tw"))
             state.report.checkup_scope = ("web", False, "auto", 1.0, "hk")
             state.checkup_comparison = compare_checkups(before, state.report)
@@ -954,7 +954,7 @@ class TestResultRetranslation:
             state.report.checkup_scope = None
             state.checkup_comparison = compare_checkups(before, state.report)
             state.report_changed.emit(state.report)
-            assert comparison.text() == "Before/after comparison unavailable: checkup scope was not recorded."
+            assert comparison.text() == "Before/after comparison unavailable: checkup scope was not recorded or is invalid."
             state.checkup_comparison = None
             state.report_changed.emit(state.report)
             assert comparison.isHidden() and not comparison.text()

@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.models import DiagnosticReport
+from core.checkup_comparison import ComparisonState, KNOWN_CHECK_IDS
 from app.feedback_summary import build_feedback_summary
 from app.logging_setup import read_audit
 from core.i18n import t
@@ -49,8 +50,11 @@ class ReportPage(QWidget):
         self._export_settings = export_settings
         self._audit: list[dict] = []
         self._audit_refresh_failed = False
+        self._comparison_dialog: QDialog | None = None
         self._build()
         self.state.report_changed.connect(self.on_report)
+        if hasattr(self.state, "report_invalidated"):
+            self.state.report_invalidated.connect(self._close_comparison_dialog)
         self.refresh_audit()
         if self.state.report is not None:
             self.on_report(self.state.report)
@@ -93,6 +97,12 @@ class ReportPage(QWidget):
             b.clicked.connect(lambda _=False, f=fmt: self._confirm_full_export(f))
             btns.addWidget(b)
         btns.addStretch(1)
+        self.comparison_button = QPushButton(t("report.comparison_view"))
+        self.comparison_button.setObjectName("Ghost")
+        self.comparison_button.setAutoDefault(False)
+        self.comparison_button.clicked.connect(self._view_comparison)
+        self.comparison_button.hide()
+        btns.addWidget(self.comparison_button)
         card.body.addLayout(btns)
         self.feedback_button = QPushButton(t("report.feedback.preview"))
         self.feedback_button.setObjectName("Ghost")
@@ -200,6 +210,7 @@ class ReportPage(QWidget):
         dialog.exec()
 
     def on_report(self, report: DiagnosticReport) -> None:
+        self._close_comparison_dialog()
         self.feedback_button.setEnabled(True)
         for button in self.export_buttons.values():
             button.setEnabled(True)
@@ -219,7 +230,9 @@ class ReportPage(QWidget):
             + ("" if report.elevated else t("report.summary_unelevated"))
             + ("\n" + t("report.historical_hint") if getattr(self.state, "report_historical", False) else "")
         )
-        comparison = getattr(self.state, "checkup_comparison", None)
+        comparison = (None if getattr(self.state, "report_historical", False)
+                      else getattr(self.state, "checkup_comparison", None))
+        self.comparison_button.setVisible(bool(comparison and comparison.comparable_scope and comparison.rows))
         self.comparison_summary.setVisible(comparison is not None)
         if comparison is None:
             self.comparison_summary.clear()
@@ -231,14 +244,68 @@ class ReportPage(QWidget):
                 self.comparison_summary.setText(t("report.comparison_scope_reasons", reasons=reasons))
             else:
                 self.comparison_summary.setText(t("report.comparison_scope_differs"))
-        elif comparison.lower + comparison.higher + comparison.same == 0:
-            self.comparison_summary.setText(t("report.comparison_no_match"))
         else:
-            self.comparison_summary.setText(
-                t("report.comparison_counts", lower=comparison.lower, higher=comparison.higher,
-                  same=comparison.same, excluded=comparison.excluded)
-                + " " + t("report.comparison_caution")
-            )
+            if comparison.lower + comparison.higher + comparison.same == 0:
+                summary = t("report.comparison_no_match")
+                if comparison.excluded:
+                    summary += " " + t("report.comparison_counts", lower=0, higher=0,
+                                       same=0, excluded=comparison.excluded)
+            else:
+                summary = t("report.comparison_counts", lower=comparison.lower, higher=comparison.higher,
+                            same=comparison.same, excluded=comparison.excluded)
+            if comparison.unknown_records:
+                summary += " " + t("report.comparison_unknown_records", n=comparison.unknown_records)
+            self.comparison_summary.setText(summary + " " + t("report.comparison_caution"))
+
+    def _close_comparison_dialog(self) -> None:
+        dialog = self._comparison_dialog
+        if dialog is not None:
+            dialog.reject()
+
+    def _view_comparison(self) -> None:
+        comparison = getattr(self.state, "checkup_comparison", None)
+        if (self._comparison_dialog is not None or self.state.report is None
+                or getattr(self.state, "report_historical", False) or comparison is None
+                or not comparison.comparable_scope or not comparison.rows):
+            return
+
+        def label(state: ComparisonState) -> str:
+            if state in (ComparisonState.OK, ComparisonState.INFO, ComparisonState.WARN,
+                         ComparisonState.CRITICAL, ComparisonState.SKIP):
+                return t("sev." + state.value)
+            return t("report.comparison_state." + state.value)
+
+        lines = [
+            t("report.comparison_row", name=t("check." + row.check_id + ".title"),
+              before=label(row.before), after=label(row.after),
+              change=t("report.comparison_change." + row.change.value))
+            for row in comparison.rows if row.check_id in KNOWN_CHECK_IDS
+        ]
+        if not lines:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("report.comparison_details"))
+        layout = QVBoxLayout(dialog)
+        summary = QLabel(self.comparison_summary.text())
+        summary.setTextFormat(Qt.TextFormat.PlainText)
+        summary.setWordWrap(True)
+        layout.addWidget(summary)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setAccessibleName(t("report.comparison_details"))
+        details.setPlainText("\n".join(lines))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._comparison_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._comparison_dialog is dialog:
+                self._comparison_dialog = None
+            dialog.deleteLater()
 
     def _confirm_full_export(self, fmt: str) -> None:
         report = self.state.report
@@ -298,7 +365,7 @@ class ReportPage(QWidget):
                 button.setObjectName(object_name)
                 button.style().unpolish(button)
                 button.style().polish(button)
-        chain = [self.report_summary, *buttons, self.feedback_button]
+        chain = [self.report_summary, *buttons, self.comparison_button, self.feedback_button]
         for first, second in zip(chain, chain[1:]):
             QWidget.setTabOrder(first, second)
 
@@ -312,6 +379,7 @@ class ReportPage(QWidget):
         self.feedback_button.setText(t("report.feedback.preview"))
         self.audit_title.setText(t("report.audit_title"))
         self.table.setAccessibleName(t("report.audit_title"))
+        self.comparison_button.setText(t("report.comparison_view"))
         self.audit_detail.setAccessibleName(t("report.audit_detail_accessible_name"))
         self.filter.setAccessibleDescription(t("report.filter.accessible_description"))
         self.btn_refresh.setText(t("btn.refresh"))
@@ -329,6 +397,8 @@ class ReportPage(QWidget):
             self.report_summary.setText(t("dashboard.not_scanned"))
             self.comparison_summary.hide()
             self.comparison_summary.clear()
+            self._close_comparison_dialog()
+            self.comparison_button.hide()
 
     @staticmethod
     def _result_label(ok: object) -> str:
