@@ -17,6 +17,7 @@ from ..i18n import t
 from ..dhcp_suggestions import can_suggest_ipv4_renew
 from ..i18n_args import resolve_args as _resolve_args
 from ..models import CheckResult, Metric, Severity
+from ._secondary_ipv4 import secondary_ipv4_metrics
 
 # 手工静态 IP 且与网关不同网段时，能否上网完全取决于是否有额外路由；
 # 这不是「一定坏」，因此是 WARN 而不是 CRITICAL。
@@ -152,7 +153,11 @@ class IpConfigCheck:
               gw=a.gateway or t("common.none"))
             for a in _ordered(adapters)[:10]
         ]
+        secondary_rows, secondary_count = secondary_ipv4_metrics(adapters, primary)
+        metrics.extend(secondary_rows)
         ok_key, ok_args = _ok_summary(primary.ipv4_dhcp_enabled, ip, prefix)
+        if not problems and secondary_count:
+            ok_key, ok_args = "check.secondary_ipv4.summary", {"n": secondary_count}
         summary_text = (t("sep.summary").join(problems) if problems
                         else t(ok_key, **_resolve_args(ok_args)))
         return CheckResult(

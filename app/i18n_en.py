@@ -820,6 +820,13 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.ip.title": "IP address configuration",
     "check.ip.category": "Link",
+    "metric.secondary_ipv4_link_local": "Other adapter: observed IPv4 link-local addresses only",
+    "metric.secondary_ipv4_more": "Additional matching adapters not shown individually",
+    "check.secondary_ipv4.summary": "The selected adapter was checked; {n} other connected interface(s) reported only IPv4 link-local addresses in this snapshot. Inspect those interfaces; this is not evidence that the whole PC is offline.",
+    "check.secondary_ipv4.dhcp_enabled": "IPv4 DHCP is enabled. If this interface should be online, check its cable/port or Wi-Fi connection and confirm address allocation with the network operator. Only 169.254/16 addresses were observed; the cause is not established, and IPv6 or other interfaces may still work.",
+    "check.secondary_ipv4.dhcp_disabled": "IPv4 DHCP is disabled. A 169.254/16 address may be intentional for a local-only device. If unexpected, confirm the intended configuration for this interface with its owner or IT. IPv6 or other interfaces may still work.",
+    "check.secondary_ipv4.dhcp_unknown": "The IPv4 DHCP configuration could not be determined. Observed 169.254/16 addresses do not establish assignment failure. If unexpected, check this interface with its owner or IT; IPv6 or other interfaces may still work.",
+    "check.secondary_ipv4.omitted": "At most eight matching interfaces are shown individually; consult the existing adapter details or raw evidence for the remaining interfaces.",
     "check.ip.summary_none": "No adapter with IPv4 configuration to inspect was found",
     "check.ip.detail_none": "No usable IPv4 configuration was identified on a connected adapter; IPv6 is not assessed here.",
     "check.ip.note.up_adapters": "{n} in total",

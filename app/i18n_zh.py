@@ -764,6 +764,13 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.ip.title": "IP 地址配置",
     "check.ip.category": "链路",
+    "metric.secondary_ipv4_link_local": "其他接口：仅观察到 IPv4 链路本地地址",
+    "metric.secondary_ipv4_more": "其他符合条件的接口未逐一显示",
+    "check.secondary_ipv4.summary": "已检查所选网卡；另有 {n} 个已连接接口本次仅观察到 IPv4 链路本地地址。查看对应接口，不代表整机断网。",
+    "check.secondary_ipv4.dhcp_enabled": "IPv4 DHCP 已启用。若此接口应当联网，请核对该网线/端口或 Wi-Fi 连接，并向路由器或网络管理员确认地址分配。本次仅观察到 169.254/16 地址，不能确定原因；IPv6 或其他接口可能仍可使用。",
+    "check.secondary_ipv4.dhcp_disabled": "IPv4 DHCP 已禁用。169.254/16 地址可能是有意用于本地设备的设置；如果这并非预期，请与设备所属方或 IT 核对该接口配置。IPv6 或其他接口可能仍可使用。",
+    "check.secondary_ipv4.dhcp_unknown": "无法确认 IPv4 DHCP 配置。仅观察到 169.254/16 地址，不代表自动分配失败；若非预期请与设备所属方或 IT 核对该接口。IPv6 或其他接口可能仍可使用。",
+    "check.secondary_ipv4.omitted": "最多逐一展示 8 个符合条件的接口；其余可在现有网卡详情或原始证据中核对。",
     "check.ip.summary_none": "没有找到可检查 IPv4 配置的网卡",
     "check.ip.detail_none": "无法确认已连接的网卡具有可用的 IPv4 配置；这不判断 IPv6。",
     "check.ip.note.up_adapters": "共 {n} 块",
