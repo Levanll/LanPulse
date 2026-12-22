@@ -23,6 +23,7 @@ from core import i18n
 from core import update as update_mod
 from core.context import DiagnosticContext
 from core.wlan_history import read_wlan_history
+from core.wifi_availability import WifiAvailability, read_wifi_availability, valid_result as valid_wifi_availability
 from core.connection_observation import observe, valid_observation
 from core.destination_lookup import LookupResult, lookup_hostname, normalize_hostname
 from core.portal_hint import PortalHint, read_hint
@@ -337,6 +338,7 @@ class MainWindow(QMainWindow):
 
         self.scenario_page.scenario_chosen.connect(self._on_scenario_chosen)
         self.scenario_page.wlan_history_requested.connect(self._on_wlan_history_requested)
+        self.scenario_page.wifi_availability_requested.connect(self._on_wifi_availability_requested)
         self.scenario_page.observation_requested.connect(self._on_observation_requested)
         self.scenario_page.observation_stop_requested.connect(self._on_observation_stop_requested)
         self.scenario_page.destination_requested.connect(self._on_destination_requested)
@@ -727,6 +729,16 @@ class MainWindow(QMainWindow):
             self._observation_stop.set()
             self.scenario_page.stop_observation()
 
+    def _on_wifi_availability_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("wifi_availability.busy"))
+            return
+        self._pending_kind = "wifi_availability"
+        self.scenario_page.begin_wifi_availability()
+        if not self._runner.run(read_wifi_availability):
+            self._pending_kind = ""
+            self.scenario_page.finish_wifi_availability(WifiAvailability())
+
     def _on_wlan_history_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("wlan_history.busy"))
@@ -1086,6 +1098,13 @@ class MainWindow(QMainWindow):
                 valid = valid_observation(value)
                 self.scenario_page.finish_observation(value if valid else None, failed=not valid)
             return
+        if kind == "wifi_availability":
+            if self._closing:
+                self.scenario_page.finish_wifi_availability(None)
+            else:
+                self.scenario_page.finish_wifi_availability(value if valid_wifi_availability(value)
+                                                            else WifiAvailability())
+            return
         if kind == "wlan_history":
             self.scenario_page.finish_wlan_history(value)
             return
@@ -1161,6 +1180,8 @@ class MainWindow(QMainWindow):
         if kind == "observation":
             self._observation_stop = None
             self.scenario_page.finish_observation(None)
+        if kind == "wifi_availability":
+            self.scenario_page.finish_wifi_availability(None)
         if kind == "wlan_history":
             self.scenario_page.finish_wlan_history(None)
         if kind == "scan":
@@ -1201,6 +1222,9 @@ class MainWindow(QMainWindow):
         if kind == "observation":
             self._observation_stop = None
             self.scenario_page.finish_observation(None, failed=not self._closing)
+            return
+        if kind == "wifi_availability":
+            self.scenario_page.finish_wifi_availability(None if self._closing else WifiAvailability())
             return
         if kind == "wlan_history":
             self.scenario_page.finish_wlan_history({"state": "unavailable"})
