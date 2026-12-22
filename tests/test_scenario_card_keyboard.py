@@ -80,6 +80,17 @@ def test_scenario_cards_are_reachable_and_only_deliberate_activation_emits():
         QTest.keyClick(full, Qt.Key.Key_Space)
         assert spy.count() == 4 and spy.at(3) == ["full"]
         assert diagnostic_spy.count() == 4
+        offline = next(card for card in page._cards if card.scenario.scenario_id == "windows_offline")
+        for lang in ("en", "zh"):
+            i18n.set_language(lang)
+            page.retranslate()
+            assert offline.accessibleName() == i18n.t("scenario.windows_offline.name")
+            assert offline.accessibleDescription() == i18n.t("scenario.windows_offline.desc")
+        offline.setFocus()
+        assert offline.hasFocus()
+        QTest.keyClick(offline, Qt.Key.Key_Space)
+        assert spy.count() == 5 and spy.at(4) == ["windows_offline"]
+        assert diagnostic_spy.count() == 4
     finally:
         i18n.set_language(previous)
         if page is not None:

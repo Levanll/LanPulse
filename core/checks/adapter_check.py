@@ -24,7 +24,13 @@ class AdapterCheck:
 
     def run(self, ctx: DiagnosticContext) -> CheckResult:
         adapters = ctx.adapters
-        metrics: list[Metric] = []
+        status_reader = getattr(ctx, "windows_connectivity_status", None)
+        status = status_reader() if status_reader is not None else "unknown"
+        metrics: list[Metric] = [Metric(
+            "metric.windows_connectivity",
+            t("check.adapter.windows_connectivity." + status),
+            t("check.adapter.windows_connectivity.note"),
+        )]
         if not adapters:
             return CheckResult(
                 check_id=self.check_id,
@@ -35,6 +41,7 @@ class AdapterCheck:
                 summary_key="check.adapter.summary_none",
                 detail=t("check.adapter.detail_none"),
                 advice=[t("check.adapter.advice.device_manager")],
+                metrics=metrics,
                 evidence={"adapters": []},
             )
 

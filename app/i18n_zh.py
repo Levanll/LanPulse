@@ -534,6 +534,11 @@ CATALOG: dict[str, str] = {
     # 指标名（值/说明可以是 key，也可以是渲染后的文本）
     # ------------------------------------------------------------------ #
     "metric.link_speed": "链路速率",
+    "metric.windows_connectivity": "Windows 报告的连通状态",
+    "check.adapter.windows_connectivity.internet": "至少一个配置文件报告可访问 Internet",
+    "check.adapter.windows_connectivity.not_reported": "返回的配置文件均未报告可访问 Internet",
+    "check.adapter.windows_connectivity.unknown": "不可读取或不确定",
+    "check.adapter.windows_connectivity.note": "仅为 Windows 的状态判断，并非实际连通性测量，也不能确定正在使用的路由。",
     "metric.adapter_count": "适配器总数",
     "metric.primary_adapter": "当前上网网卡",
     "metric.ipv4": "IPv4 地址",
@@ -1757,6 +1762,8 @@ CATALOG: dict[str, str] = {
     'scenario.gaming.desc': '网速够快，但游戏延迟高、视频会议卡',
     'scenario.security.name': '检查是否被劫持',
     'scenario.security.desc': '怀疑网站被篡改、跳转到广告页',
+    'scenario.windows_offline.name': 'Windows 显示未联网',
+    'scenario.windows_offline.desc': '网络图标异常或部分应用提示离线，其他网站仍可使用。',
     'scenario.full.name': '完整体检',
     'scenario.full.desc': '运行全部 14 项检测（约 10-15 秒）',
     "rootcause.dhcp_failed.title": "网卡使用 IPv4 链路本地地址",
