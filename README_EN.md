@@ -148,6 +148,8 @@ A scenario **only selects which checks run — it never changes how any check de
 
 For intermittent dropouts, the scenario page offers an explicit local read of recorded Windows Wi-Fi connection events over the past 24 hours, grouped by time band. Counts cover at most 200 matching records; disconnections can be intentional, and an empty record set does not prove stable Internet access.
 
+The scenario page also offers an explicit, roughly one-minute local observation of interface-type status counts and Windows-reported connectivity, at most six samples about ten seconds apart. Stop at any time. It adds no connectivity probes, settings changes, saved history, or scoring. No observed change does not prove stability or Internet reachability.
+
 If a single website fails, the scenario page can explicitly check Windows name resolution for one ASCII full hostname (punycode for international names) when network probes are enabled. It shows returned address families, non-global answers or a bounded lookup outcome without displaying addresses. The OS may use HOSTS, cache, or a system resolver; browser Secure DNS and proxy paths can differ. It does not connect to the site, change settings, save/upload the input, or affect the report or score. A timeout does not prove DNS failure; a previous native lookup may still be running.
 
 ### Root cause analysis · several anomalies, one plain-language finding
