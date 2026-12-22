@@ -37,6 +37,7 @@ from app.ui.i18n_ui import tr_or_raw
 from app.ui.theme import T
 from core.i18n import t
 from core.checks._secondary_ipv4 import SECONDARY_NOTE_KEYS
+from core.checks.web_timing_check import WEB_HTTP_NOTE_KEYS
 
 
 # --------------------------------------------------------------------------- #
@@ -293,9 +294,9 @@ def _metric_name(metric: Metric) -> str:
 
 
 def _metric_note(metric: Metric) -> str:
-    # New static secondary-adapter notes follow the export language. Existing
+    # Only allowlisted fixed notes follow the export language. Existing
     # dynamic/legacy notes keep their original literal representation.
-    return t(metric.note) if isinstance(metric.note, str) and metric.note in SECONDARY_NOTE_KEYS else metric.note
+    return t(metric.note) if isinstance(metric.note, str) and metric.note in (SECONDARY_NOTE_KEYS | WEB_HTTP_NOTE_KEYS) else metric.note
 
 
 def _metrics_html(metrics: list[Metric]) -> str:

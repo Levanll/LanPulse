@@ -66,8 +66,8 @@ class LayerTiming:
 
     @property
     def ok(self) -> bool:
-        # status >= 100 才算拿到过合法状态行；4xx 是站点侧回应，属于"能访问"，
-        # 只有 5xx / 无状态码才算这一层失败。
+        # Legacy timing-group criterion. This is not proof of HTTP success
+        # or a valid complete response; status observations are separate.
         return not self.error and 100 <= self.status < 500
 
 
@@ -240,6 +240,51 @@ def _ms(value: float | None) -> str:
     return f"{value:.0f}ms" if value is not None else "—"
 
 
+WEB_HTTP_NOTE_KEYS = frozenset({
+    "check.web_timing.http_unknown", "check.web_timing.http_1xx",
+    "check.web_timing.http_2xx", "check.web_timing.http_3xx",
+    "check.web_timing.http_401", "check.web_timing.http_403",
+    "check.web_timing.http_407", "check.web_timing.http_416",
+    "check.web_timing.http_4xx", "check.web_timing.http_5xx",
+})
+
+
+def _first_http_status(timing: LayerTiming) -> int | None:
+    """A parsed token from the existing one-read sample, not a complete response."""
+    status = timing.status
+    if type(status) is not int or not 100 <= status <= 599:
+        return None
+    if type(timing.error) is not str or timing.cert_error:
+        return None
+    # Existing 5xx path records the status itself as an error. Other errors
+    # may contradict a parsed token, so do not classify it as confirmed.
+    if timing.error and not (500 <= status <= 599 and timing.error == f"HTTP {status}"):
+        return None
+    return status
+
+
+def _http_status_note(status: int | None) -> str:
+    if status is None:
+        return "check.web_timing.http_unknown"
+    if status < 200:
+        return "check.web_timing.http_1xx"
+    if status < 300:
+        return "check.web_timing.http_2xx"
+    if status < 400:
+        return "check.web_timing.http_3xx"
+    if status == 401:
+        return "check.web_timing.http_401"
+    if status == 403:
+        return "check.web_timing.http_403"
+    if status == 407:
+        return "check.web_timing.http_407"
+    if status == 416:
+        return "check.web_timing.http_416"
+    if status < 500:
+        return "check.web_timing.http_4xx"
+    return "check.web_timing.http_5xx"
+
+
 def _worse(current: Severity, candidate: Severity) -> Severity:
     return candidate if candidate.rank > current.rank else current
 
@@ -270,8 +315,14 @@ class WebTimingCheck:
         failed = [t for t in timings if not t.ok]
 
         metrics: list[Metric] = []
+        status_observations: list[str] = []
         for t in timings:
             host = urlparse(t.url).hostname or t.url
+            status = _first_http_status(t)
+            status_label = f"HTTP {status}" if status is not None else "—"
+            status_observations.append(f"{host} · {status_label}")
+            metrics.append(Metric("metric.web_http_observed", f"{host} · {status_label}",
+                                  _http_status_note(status), ok=None))
             if not t.ok:
                 metrics.append(Metric(
                     "metric.web_target", host,
@@ -369,7 +420,7 @@ class WebTimingCheck:
                     + f" ms（HTTP {t.status}）"
                 )
                 if t.redirects:
-                    detail_lines.append(f"    重定向到 {t.final_url[:60]}")
+                    detail_lines.append("    " + translate("check.web_timing.location_unfollowed", location=t.final_url[:60]))
                 if t.cert_expire_days is not None:
                     detail_lines.append(f"    证书 {t.cert_subject}，剩余 {t.cert_expire_days} 天")
             else:
@@ -381,6 +432,10 @@ class WebTimingCheck:
                                 tcp=_ms(best.tcp_ms), ttfb=_ms(best.ttfb_ms))
         else:
             summary = translate("check.web_timing.sample_problems", problems="; ".join(problems))
+
+        if status_observations:
+            summary += " · " + translate("check.web_timing.status_observations",
+                                          statuses="; ".join(status_observations))
 
         # Direct samples cannot establish an intended DNS/proxy policy or
         # certificate trust configuration. Never default-select repairs here.
