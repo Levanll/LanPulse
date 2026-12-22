@@ -223,19 +223,19 @@ class ProxyCheck:
                 problems.append(t("check.proxy.problem.pac_lost"))
                 advice.append(t("check.proxy.advice.pac"))
 
-        # ---- WinHTTP 与 WinINET 不一致 ----
+        # Strictly compare reported static settings only, not effective routes.
         if winhttp is None:
             severity = _worse(severity, Severity.INFO)
             metrics.append(Metric("metric.consistency", t("check.proxy.winhttp_unverified"), ok=None))
-        elif winhttp and _normalize_winhttp(winhttp) != _normalize_wininet(settings.server):
-            severity = _worse(severity, Severity.INFO)
-            metrics.append(Metric("metric.consistency", t("value.inconsistent"),
-                                  t("check.proxy.note.consistency"), ok=False))
-            advice.append(t("check.proxy.advice.consistency"))
+        elif not winhttp:
+            metrics.append(Metric("metric.consistency", t("status.unset"), ok=None))
         else:
-            metrics.append(Metric("metric.consistency",
-                                  t("value.consistent") if winhttp else t("status.unset"),
-                                  ok=True if winhttp else None))
+            state = _compare_static_proxy_maps(settings.server, winhttp) if settings.enable == 1 else "unknown"
+            metrics.append(Metric("metric.consistency", t("check.proxy.static_maps."+state),
+                                  t("check.proxy.static_maps.scope"), ok=None))
+            if state == "different":
+                severity = _worse(severity, Severity.INFO)
+                advice.append(t("check.proxy.advice.consistency"))
 
         summary_key = ("check.proxy.summary_winhttp_status_unverified"
                        if winhttp is None else "check.proxy.summary_ok")
@@ -539,16 +539,67 @@ def _normalize_winhttp(value: str) -> str:
     return value.strip().lower().replace(" ", "")
 
 
-def _normalize_wininet(value: str) -> str:
-    if not value:
-        return ""
-    parts = []
-    for chunk in value.replace(",", ";").split(";"):
-        item = chunk.strip()
-        if "=" in item:
-            item = item.split("=", 1)[1]
-        parts.append(item.strip().lower())
-    return ";".join(p for p in parts if p)
+def _static_endpoint(value: str) -> tuple[str, str, int] | None:
+    """Strict explicit endpoint subset; never resolve or infer default ports."""
+    if value.startswith("["):
+        match = re.fullmatch(r"\[([0-9A-Fa-f:.]+)\]:([1-9][0-9]{0,4})", value, re.ASCII)
+        if match is None:
+            return None
+        host, port = match.groups()
+        try:
+            literal = ipaddress.IPv6Address(host)
+        except ValueError:
+            return None
+        return ("ipv6", literal.compressed, int(port)) if int(port) <= 65535 else None
+    match = re.fullmatch(r"([A-Za-z0-9.-]+):([1-9][0-9]{0,4})", value, re.ASCII)
+    if match is None:
+        return None
+    host, port = match.groups()
+    if int(port) > 65535:
+        return None
+    try:
+        literal4 = ipaddress.IPv4Address(host)
+    except ValueError:
+        literal4 = None
+    if literal4 is not None:
+        return ("ipv4", literal4.compressed, int(port))
+    labels = host.removesuffix(".").split(".")
+    if (len(host.removesuffix(".")) > 253
+            or not all(re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", label, re.ASCII) for label in labels)
+            or all(re.fullmatch(r"(?:[0-9]+|0[xX][0-9A-Fa-f]+)", label, re.ASCII) for label in labels)
+            or host.removesuffix(".").lower() in {"none", "null", "unknown", "unset"}):
+        return None
+    return ("dns", host.lower(), int(port))  # Keep trailing dot; no DNS equivalence inferred.
+
+
+def _static_proxy_map(value: object) -> tuple[tuple[str, tuple[str, str, int]], ...] | None:
+    if type(value) is not str or not 0 < len(value) <= 2048 or any(not 32 <= ord(ch) <= 126 for ch in value):
+        return None
+    entries = value.split(";")
+    out = {}
+    for text in entries:
+        text = text.strip(" ")
+        if "=" in text:
+            scheme, endpoint = (part.strip(" ") for part in text.split("=", 1))
+            scheme = scheme.lower()
+            if scheme not in {"http", "https"} or scheme in out:
+                return None
+        else:
+            if len(entries) != 1:
+                return None
+            scheme, endpoint = "*", text
+        parsed = _static_endpoint(endpoint)
+        if parsed is None:
+            return None
+        out[scheme] = parsed
+    return tuple(sorted(out.items()))
+
+
+def _compare_static_proxy_maps(wininet: object, winhttp: object) -> str:
+    left, right = _static_proxy_map(wininet), _static_proxy_map(winhttp)
+    if left is None or right is None or (left[0][0] == "*") != (right[0][0] == "*"):
+        return "unknown"
+    return "match" if left == right else "different"
 
 
 def _shorten(text: str, limit: int) -> str:

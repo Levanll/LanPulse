@@ -176,6 +176,8 @@ For DNS rollback, when the manifest references a saved state copy, first compare
 
 Rollback confirmation lists all configuration items and warns that later manual changes may be overwritten. The selected session is compared again before executing; if its contents change, this restoration is stopped. The transient fingerprint is not retained or a tamper-authentication mechanism and does not replace backup file checks.
 
+Proxy diagnostics distinguish matching, differing and non-comparable reported static endpoint maps, preventing false mismatches from equivalent HTTP/HTTPS map order or representation. This compares explicit endpoints only, not bypass lists, automatic configuration or actual proxy paths. Existing probe and repair safeguards are unchanged.
+
 ### Root cause analysis · several anomalies, one plain-language finding
 
 Seeing "gateway anomaly + slow DNS + MTU mismatch" leaves a user with no idea what to fix first, or whether these share a cause.
