@@ -25,7 +25,8 @@ class IPv6ProxyTests(unittest.TestCase):
     def test_bracketed_loopback_closed(self):
         result, connect = self.diagnose("http=[::1]:7890", closed=True)
         connect.assert_called_once_with(("::1", 7890), timeout=proxy.LOCAL_PROBE_TIMEOUT)
-        self.assertIs(result.severity, Severity.CRITICAL)
+        self.assertIs(result.severity, Severity.WARN)
+        self.assertEqual(result.action_ids, [])
         self.assertEqual(result.evidence["local_dead"], [("::1", 7890)])
 
     def test_expanded_loopback_listening(self):

@@ -1,10 +1,7 @@
 """检测单元：系统代理设置。
 
-「昨天好好的，今天浏览器完全打不开网页，但微信能发消息」——十有八九是代理软件
-异常退出后 WinINET 代理没清干净：浏览器仍把流量发给 127.0.0.1:7890，而那里已经没人监听。
-
-这里读注册表（只读）、探测代理端口是否有人监听、并对比 WinHTTP 的设置是否一致。
-全程不修改任何设置，修复动作交给 proxy.reset。
+只读记录 WinINET 配置与传统 WinHTTP 状态；在允许探测时，仅尝试已配置的数字回环端点。
+TCP 连接成功或失败不能证明实际浏览器代理路径、代理程序状态或网络可达性。
 """
 from __future__ import annotations
 
@@ -26,7 +23,16 @@ LOCAL_PROBE_TIMEOUT = 1.0
 # 自动配置脚本（PAC）可达性探测：跨网段时要给足时间，3 秒。
 PAC_PROBE_TIMEOUT = 3.0
 
-_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "0.0.0.0"}
+def is_numeric_loopback_endpoint(host, port) -> bool:
+    """Only literal loopback addresses and valid ports, never resolve a hostname."""
+    if type(host) is not str or type(port) is not int or not 1 <= port <= 65535 or "%" in host:
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+        # Do not treat IPv4-mapped IPv6 syntax as a native loopback candidate.
+        return address.is_loopback and getattr(address, "ipv4_mapped", None) is None
+    except ValueError:
+        return False
 
 
 @dataclass
@@ -46,7 +52,6 @@ class ProxyCheck:
         metrics: list[Metric] = []
         problems: list[str] = []
         advice: list[str] = []
-        actions: list[str] = []
         severity = Severity.OK
 
         settings = _read_registry()
@@ -68,9 +73,9 @@ class ProxyCheck:
 
         metrics.append(Metric(
             "metric.proxy_enable",
-            t("status.enabled") if settings.enable else t("status.disabled"),
-            "ProxyEnable=1" if settings.enable else "ProxyEnable=0",
-            ok=not settings.enable))
+            _manual_proxy_state(settings.enable),
+            f"ProxyEnable={settings.enable}",
+            ok=None))
         if settings.server:
             metrics.append(Metric("metric.proxy_server", settings.server,
                                   t("check.proxy.note.endpoints", n=len(endpoints))))
@@ -92,7 +97,7 @@ class ProxyCheck:
         }
 
         # ---- 代理已关闭 ----
-        if not settings.enable:
+        if settings.enable == 0:
             if settings.auto_config_url:
                 reachable, detail = _check_pac(
                     settings.auto_config_url, allow_probe=ctx.allow_probe
@@ -140,7 +145,6 @@ class ProxyCheck:
                 detail=_detail_lines(settings, endpoints, winhttp),
                 metrics=metrics,
                 advice=advice,
-                action_ids=_unique(actions),
                 evidence=evidence,
             )
 
@@ -148,44 +152,50 @@ class ProxyCheck:
         local_dead: list[tuple[str, int]] = []
         local_alive: list[tuple[str, int]] = []
         remote: list[tuple[str, int]] = []
+        if settings.enable != 1:
+            severity = Severity.INFO
+            problems.append(t("check.proxy.problem.manual_unverified"))
         for host, port in endpoints:
-            if host in _LOOPBACK_HOSTS or host.startswith("127."):
+            if settings.enable == 1 and is_numeric_loopback_endpoint(host, port):
                 if not ctx.allow_probe:
+                    metrics.append(Metric(
+                        t("metric.local_proxy", host=host, port=port),
+                        t("status.not_run"), t("check.proxy.note.remote"), ok=None))
                     continue
                 if _port_listening(host, port):
                     local_alive.append((host, port))
                     metrics.append(Metric(
                         t("metric.local_proxy", host=host, port=port),
-                        t("status.listening"), t("check.proxy.note.proxy_running"), ok=True))
+                        t("check.proxy.status.connected"), t("check.proxy.note.proxy_running"), ok=True))
                 else:
                     local_dead.append((host, port))
                     metrics.append(Metric(
                         t("metric.local_proxy", host=host, port=port),
-                        t("status.no_listener"), t("check.proxy.note.proxy_dead"), ok=False))
+                        t("check.proxy.status.connect_failed"), t("check.proxy.note.proxy_dead"), ok=False))
             else:
+                # Historical evidence key "remote" includes every untested endpoint.
                 remote.append((host, port))
                 metrics.append(Metric(
                     t("metric.remote_proxy", host=host, port=port),
-                    t("value.remote"), t("check.proxy.note.remote")))
+                    t("check.proxy.status.manual_unverified"), t("check.proxy.note.remote")))
 
         evidence["local_alive"] = local_alive
         evidence["local_dead"] = local_dead
         evidence["remote"] = remote
 
         if local_dead:
-            severity = Severity.CRITICAL
+            severity = Severity.WARN
             dead_text = t("sep.list").join(_endpoint_text(h, p) for h, p in local_dead)
             problems.append(t("check.proxy.problem.dead", addrs=dead_text))
             advice.append(t("check.proxy.advice.dead"))
-            actions.append("proxy.reset")
-        elif not endpoints and not settings.auto_config_url:
-            # ProxyEnable=1 但 ProxyServer 为空（且没有 PAC）：浏览器处于「代理已开、地址为空」
-            # 的状态，任何请求都发不出去，和残留代理是同一类故障、同样的处理方式。
-            # 有 PAC 时 WinINET 以 PAC 优先，空的手工代理不影响上网，不据此报错。
-            severity = Severity.CRITICAL
+        elif settings.enable == 1 and settings.server == "" and not settings.auto_config_url:
+            # Only a verified empty setting is empty; failed parsing is not evidence.
+            severity = Severity.WARN
             problems.append(t("check.proxy.problem.empty"))
             advice.append(t("check.proxy.advice.empty"))
-            actions.append("proxy.reset")
+        elif settings.enable == 1 and settings.server and not endpoints:
+            severity = _worse(severity, Severity.INFO)
+            problems.append(t("check.proxy.problem.manual_unverified"))
         elif local_alive:
             severity = _worse(severity, Severity.INFO)
             problems.append(t("check.proxy.problem.local_alive",
@@ -241,7 +251,6 @@ class ProxyCheck:
             detail=_detail_lines(settings, endpoints, winhttp),
             metrics=metrics,
             advice=advice,
-            action_ids=_unique(actions),
             evidence=evidence,
         )
 
@@ -352,7 +361,9 @@ def _parse_server(server: str) -> list[tuple[str, int]]:
 
 
 def _port_listening(host: str, port: int) -> bool:
-    """本机端口是否有程序在监听。连接成功即说明有服务；拒绝/超时都视为「没有」。"""
+    """Only whether a bounded local TCP connection attempt succeeds."""
+    if not is_numeric_loopback_endpoint(host, port):
+        return False
     try:
         with socket.create_connection((host, port), timeout=LOCAL_PROBE_TIMEOUT):
             return True
@@ -550,11 +561,19 @@ def _endpoint_text(host: str, port: int) -> str:
     return f"{host}:{port}"
 
 
+def _manual_proxy_state(value: int) -> str:
+    if value == 1:
+        return t("status.enabled")
+    if value == 0:
+        return t("status.disabled")
+    return t("check.proxy.status.manual_unverified")
+
+
 def _detail_lines(settings: ProxySettings, endpoints: list[tuple[str, int]],
                   winhttp: str | None) -> str:
     lines = [
         t("check.proxy.detail.enable",
-          value=t("status.enabled") if settings.enable else t("status.disabled")),
+          value=_manual_proxy_state(settings.enable)),
         t("check.proxy.detail.server", value=settings.server or t("status.empty_paren")),
         t("check.proxy.detail.override",
           value=settings.override or t("status.empty_all_proxy")),
@@ -570,14 +589,6 @@ def _detail_lines(settings: ProxySettings, endpoints: list[tuple[str, int]],
 
 def _worse(current: Severity, candidate: Severity) -> Severity:
     return candidate if candidate.rank > current.rank else current
-
-
-def _unique(items: list[str]) -> list[str]:
-    seen: list[str] = []
-    for item in items:
-        if item not in seen:
-            seen.append(item)
-    return seen
 
 
 __all__ = ["ProxyCheck", "ProxySettings", "parse_winhttp_proxy"]

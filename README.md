@@ -180,7 +180,7 @@ Windows 防火墙处于关闭状态            [置信度 高]
 | DNS 服务器配置 | 当前 DNS 列表、手动/自动模式、归属厂商识别 |
 | 域名解析与响应速度 | 真实 DNS 查询计时（`dnsapi!DnsQuery_W`，绕过缓存） |
 | HOSTS 文件 | 逐行解析并分级：正常 / 屏蔽 / 疑似劫持 |
-| 系统代理设置 | WinINET 代理开关、死端口检测、PAC 配置 |
+| 系统代理设置 | WinINET 代理开关、数字回环端点 TCP 连接尝试、PAC 配置 |
 | TCP/IP 协议栈参数 | 接收窗口自动调节级别、RSS 等关键参数 |
 | MTU 与分片 | DF ping 二分实测路径 MTU，对比配置值 |
 | Windows 防火墙 | 域/专用/公用三档开关状态 |
@@ -203,13 +203,15 @@ Windows 防火墙处于关闭状态            [置信度 高]
 | `tcp.autotuning` | 恢复 TCP 接收窗口自动调节 | 中 | ✅ |
 | `tcp.heuristics` | 关闭启发式窗口缩放限制（Win10 1803+ 已废弃，执行会被跳过） | 中 | ⬜ |
 | `tcp.reset_stack` | 重置 TCP/IP 协议栈（**需重启**） | **高** | ⬜ |
-| `proxy.reset` | 关闭残留的系统代理 | 中 | ✅ |
-| `proxy.restore_auto` | 仅关闭 WinINET 静态代理，保留地址、自动检测和 WinHTTP | 低 | ✅ |
+| `proxy.reset` | 关闭 WinINET 手动代理并删除服务器地址 | 中 | 不自动推荐 |
+| `proxy.restore_auto` | 仅关闭 WinINET 静态代理，保留地址、自动检测和 WinHTTP | 低 | 不自动推荐 |
 | `adapter.renew_dhcp` | DHCP 续租（**网络会中断，无法保证取回原 IP**） | **高** | ⬜ |
 | `adapter.reset_stack` | 重置 Winsock 目录与 TCP/IP 协议栈（**需重启**） | **高** | ⬜ |
 | `mtu.optimize` | 按实测结果修正 MTU（需 `target_mtu` 参数） | 中 | ✅ |
 | `firewall.ensure_enabled` | 重新启用 Windows 防火墙 | 中 | ✅ |
 | `netbios.disable_public` | 公网网卡上禁用 NetBIOS over TCP/IP | 低 | ✅ |
+
+代理检测无法确认预期或受管控的代理路径，因此不自动推荐上述两项代理修复动作。本机 TCP 连接尝试失败仅为警告，并不证明完全断网。如果有意使用个人代理/VPN 软件，请重新打开并重试；单位或学校网络请联系 IT。仅当确认是个人已弃用的手动代理时，才检查 Windows 手动代理设置；保留自动检测、PAC、VPN 和受管控设置。
 
 **高危动作默认不勾选**，这一点由单元测试锁定，不靠自觉。
 

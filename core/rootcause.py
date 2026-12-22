@@ -20,7 +20,9 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from .dhcp_suggestions import can_suggest_ipv4_renew
+from .checks.proxy_check import is_numeric_loopback_endpoint
 from .models import CheckResult, DiagnosticReport, Severity
+from .i18n import t
 
 
 class Confidence:
@@ -176,6 +178,10 @@ def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
     seen: dict[str, None] = {}
     for result in report.problems():
         for action in result.action_ids:
+            # Even a legacy report must not default-select a proxy change.
+            # An endpoint result cannot establish the intended proxy or policy.
+            if action in ("proxy.reset", "proxy.restore_auto"):
+                continue
             if action == "adapter.renew_dhcp" and (
                     not allow_dhcp_renew or result.check_id not in ("ip", "adapter") or result.failed):
                 continue
@@ -360,17 +366,39 @@ def _rule_mtu_mismatch(results: dict[str, CheckResult]) -> RootCause | None:
 # ---- 规则 7：残留代理 ------------------------------------------------------
 def _rule_proxy_residual(results: dict[str, CheckResult]) -> RootCause | None:
     r = results.get("proxy")
-    if r is None or r.severity is not Severity.CRITICAL:
+    if (r is None or r.failed or r.severity not in (Severity.WARN, Severity.CRITICAL)
+            or not isinstance(r.evidence, dict)):
         return None
+    evidence = r.evidence
+    enabled = evidence.get("proxy_enable")
+    if not (enabled is True or type(enabled) is int and enabled == 1):
+        return None
+    dead = evidence.get("local_dead")
+    observed_failure = (
+        isinstance(dead, list) and bool(dead)
+        and all(isinstance(row, (list, tuple)) and len(row) == 2
+                and is_numeric_loopback_endpoint(*row) for row in dead)
+    )
+    empty = evidence.get("proxy_server") == "" and evidence.get("auto_config_url") == ""
+    if not observed_failure and not empty:
+        return None
+    observed = []
+    if observed_failure:
+        endpoints = t("sep.list").join(f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+                                       for host, port in dead)
+        observed.append(t("check.proxy.problem.dead", addrs=endpoints))
+    if empty:
+        observed.append(t("check.proxy.problem.empty"))
     return RootCause(
         rule_id="proxy_residual",
         title_key="rootcause.proxy_residual.title",
         impact_key="rootcause.proxy_residual.impact",
         advice_key="rootcause.proxy_residual.advice",
-        confidence=Confidence.HIGH,
-        evidence=[r.summary],
-        excluded=["IP 层与网关通常正常——这能解释「能 ping 通但网页打不开」"],
-        action_ids=["proxy.reset"],
+        confidence=Confidence.MEDIUM,
+        # Rebuild observed facts instead of repeating legacy summary claims.
+        evidence=observed,
+        excluded=[],
+        action_ids=[],
         check_ids=["proxy"],
         weight=92,
     )

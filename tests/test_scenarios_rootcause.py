@@ -106,8 +106,12 @@ class TestRootCause:
         assert a.root_causes[0].action_ids == ["hosts.clean_bad_lines"]
 
     def test_proxy_residual_detected(self):
-        a = analyze([_r("proxy", Severity.CRITICAL, "死端口代理")])
+        a = analyze([_r("proxy", Severity.WARN, "本机连接尝试失败",
+                        evidence={"proxy_enable": 1, "local_dead": [("127.0.0.1", 7890)]})])
         assert [x.rule_id for x in a.root_causes] == ["proxy_residual"]
+        assert a.actions() == []
+        assert a.root_causes[0].excluded == []
+        assert not analyze([_r("proxy", Severity.CRITICAL, "无证据")]).root_causes
 
     def test_dns_slow_needs_link_ok_for_high_confidence(self):
         link_ok = [
