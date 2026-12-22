@@ -22,6 +22,7 @@ from core.lan_route_hint import RouteHint, display_lines as lan_route_lines, val
 from core.portal_hint import PortalHint
 from core.connection_observation import Observation, display_lines as observation_lines, valid_observation
 from core.wlan_history import display_lines, validate_result
+from core.dns_policy_hint import DnsPolicyHint, display_lines as dns_policy_lines, valid_result as valid_dns_policy
 from core.ip_address_states import AddressStates, display_lines as ip_states_lines, valid_result as valid_ip_states
 from core.proxy_environment import ProxyEnvironment, display_lines as proxy_env_lines, valid_result as valid_proxy_env
 from core.net_device_codes import NetDeviceCodes, display_lines as net_device_code_lines, valid_result as valid_net_device_codes
@@ -107,6 +108,7 @@ class ScenarioPage(QWidget):
     wifi_availability_requested = Signal()
     net_device_codes_requested = Signal()
     proxy_env_requested = Signal()
+    dns_policy_requested = Signal()
     ip_states_requested = Signal()
     destination_requested = Signal(str)
     lan_route_requested = Signal(str)
@@ -130,6 +132,8 @@ class ScenarioPage(QWidget):
         self._net_device_codes_loading = False
         self._proxy_env: ProxyEnvironment | None = None
         self._proxy_env_loading = False
+        self._dns_policy: DnsPolicyHint | None = None
+        self._dns_policy_loading = False
         self._ip_states: AddressStates | None = None
         self._ip_states_loading = False
         self._destination_result = None
@@ -318,6 +322,19 @@ class ScenarioPage(QWidget):
         self.lan_route_result.setWordWrap(True)
         self.lan_route_result.setTextFormat(Qt.TextFormat.PlainText)
         destination.body.addWidget(self.lan_route_result)
+        self.dns_policy_hint = QLabel("")
+        self.dns_policy_hint.setWordWrap(True)
+        self.dns_policy_hint.setTextFormat(Qt.TextFormat.PlainText)
+        destination.body.addWidget(self.dns_policy_hint)
+        self.btn_dns_policy = QPushButton("")
+        self.btn_dns_policy.setObjectName("Ghost")
+        self.btn_dns_policy.setAutoDefault(False)
+        self.btn_dns_policy.clicked.connect(self.dns_policy_requested.emit)
+        destination.body.addWidget(self.btn_dns_policy)
+        self.dns_policy_result = QLabel("")
+        self.dns_policy_result.setWordWrap(True)
+        self.dns_policy_result.setTextFormat(Qt.TextFormat.PlainText)
+        destination.body.addWidget(self.dns_policy_result)
         lay.addWidget(destination)
         ip_states = Panel()
         self.ip_states_hint = QLabel("")
@@ -408,6 +425,27 @@ class ScenarioPage(QWidget):
             text = "\n".join(display_lines(self._wlan_history))
         self.wlan_history_result.setText(text)
         self.wlan_history_result.setVisible(bool(text))
+
+    def begin_dns_policy(self) -> None:
+        self._dns_policy = None
+        self._dns_policy_loading = True
+        self._render_dns_policy()
+
+    def finish_dns_policy(self, result: DnsPolicyHint | None) -> None:
+        self._dns_policy = (None if result is None else result if valid_dns_policy(result) else DnsPolicyHint())
+        self._dns_policy_loading = False
+        self._render_dns_policy()
+
+    def _render_dns_policy(self) -> None:
+        self.btn_dns_policy.setEnabled(not self._dns_policy_loading)
+        if self._dns_policy_loading:
+            text = t("dns_policy.reading")
+        elif self._dns_policy is not None:
+            text = "\n".join(dns_policy_lines(self._dns_policy))
+        else:
+            text = ""
+        self.dns_policy_result.setText(text)
+        self.dns_policy_result.setVisible(bool(text))
 
     def begin_ip_states(self) -> None:
         self._ip_states = None
@@ -728,6 +766,9 @@ class ScenarioPage(QWidget):
         self.proxy_env_hint.setText(t("proxy_env.hint"))
         self.btn_proxy_env.setText(t("proxy_env.button"))
         self._render_proxy_env()
+        self.dns_policy_hint.setText(t("dns_policy.hint"))
+        self.btn_dns_policy.setText(t("dns_policy.button"))
+        self._render_dns_policy()
         self.ip_states_hint.setText(t("ip_states.hint"))
         self.btn_ip_states.setText(t("ip_states.button"))
         self._render_ip_states()
