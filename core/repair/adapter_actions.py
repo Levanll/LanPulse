@@ -1,20 +1,22 @@
 """网卡 / IP 层修复动作。
 
 两条动作都会短暂或显著影响网络，因此都排在执行顺序的后段：
-    adapter.renew_dhcp  —— 断网 3~10 秒，成功后即恢复
+    adapter.renew_dhcp  —— 可能暂时断网，验收仅涉及地址状态
     adapter.reset_stack —— winsock + ip reset，需重启
 
 为什么要备份"看起来幂等"的 renew：renew 有可能拿到与原来不同的地址（路由器
 租约表被刷新、DHCP 服务器换了），用户的端口转发、共享打印、静态映射会全部
-失效。不备份就等于不给退路。
+失效。备份记录原配置供核对，不会自动恢复 DHCP 租约。
 """
 from __future__ import annotations
 
 import time
+import ipaddress
 from typing import Any
 
 from .. import platform_win as pw
 from ..models import ActionState, ActionResult, ChangePreview
+from ..i18n import t
 from .base import (
     BaseAction,
     register_action,
@@ -57,7 +59,7 @@ class AdapterRenewDhcpAction(BaseAction):
             target=f"{primary.name} / IPv4 地址与租约",
             before=f"{current}{flag}，地址来源={'DHCP' if primary.dhcp else '静态或未知'}",
             after="重新向 DHCP 服务器申请地址；成功后可能得到与当前不同的 IP",
-            note="执行期间网络会中断约 3-10 秒，属预期行为；原地址与网关会完整备份",
+            note=t("preview.adapter_renew.note"),
         )
 
     @staticmethod
@@ -146,19 +148,16 @@ class AdapterRenewDhcpAction(BaseAction):
         new_ip = latest.primary_ipv4
         if not new_ip:
             result.state = ActionState.FAILED
-            result.message = "网络已恢复，但网卡仍未获得 IPv4 地址"
-            result.error = "renew 返回成功但网卡无 IPv4 地址，请检查路由器 DHCP 是否开启"
+            result.message = t("msg.renew_no_ip")
+            result.error = t("err.renew_no_ip")
             return result
         if new_ip.startswith("169.254."):
             result.state = ActionState.FAILED
-            result.message = "重新获取后仍是 169.254 开头的无效地址，DHCP 未响应"
+            result.message = t("msg.renew_apipa")
             result.error = f"当前地址 {new_ip}；请检查路由器 DHCP 服务与网线连接"
             return result
 
-        result.message = (
-            f"网络已恢复，IP 从 {before_ip} 变为 {new_ip}；"
-            f"若仍无法上网请检查路由器 DHCP 与网关配置"
-        )
+        result.message = t("msg.renew_done", old=before_ip, new=new_ip)
         result.detail.append(f"新地址 {new_ip}/{latest.prefix_len}，网关 {latest.gateway or '无'}")
         if before_ip and before_ip != new_ip:
             result.detail.append(f"地址已变化，旧地址 {before_ip} 记录在备份中")
@@ -166,15 +165,29 @@ class AdapterRenewDhcpAction(BaseAction):
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
         # verify 是对 apply 结果的独立复核，必须重新采集而不是读 ctx 缓存
-        latest = _adapter_by_guid(_remembered_guid(ctx, self.action_id))
+        latest = _unique_adapter_by_guid(_remembered_guid(ctx, self.action_id))
         if latest is None:
-            return False, "未找到任何已连接的网卡"
+            return False, t("msg.verify_no_adapter")
         ip = latest.primary_ipv4
         if not ip:
-            return False, f"「{latest.name}」当前没有 IPv4 地址"
-        if ip.startswith("169.254."):
-            return False, f"「{latest.name}」仍为 APIPA 地址 {ip}，DHCP 未分配有效地址"
-        return True, f"「{latest.name}」已获得有效地址 {ip}，网关 {latest.gateway or '无'}"
+            return False, t("msg.verify_no_ip", name=latest.name)
+        address = _canonical_ipv4(ip)
+        if address is None:
+            return False, t("msg.renew_verify_invalid_ipv4")
+        if address.is_link_local:
+            return False, t("msg.verify_apipa", name=latest.name, ip=ip)
+        if address.packed[0] in (0, 127) or address.packed[0] >= 224:
+            return False, t("msg.renew_verify_invalid_ipv4")
+        state = getattr(latest, "ipv4_primary_address_state", None)
+        if type(state) is not str or state not in ("invalid", "tentative", "duplicate", "deprecated", "preferred"):
+            return False, t("msg.renew_verify_state_unknown")
+        if state == "tentative":
+            return False, t("msg.renew_verify_tentative")
+        if state != "preferred":
+            label = {"invalid": t("check.ip.state.invalid"), "duplicate": t("check.ip.state.duplicate"),
+                     "deprecated": t("check.ip.state.deprecated")}[state]
+            return False, t("msg.renew_verify_nonpreferred", state=label)
+        return True, t("msg.verify_ip_ok", name=latest.name, ip=ip)
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
         from .rollback import rollback_items_of_kind
@@ -276,6 +289,26 @@ def _adapter_by_guid(guid: str) -> pw.AdapterInfo | None:
         if adapter.interface_guid.lower() == guid.lower():
             return adapter
     return None
+
+
+def _canonical_ipv4(raw: object) -> ipaddress.IPv4Address | None:
+    if type(raw) is not str:
+        return None
+    try:
+        address = ipaddress.IPv4Address(raw)
+    except ValueError:
+        return None
+    return address if str(address) == raw else None
+
+
+def _unique_adapter_by_guid(guid: str) -> pw.AdapterInfo | None:
+    """One fresh verify read; ambiguity is not evidence of successful renewal."""
+    if type(guid) is not str or not guid.strip():
+        return None
+    matches = [adapter for adapter in pw.collect_adapters()
+               if type(getattr(adapter, "interface_guid", None)) is str
+               and adapter.interface_guid.casefold() == guid.casefold()]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _remembered_guid(ctx: Any, key: str) -> str:

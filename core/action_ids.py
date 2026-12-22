@@ -115,7 +115,7 @@ ACTIONS: dict[str, ActionMeta] = {
         title="重新获取 IP 地址（DHCP 续租）",
         risk=RiskLevel.HIGH,
         default_selected=False,
-        description="仅限 DHCP 网卡。续租期间网络会中断，无法保证恢复原 IP 地址。",
+        description="仅限 DHCP 网卡。续租可能暂时中断网络，无法保证恢复原 IP；备份记录原地址与网关，回滚不能自动恢复 DHCP 租约，地址层校验不验证互联网连通性。",
     ),
     "adapter.reset_stack": ActionMeta(
         action_id="adapter.reset_stack",

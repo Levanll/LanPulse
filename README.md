@@ -181,6 +181,8 @@ DNS 回滚时，若清单包含已保存状态副本的引用，先严格核对�
 
 网络可用但 VPN 后部分名称无法解析时，可主动查看 Windows 当前有效名称解析策略（NRPT）的记录摘要。仅统计全名称“.”、其他名称空间文本及无法确认的记录，不显示名称或服务器地址，不发起解析或修改策略。有效策略可能合法存在或在 VPN 断开后保留，此摘要不是应用实际解析路径或故障原因的证明。参考[微软 Get-DnsClientNrptPolicy](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientnrptpolicy)。
 
+DHCP 续租后仅在原网卡唯一确认、原首个规范非链路本地单播 IPv4 被 Windows 报告为 Preferred 时通过地址层校验；不验证互联网连通性。备份记录原地址与网关，回滚不会自动恢复 DHCP 租约。
+
 遇到 IP 冲突、DHCP/APIPA 或单地址族异常时，可主动查看 Windows 报告的 IPv4/IPv6 当前单播地址状态计数及 Duplicate 记录接口索引。仅观察默认网络隔离区 ActiveStore，可能包含虚拟或环回接口；零记录或 Preferred 不代表无冲突或联网成功，不显示实际 IP 或设备名称、不自动禁用 DAD 或修复。参考[微软 Get-NetIPAddress](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netipaddress)。
 
 网卡与 IP 检测同时展示当前所选首个 IPv4 地址的 Windows 状态事实；仅在地址与接口索引严格匹配时采用报告状态。已知非 Preferred 不再仅依据地址格式显示正向判断，不改变主网卡选择、评分或修复建议。此状态不证明实际出站地址或网络可达。
