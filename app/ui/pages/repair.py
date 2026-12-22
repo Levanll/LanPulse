@@ -47,7 +47,7 @@ def action_meta_safe(action_id: str) -> ActionMeta:
 
 
 def extract_best_mtu(report: Any) -> int | None:
-    """从体检报告的 mtu 检测结果里提取实测可用的目标 MTU。"""
+    """Legacy accessor for a sampled packet size, not an adapter recommendation."""
     if report is None:
         return None
     for r in getattr(report, "results", ()):
@@ -459,17 +459,8 @@ class RepairPage(QWidget):
     # ------------------------------------------------------------------ #
     def on_report(self, report) -> None:
         """体检后重建动作列表，默认勾选检测结果建议的动作。"""
-        suggested = list(self.state.suggested_actions())
-        best_mtu = extract_best_mtu(report)
-        params: dict[str, dict] = {}
-        filtered: list[str] = []
-        for aid in suggested:
-            if aid == "mtu.optimize":
-                if best_mtu is None:
-                    continue
-                params[aid] = {"target_mtu": best_mtu}
-            filtered.append(aid)
-        self._rebuild(filtered, params)
+        # Report-derived plans must never offer a persistent MTU change.
+        self._rebuild([aid for aid in self.state.suggested_actions() if aid != "mtu.optimize"])
 
     def _rebuild(self, action_ids: list[str], params: dict[str, dict] | None = None,
                  *, receipt_only: bool = False) -> None:

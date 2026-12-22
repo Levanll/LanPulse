@@ -119,7 +119,7 @@ CATALOG: dict[str, str] = {
     "value.not_from_adapter": "Not read from the adapter",
     "value.not_read": "Not read",
     "value.netsh_subifaces": "netsh subinterface table",
-    "value.mtu_source_adapter": "{name} (Get-NetAdapter)",
+    "value.mtu_source_adapter": "{name} (IPv4 interface configuration snapshot)",
 
     "grade.excellent": "Excellent",
     "grade.normal": "Normal",
@@ -620,11 +620,11 @@ CATALOG: dict[str, str] = {
     "metric.address_type": "Address type",
     "metric.gateway_same_subnet": "Gateway on same subnet",
     "metric.ipv4_dns_count": "IPv4 DNS servers",
-    "metric.configured_mtu": "Configured MTU",
-    "metric.measured_mtu": "Measured path MTU",
+    "metric.configured_mtu": "Selected adapter configured MTU",
+    "metric.measured_mtu": "Largest successful IPv4 test packet size to target",
     "metric.probe_target": "Probe target",
     "metric.probe_attempts": "Probes run",
-    "metric.mtu_gap": "Configured vs measured gap",
+    "metric.mtu_gap": "Selected adapter configured size minus test packet size",
     "metric.registry_path": "Registry path",
     "metric.proxy_enable": "Proxy switch",
     "metric.proxy_server": "Proxy server",
@@ -1132,41 +1132,26 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.mtu.title": "MTU and fragmentation",
     "check.mtu.category": "Protocol stack",
-    "check.mtu.summary_not_measured": "Path MTU not measured ({reason}); configured MTU is {value}",
-    "check.mtu.detail_not_measured": "Could not complete the path MTU measurement: {reason}\n"
-                                     "Current configured value: {value}.\n"
-                                     "Measuring needs the target to echo ICMP, and many public "
-                                     "addresses and firewalls drop echo packets. That is normal "
-                                     "and does not indicate a network fault.",
-    "check.mtu.problem.cfg_gt_pmtu": "Configured MTU {cfg} is larger than the measured path MTU "
-                                     "{pmtu} (gap {gap} bytes), so large packets are silently "
-                                     "dropped — a PMTU black hole risk",
-    "check.mtu.problem.cfg_lt_pmtu": "Configured MTU {cfg} is smaller than the measured path MTU "
-                                     "{pmtu}; link utilization is slightly lower but usability is "
-                                     "unaffected",
-    "check.mtu.problem.no_cfg": "No configured MTU could be read; the measured path MTU is {pmtu}",
-    "check.mtu.summary_ok": "MTU is healthy: configured {cfg}, measured path {pmtu} "
-                            "(gap {gap:+d} bytes, within the {tol}-byte tolerance)",
-    "check.mtu.advice.probe": "For an exact result, probe with ping -f -l against your gateway or "
-                              "your own server",
-    "check.mtu.advice.optimize": "Set the adapter MTU to the measured value; PPPoE is usually 1492 "
-                                 "and VPNs often 1420 or lower",
-    "check.mtu.advice.raise": "Optional: raise MTU back to the measured value for better bulk "
-                              "throughput",
-    "check.mtu.note.probe_target": "Probe target {target}",
+    "check.mtu.summary_not_measured": "No complete target sample ({reason}); selected adapter configured MTU {value}",
+    "check.mtu.detail_not_measured": "Could not obtain a complete target packet-size sample: {reason}.\nSelected adapter configured size: {value}.\nICMP may be filtered or responses insufficient; a path or adapter fault cannot be established.",
+    "check.mtu.problem.cfg_gt_pmtu": "Selected adapter configured MTU {cfg} exceeds the largest successful test packet {pmtu} to this target (gap {gap} bytes). The route was not bound to that adapter; this does not establish an adapter fault.",
+    "check.mtu.problem.cfg_lt_pmtu": "Selected adapter configured MTU {cfg} is below the largest successful test packet {pmtu} to this target. They may reflect different paths; this does not justify raising MTU.",
+    "check.mtu.problem.no_cfg": "Selected adapter configured MTU was not available; the largest successful test packet to this target was {pmtu} bytes.",
+    "check.mtu.summary_ok": "Selected adapter configured {cfg}; largest successful test packet to this target {pmtu} (configured minus sample {gap:+d} bytes, below the {tol}-byte difference boundary). This is only a sampled observation.",
+    "check.mtu.advice.probe": "If only a specific VPN, website or app is affected, share the target and test result with the operator or IT. Do not change adapter MTU based only on this observation.",
+    "check.mtu.advice.optimize": "An intermediate link or tunnel may have a different packet-size limit. If a specific VPN, website or app is affected, contact the operator or IT; do not change the selected adapter from this one-target result.",
+    "check.mtu.advice.raise": "This test cannot identify the adapter used for the target. Do not raise its configured MTU based on this result; consult the operator or IT if there is an actual problem.",
+    "check.mtu.note.probe_target": "Target {target}; test ceiling 1500 bytes, outgoing interface not verified",
     "check.mtu.note.attempts": "budget {n} probes / {sec} s",
-    "check.mtu.note.gap": "threshold {n} bytes",
-    "check.mtu.note.target_unused": "Not measured when ICMP is blocked or unreachable",
-    "check.mtu.detail.ok": "• Probe target: {target}\n"
-                           "• {n} DF probes, largest non-fragmentable payload {payload} bytes\n"
-                           "• Path MTU = payload + {overhead} (20 IP + 8 ICMP) = {mtu}",
-    "check.mtu.skip.ceiling": "Probe ceiling reached on a jumbo-frame interface",
+    "check.mtu.note.gap": "{n} bytes is a display boundary only, not a fault threshold",
+    "check.mtu.note.target_unused": "Only the sampled target is recorded; route not bound to the selected adapter",
+    "check.mtu.detail.ok": "• Probe target: {target}\n• {n} DF probes; largest successful tested payload {payload} bytes\n• Sampled IPv4 packet size = payload + {overhead} (20 IP + 8 ICMP) = {mtu} bytes. Test ceiling 1500; outgoing adapter not verified, not a result for all destinations.",
+    "check.mtu.skip.ceiling": "Reached the 1500-byte test ceiling; larger or jumbo path limits remain unmeasured",
     "check.mtu.skip.budget": "The probe time budget was used up",
-    "check.mtu.skip.large_timeout": "Large-packet probes timed out; the path may silently "
-                                    "drop oversized packets",
-    "check.mtu.skip.no_icmp": "{ip} did not answer ICMP",
-    "check.mtu.skip.no_target": "None of the probe targets responded",
-    "check.mtu.skip.too_small": "A {n}-byte payload requires fragmentation (path MTU below 1280)",
+    "check.mtu.skip.large_timeout": "Larger-packet tests did not yield success or an explicit fragmentation response; cause inconclusive",
+    "check.mtu.skip.no_icmp": "{ip} did not provide a usable response for establishing the sample",
+    "check.mtu.skip.no_target": "No probe target returned a usable small-packet response",
+    "check.mtu.skip.too_small": "The sampled target returned a fragmentation-needed response at the lower tested payload {n}; no successful sample in the tested range",
 
     # ------------------------------------------------------------------ #
     # Check: firewall
@@ -1296,10 +1281,8 @@ CATALOG: dict[str, str] = {
                                               "driver registrations (some security suites need "
                                               "their components reinstalled) and requires a "
                                               "reboot. Unselected by default.",
-    "action.mtu.optimize.title": "Correct MTU from the measured value",
-    "action.mtu.optimize.description": "Writes only when a better MTU was actually measured and "
-                                       "differs from the current one; it never guesses a fixed "
-                                       "value.",
+    "action.mtu.optimize.title": "Persistent adapter MTU change (not automatically recommended)",
+    "action.mtu.optimize.description": "Compatibility for advanced callers with an explicitly confirmed target. Configuration readback does not establish improved connectivity; a single-target path sample does not justify this action.",
     "action.firewall.ensure_enabled.title": "Re-enable Windows Firewall",
     "action.firewall.ensure_enabled.description": "Turns the firewall back on when a profile is "
                                                   "found unexpectedly disabled.",
@@ -1565,13 +1548,12 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     # Repair action: mtu
     # ------------------------------------------------------------------ #
-    "err.mtu_required": "mtu.optimize requires the target_mtu parameter (1280-1500), currently "
-                        "None; it must come from the measured result of the MTU check",
+    "err.mtu_required": "mtu.optimize requires target_mtu (1280-1500), currently None; the caller must independently confirm appropriate adapter configuration.",
     "err.mtu_type": "mtu.optimize target_mtu must be an integer, got {type}: {value}",
     "err.mtu_range": "mtu.optimize target_mtu must be between {min} and {max}, got {value}; values "
                      "outside that range break the link, so this is refused (no clamping)",
     "preview.mtu.after_same": "{value} (same as current; this action is skipped at run time)",
-    "preview.mtu.after_atypical": "{value} (an atypical value — verify the measurement is reliable)",
+    "preview.mtu.after_atypical": "{value} (unusual value; independently confirm the interface's configuration requirements)",
     "preview.mtu.target": "{adapter} / MTU",
     "preview.mtu.before": "{value} (ifIndex={index})",
     "preview.mtu.before_fail": "Read failed",
@@ -1923,7 +1905,7 @@ CATALOG: dict[str, str] = {
     'check.web_timing.summary_skipped': 'Network probing disabled',
     'check.connectivity.summary_skipped': 'Network probing disabled',
     'check.dns_resolve.summary_skipped': 'Network probing disabled',
-    'check.mtu.summary_skipped': 'Network probing disabled (local MTU only)',
+    "check.mtu.summary_skipped": "Network probes disabled; only selected adapter configured MTU shown",
     'check.proxy.note.pac_probe_disabled': 'Network probing disabled; PAC was not verified',
     'check.proxy.note.pac_file_unverified': 'PAC file not verified; only explicit paths on fixed local drives are checked',
     'check.dns_hijack.title': 'DNS tampering check',
@@ -2069,9 +2051,9 @@ CATALOG: dict[str, str] = {
     'rootcause.web_break.title': 'Web access breaks at a specific layer',
     'rootcause.web_break.impact': 'Layered timing has already pinpointed the stage, so no guesswork is needed',
     'rootcause.web_break.advice': 'Act on the layered figures below',
-    'rootcause.mtu_mismatch.title': 'MTU mismatch (large packets are dropped)',
-    'rootcause.mtu_mismatch.impact': 'Small packets pass while large ones vanish: home pages open but video and downloads stall',
-    'rootcause.mtu_mismatch.advice': 'Set MTU to the measured value',
+    "rootcause.mtu_mismatch.title": "MTU sample differs (cause not established)",
+    "rootcause.mtu_mismatch.impact": "A path may include an intermediate link or tunnel; a difference does not establish a fault in the selected adapter.",
+    "rootcause.mtu_mismatch.advice": "Do not change adapter MTU based only on a one-target sample.",
     'rootcause.bufferbloat.title': 'Latency rises sharply under download load',
     'rootcause.bufferbloat.impact': 'Bandwidth is fine but latency spikes, which gaming and video calls feel first',
     'rootcause.bufferbloat.advice': 'Enable SQM / QoS on the router, or limit large background transfers',

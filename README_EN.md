@@ -103,7 +103,7 @@ Click **Restart as administrator** in the bottom-left, accept the UAC prompt, op
 
 ## At a glance
 
-**14 checks · 7 scenarios · 10 root-cause rules · 15 repair actions**
+**14 checks · 7 scenarios · 9 root-cause rules · 15 repair actions**
 
 - **Symptom-first entry**: pick “slow internet”, not “check DNS” — only relevant checks run
 - **Root cause analysis**: collapses several anomalies into 1-3 findings with confidence, evidence chain, and what was already ruled out
@@ -158,7 +158,7 @@ If a single website fails, the scenario page can explicitly check Windows name r
 
 Seeing "gateway anomaly + slow DNS + MTU mismatch" leaves a user with no idea what to fix first, or whether these share a cause.
 
-Ten rules aggregate evidence across checks and emit 1-3 findings:
+Nine rules aggregate evidence across checks and emit 1-3 findings:
 
 ```
 Windows Firewall is turned off            [confidence: high]
@@ -209,7 +209,7 @@ Every unit is wrapped by `run_check()`, which handles timing and isolation. A cr
 | `proxy.restore_auto` | Disable the WinINET manual proxy while keeping its address, auto-detection and WinHTTP settings | Low | Not recommended automatically |
 | `adapter.renew_dhcp` | Renew DHCP (**interrupts connectivity and may change the IP address**) | **High** | ⬜ |
 | `adapter.reset_stack` | Reset Winsock and the TCP/IP stack (**needs reboot**) | **High** | ⬜ |
-| `mtu.optimize` | Set MTU from the measured value (requires `target_mtu`) | Medium | ✅ |
+| `mtu.optimize` | Persistent adapter MTU change (advanced compatibility, not automatically recommended; requires `target_mtu`) | Medium | ✅ |
 | `firewall.ensure_enabled` | Re-enable Windows Firewall | Medium | ✅ |
 | `netbios.disable_public` | Disable NetBIOS over TCP/IP on public adapters | Low | ✅ |
 
@@ -249,7 +249,7 @@ report partial=True  if anything failed, say "roll back this session"
 2. **Conflict removal** — `dns.set_public` and `dns.restore_dhcp` are mutually exclusive; the first one wins
 3. **Parameter validation** — a missing or out-of-range `target_mtu` raises `ValueError` **at planning time**; no clamping, no silent fallback
 
-Point 3 is deliberate: guessing an MTU creates a PMTU black hole (names resolve, pages never load), which is worse than leaving it alone.
+Point 3 is deliberate: guessing an MTU creates a PMTU black hole (names resolve, pages never load), which is worse than leaving it alone. The selected adapter configuration and a one-destination IPv4 DF sample are separate observations. A difference is informational, not evidence the selected adapter is faulty, and no persistent MTU change is suggested from an unbound sample. The action remains available for advanced parameterized compatibility and backup/rollback.
 
 ### Cross-region · twelve profiles
 

@@ -182,6 +182,10 @@ def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
             # An endpoint result cannot establish the intended proxy or policy.
             if action in ("proxy.reset", "proxy.restore_auto"):
                 continue
+            # A path sample is not tied to the adapter that a persistent
+            # MTU action would modify. Block legacy suggestions from any check.
+            if action == "mtu.optimize":
+                continue
             if action == "adapter.renew_dhcp" and (
                     not allow_dhcp_renew or result.check_id not in ("ip", "adapter") or result.failed):
                 continue
@@ -341,26 +345,10 @@ def _rule_dhcp_failed(results: dict[str, CheckResult]) -> RootCause | None:
     )
 
 
-# ---- 规则 6：MTU 黑洞风险 --------------------------------------------------
+# Legacy compatibility: the previous single-target MTU heuristic is
+# not a causal rule and is no longer registered for report analysis.
 def _rule_mtu_mismatch(results: dict[str, CheckResult]) -> RootCause | None:
-    r = results.get("mtu")
-    if r is None or r.severity not in (Severity.WARN, Severity.CRITICAL):
-        return None
-    return RootCause(
-        rule_id="mtu_mismatch",
-        title_key="rootcause.mtu_mismatch.title",
-        impact_key="rootcause.mtu_mismatch.impact",
-        advice_key="rootcause.mtu_mismatch.advice",
-        confidence=Confidence.MEDIUM,
-        evidence=[r.summary],
-        excluded=["小包能通、大包被丢是 MTU 问题的典型特征，与 DNS 无关"],
-        # 绝不在检测项刻意不给动作时强塞 mtu.optimize：MtuCheck 只有在
-        # "配置值读自主网卡且网卡可改"时才挂这个动作，强塞会生成一条备份
-        # 必然失败（虚拟网卡 / 读不到原值）的修复项，甚至整批中止。
-        action_ids=list(r.action_ids),
-        check_ids=["mtu"],
-        weight=80,
-    )
+    return None
 
 
 # ---- 规则 7：残留代理 ------------------------------------------------------
@@ -469,7 +457,6 @@ RULES: tuple[Rule, ...] = (
     Rule("gateway_poor", ("gateway",), _rule_gateway_poor),
     Rule("dns_slow", ("dns_resolve", "connectivity", "gateway"), _rule_dns_slow),
     Rule("web_break", ("web_timing",), _rule_web_break),
-    Rule("mtu_mismatch", ("mtu",), _rule_mtu_mismatch),
     Rule("bufferbloat", ("bufferbloat",), _rule_bufferbloat),
     Rule("firewall_off", ("firewall",), _rule_firewall_off),
 )
@@ -493,7 +480,7 @@ class Analysis:
         seen: list[str] = []
         for rc in self.root_causes:
             for a in rc.action_ids:
-                if a not in seen:
+                if a != "mtu.optimize" and a not in seen:
                     seen.append(a)
         return seen
 
@@ -529,6 +516,9 @@ def analyze(results: list[CheckResult]) -> Analysis:
             continue
         if rc is None:
             continue
+        # Legacy results can carry arbitrary stale action IDs even in other
+        # rules. Do not offer this persistent setting change through analysis.
+        rc.action_ids = [aid for aid in rc.action_ids if aid != "mtu.optimize"]
         causes.append(rc)
         explained.update(k for k in rc.check_ids if k in idx and
                          idx[k].severity in (Severity.WARN, Severity.CRITICAL))

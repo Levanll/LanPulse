@@ -609,18 +609,14 @@ def test_virtual_primary_helper_only_blocks_when_adapter_present():
     assert ok is False and "虚拟" in reason and "RelyVPN" in reason
 
 
-def test_mtu_check_never_offers_optimize_for_virtual_or_unreadable_mtu(monkeypatch):
-    """虚拟主网卡、或 MTU 值来自 netsh 兜底（primary.mtu==0）时都不挂 mtu.optimize。
-
-    两种情况下 MtuOptimizeAction.backup() 都必然失败（前者被 require_primary
-    拒绝，后者拿不到可回滚的原值），挂上它只会让整批修复在备份阶段中止。
-    """
+def test_mtu_check_never_offers_optimize_from_unbound_single_target(monkeypatch):
+    """A target-specific sample is not proof of the selected adapter's needed MTU."""
     monkeypatch.setattr(mtu, "_probe_path_mtu", lambda _: (1400, "1.1.1.1", 9, ""))
 
     virtual_ctx = SimpleNamespace(primary=_virtual_primary(mtu=1500),
                                   profile=get_profile("cn"), allow_probe=True)
     r_virtual = mtu.MtuCheck().run(virtual_ctx)
-    assert r_virtual.severity == Severity.WARN
+    assert r_virtual.severity == Severity.INFO
     assert not r_virtual.action_ids
 
     netsh_ctx = SimpleNamespace(primary=pw.AdapterInfo(name="LAN", mtu=0),
@@ -632,7 +628,7 @@ def test_mtu_check_never_offers_optimize_for_virtual_or_unreadable_mtu(monkeypat
 
     physical = SimpleNamespace(primary=pw.AdapterInfo(name="LAN", mtu=1500),
                                profile=get_profile("cn"), allow_probe=True)
-    assert mtu.MtuCheck().run(physical).action_ids == ["mtu.optimize"]
+    assert mtu.MtuCheck().run(physical).action_ids == []
 
 
 def _assert_adapter_link_speed_indicator_respects_rate_units_and_decimal(subtests):
@@ -900,13 +896,13 @@ def test_hijacked_dns_resolve_is_not_swallowed_by_dns_slow():
     assert a.unexplained == [hijacked]
 
 
-def test_mtu_root_cause_never_invents_an_action():
-    """MtuCheck 刻意不给动作时，根因不得强行塞入 mtu.optimize。"""
+def test_mtu_root_cause_never_reuses_unbound_sample_as_cause():
+    """Legacy mismatches and action IDs do not establish an adapter root cause."""
     no_action = result("mtu", Severity.WARN)
-    assert _rule_mtu_mismatch({"mtu": no_action}).action_ids == []
+    assert _rule_mtu_mismatch({"mtu": no_action}) is None
 
     with_action = result("mtu", Severity.WARN, action_ids=["mtu.optimize"])
-    assert _rule_mtu_mismatch({"mtu": with_action}).action_ids == ["mtu.optimize"]
+    assert _rule_mtu_mismatch({"mtu": with_action}) is None
 
 
 # ---- 5. MTU 探测文案与解析边界 ------------------------------------------- #

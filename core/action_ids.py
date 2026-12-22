@@ -129,9 +129,10 @@ ACTIONS: dict[str, ActionMeta] = {
     # ---------------- MTU ----------------
     "mtu.optimize": ActionMeta(
         action_id="mtu.optimize",
-        title="按实测结果修正 MTU",
+        title="持久修改网卡 MTU（不自动推荐）",
         risk=RiskLevel.MEDIUM,
-        description="仅当实测出更优 MTU 且与当前值不同时才会写入，不会盲目改成固定值。",
+        description="仅用于已有明确目标参数的高级调用兼容。成功读回不代表连接改善；单目标探测不足以推荐此动作。",
+        default_selected=False,
     ),
     # ---------------- 其它 ----------------
     "firewall.ensure_enabled": ActionMeta(

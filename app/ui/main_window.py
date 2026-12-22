@@ -38,7 +38,7 @@ from app.ui.pages.dashboard import DashboardPage
 from app.ui.pages.diagnose import DiagnosePage
 from app.ui.pages.dns import DnsPage
 from app.ui.pages.hosts import HostsPage
-from app.ui.pages.repair import RepairPage, confirm_repair_actions, extract_best_mtu
+from app.ui.pages.repair import RepairPage, confirm_repair_actions
 from app.ui.pages.report import ReportPage
 from app.ui.pages.scenario import ScenarioPage
 from core.rootcause import analyze, grade, health_score
@@ -637,25 +637,8 @@ class MainWindow(QMainWindow):
         self.switch_page(self.PAGE_REPAIR)
 
     def _suggested_with_params(self) -> tuple[list[str], dict]:
-        """把检测建议转成可执行动作，并为需要参数的动作补上实测值。
-
-        mtu.optimize 必须有 target_mtu，取自 mtu 检测项 evidence 里的实测值；
-        取不到就不提供该动作——宁可少修，也不能用猜的 MTU 去改系统。
-        """
-        ids = self.state.suggested_actions()
-        params: dict[str, dict] = {}
-        out: list[str] = []
-        best_mtu = self._best_mtu()
-        for aid in ids:
-            if aid == "mtu.optimize":
-                if best_mtu is None:
-                    continue
-                params[aid] = {"target_mtu": best_mtu}
-            out.append(aid)
-        return out, params
-
-    def _best_mtu(self) -> int | None:
-        return extract_best_mtu(self.state.report)
+        """Use only report suggestions; never infer a persistent MTU change."""
+        return [aid for aid in self.state.suggested_actions() if aid != "mtu.optimize"], {}
 
     # ------------------------------------------------------------------ #
     # 体检

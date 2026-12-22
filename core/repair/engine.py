@@ -306,7 +306,7 @@ class RepairEngine:
                 if action_id == "mtu.optimize" and "target_mtu" in missing:
                     raise ValueError(
                         "mtu.optimize 需要 target_mtu 参数（1280-1500），当前为 None；"
-                        "该参数应由 mtu 检测项的实测结果提供"
+                        "调用方必须独立确认适用的网卡配置，不能从单个路径样本推断"
                     )
                 raise ValueError(
                     f"动作 {action_id} 缺少必需参数 {', '.join(missing)}；"

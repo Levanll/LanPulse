@@ -1,12 +1,8 @@
 """检测单元：MTU 与分片。
 
-配置 MTU 与实际路径 MTU 不一致会形成「PMTU 黑洞」：小包（DNS、ping、握手）正常，
-一旦传大文件或开 TLS 大包就被静默丢弃，表现为「网页能开一半、下载卡死、SSH 卡住」。
-
-这里用 ping 的 DF（不分片）标志做二分探测，实测路径上能通过的最大 payload，
-再加上 28 字节 IP+ICMP 头得到路径 MTU。全部探测有硬预算：单次等待回复最多 0.9 秒、总共 8 秒、
-最多 10 次试探；对方禁 ICMP 或没有外网时直接跳过实测，只报告配置值，
-绝不因为「测不出来」就判定网络有问题。
+所选网卡的配置值与单个目标的 IPv4 DF ping 成功包大小分别是不同观测。
+后者可能经过隧道、VPN 或其他路由，并不证明所选网卡配置错误。
+保留原有探测目标、二分、等待时间和次数预算；只解释观测，不自动建议修改持久 MTU。
 """
 from __future__ import annotations
 
@@ -22,12 +18,11 @@ IP_ICMP_OVERHEAD = 28
 # PPPoE / 部分 VPN 的实际 MTU 常见 1492 / 1480 / 1420，都在这个探测区间内。
 PROBE_MIN_PAYLOAD = 1280 - IP_ICMP_OVERHEAD
 PROBE_MAX_PAYLOAD = 1472
-# 确认目标是否回 ICMP 用的小包：远小于任何链路 MTU，只要目标可达必能通过。
+# 小包用于寻找返回可用 ICMP 响应的测试目标，不代表一般联网可达性。
 REACH_PAYLOAD = 64
 MAX_PROBES = 10
 TOTAL_BUDGET = 8.0
-# 实测值比配置值小 20 字节以上才算「有黑洞风险」；更小的差异落在 MSS 协商能兜住的范围内。
-# 超时不等于需要分片。没有明确边界时不提供修改建议。
+# 仅用于区分明显差值与接近的样本，不是故障阈值或 MTU 修复依据。
 PMTU_GAP_THRESHOLD = 20
 
 # 保留独立调用的默认目标，体检使用当前区域剖面。
@@ -42,9 +37,7 @@ class MtuCheck:
     def run(self, ctx: DiagnosticContext) -> CheckResult:
         primary = ctx.primary
         metrics: list[Metric] = []
-        problems: list[str] = []
         advice: list[str] = []
-        actions: list[str] = []
         severity = Severity.OK
 
         configured = primary.mtu if primary and primary.mtu else 0
@@ -55,7 +48,7 @@ class MtuCheck:
 
         metrics.append(Metric("metric.configured_mtu",
                               str(configured) if configured else t("common.unknown"),
-                              mtu_source, ok=bool(configured) if configured else None))
+                              mtu_source, ok=None))
 
         if not ctx.allow_probe:
             return CheckResult(
@@ -84,7 +77,7 @@ class MtuCheck:
         metrics.append(Metric("metric.measured_mtu",
                               str(measured) if measured else t("status.not_measured"),
                               t("check.mtu.note.probe_target", target=target or t("common.none")),
-                              ok=True if measured else None))
+                              ok=None))
         metrics.append(Metric("metric.probe_target", target or t("common.none"),
                               t("check.mtu.note.target_unused")))
         metrics.append(Metric("metric.probe_attempts", str(attempts),
@@ -114,50 +107,33 @@ class MtuCheck:
             metrics.append(Metric(
                 "metric.mtu_gap", t("value.bytes_signed", n=gap),
                 t("check.mtu.note.gap", n=PMTU_GAP_THRESHOLD),
-                ok=abs(gap) < PMTU_GAP_THRESHOLD))
+                ok=None))
             if gap >= PMTU_GAP_THRESHOLD:
-                severity = Severity.WARN
-                problems.append(t("check.mtu.problem.cfg_gt_pmtu",
-                                  cfg=configured, pmtu=measured, gap=gap))
+                severity = Severity.INFO
+                summary_key = "check.mtu.problem.cfg_gt_pmtu"
+                mtu_args = {"cfg": configured, "pmtu": measured, "gap": gap}
                 advice.append(t("check.mtu.advice.optimize"))
-                # 只有"配置值确实读自主网卡、且主网卡不是虚拟/隧道网卡"时才能
-                # 建议改 MTU：primary.mtu 为 0（值来自 netsh 兜底）时动作拿不到
-                # 可回滚的原值，虚拟网卡的 MTU 由隧道协议决定且回滚层拒绝恢复。
-                # 这两种情况下挂 mtu.optimize 只会得到一条注定失败的修复项。
-                if primary is not None and not primary.is_virtual and primary.mtu:
-                    actions.append("mtu.optimize")
             elif gap <= -PMTU_GAP_THRESHOLD:
                 severity = Severity.INFO
-                problems.append(t("check.mtu.problem.cfg_lt_pmtu",
-                                  cfg=configured, pmtu=measured))
+                summary_key = "check.mtu.problem.cfg_lt_pmtu"
+                mtu_args = {"cfg": configured, "pmtu": measured}
                 advice.append(t("check.mtu.advice.raise"))
+            else:
+                summary_key = "check.mtu.summary_ok"
+                mtu_args = {"cfg": configured, "pmtu": measured, "gap": gap,
+                            "tol": PMTU_GAP_THRESHOLD}
         else:
             severity = Severity.INFO
-            problems.append(t("check.mtu.problem.no_cfg", pmtu=measured))
-
-        # 结论文案：有问题时拼接，正常时用带实测值的模板。
-        if problems:
-            summary = t("sep.summary").join(problems)
-            summary_key = ""
-            mtu_args = {}
-        else:
-            mtu_args = {
-                "cfg": configured,
-                "pmtu": measured,
-                "gap": measured - configured,
-                "tol": PMTU_GAP_THRESHOLD,
-            }
-            summary = t("check.mtu.summary_ok", **mtu_args)
-            summary_key = "check.mtu.summary_ok"
+            summary_key = "check.mtu.problem.no_cfg"
+            mtu_args = {"pmtu": measured}
+            advice.append(t("check.mtu.advice.probe"))
 
         return CheckResult(
             check_id=self.check_id,
             title=self.title,
             category=self.category,
             severity=severity,
-            # 记录 key 供渲染层在切换语言后重新翻译；
-            # 有 problems 时文案是拼接的，无法用单一 key，保持已翻译文本。
-            summary=summary,
+            summary=t(summary_key, **mtu_args),
             summary_key=summary_key,
             summary_args=mtu_args,
             detail=t("check.mtu.detail.ok", target=target, n=attempts,
@@ -165,7 +141,7 @@ class MtuCheck:
                      overhead=IP_ICMP_OVERHEAD, mtu=measured),
             metrics=metrics,
             advice=advice,
-            action_ids=_unique(actions),
+            action_ids=[],
             evidence={"configured_mtu": configured, "measured_mtu": measured,
                       "target": target, "attempts": attempts,
                       "payload": measured - IP_ICMP_OVERHEAD},
@@ -176,9 +152,8 @@ def _probe_path_mtu(targets: tuple[str, ...] = PROBE_TARGETS) -> tuple[int | Non
     """最多两次可达性确认，加上覆盖 221 个候选 MTU 的八次二分。"""
     deadline = time.perf_counter() + TOTAL_BUDGET
     attempts = 0
-    #: 最近一次无结论的探测属于哪种情况。区分它是必要的：小包已通、大包超时
-    #: 说明链路在静默丢弃大包（PMTU 黑洞的典型特征），而"目标压根不回 ICMP"
-    #: 只是环境限制。两者混成一句「无 ICMP 响应」会把前者的线索抹掉。
+    #: Keep timeout distinct from an explicit fragmentation-needed response;
+    #: it is inconclusive, not proof of a PMTU black hole.
     last_reason = "no_icmp"
 
     def probe(ip: str, payload: int) -> bool | None:
@@ -251,14 +226,6 @@ def _mtu_from_netsh(ctx: DiagnosticContext, iface: str) -> tuple[int, str]:
                     and 500 <= int(fields[0]) <= 65535):
                 return int(fields[0]), t("value.netsh_subifaces")
     return 0, t("value.not_read")
-
-
-def _unique(items: list[str]) -> list[str]:
-    seen: list[str] = []
-    for item in items:
-        if item not in seen:
-            seen.append(item)
-    return seen
 
 
 __all__ = ["MtuCheck", "PROBE_TARGETS"]
