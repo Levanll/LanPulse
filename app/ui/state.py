@@ -136,7 +136,7 @@ class AppState(QObject):
 
         analysis = analyze(report.results)
         before = self.report if self.report_historical else None
-        self.checkup_comparison = compare_checkups(before, report) if before is not None else None
+        self.checkup_comparison = compare_checkups(before, report) if before is not None and before is not report else None
         self.report, self.analysis = report, analysis
         self.report_historical = False
         self.report_changed.emit(report)

@@ -172,16 +172,18 @@ class TestDiagnosticReport:
                                severity=severity, error=error)
 
         before = DiagnosticReport(checkup_scope=scope, results=[
-            check("a", Severity.WARN), check("b", Severity.OK), check("c", Severity.INFO),
-            check("d", Severity.SKIP), check("e", Severity.WARN, "synthetic error"),
-            check("f", Severity.OK), check("f", Severity.WARN), check("g", Severity.INFO),
+            check("adapter", Severity.WARN), check("ip", Severity.OK), check("gateway", Severity.INFO),
+            check("dns_server", Severity.SKIP), check("dns_resolve", Severity.WARN, "synthetic error"),
+            check("hosts", Severity.OK), check("hosts", Severity.WARN), check("proxy", Severity.INFO),
         ])
         after = DiagnosticReport(checkup_scope=scope, results=[
-            check("a", Severity.OK), check("b", Severity.WARN), check("c", Severity.INFO),
-            check("d", Severity.OK), check("e", Severity.OK), check("f", Severity.OK),
-            check("h", Severity.OK),
+            check("adapter", Severity.OK), check("ip", Severity.WARN), check("gateway", Severity.INFO),
+            check("dns_server", Severity.OK), check("dns_resolve", Severity.OK), check("hosts", Severity.OK),
+            check("tcp", Severity.OK),
         ])
-        assert compare_checkups(before, after) == CheckupComparison(True, 1, 1, 1, 5)
+        comparison = compare_checkups(before, after)
+        assert (comparison.lower, comparison.higher, comparison.same, comparison.excluded) == (1, 1, 1, 5)
+        assert len(comparison.rows) == 8 and comparison.unknown_records == 0
         assert "checkup_scope" not in json.loads(before.to_json())
         mismatch = ScopeMismatch
         for other, reasons in (
