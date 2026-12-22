@@ -16,6 +16,8 @@
 from __future__ import annotations
 
 import socket
+import ipaddress
+import math
 import ssl
 import time
 from dataclasses import dataclass, field
@@ -285,6 +287,40 @@ def _http_status_note(status: int | None) -> str:
     return "check.web_timing.http_5xx"
 
 
+WEB_ADDRESS_FAMILY_NOTE_KEYS = frozenset({
+    "check.web_timing.tcp_family_observed", "check.web_timing.tcp_family_mapped",
+    "check.web_timing.tcp_family_unknown",
+})
+
+
+def _connected_address_family(timing: LayerTiming) -> str:
+    """Classify the destination recorded by the existing successful TCP connect."""
+    raw, elapsed = timing.via, timing.tcp_ms
+    if (type(raw) is not str or not 1 <= len(raw) <= 45 or not raw.isascii()
+            or "%" in raw or any(c.isspace() for c in raw)
+            or type(elapsed) not in (int, float)):
+        return "unknown"
+    try:
+        if not math.isfinite(elapsed) or elapsed < 0:
+            return "unknown"
+        address = ipaddress.ip_address(raw)
+    except (ValueError, OverflowError):
+        return "unknown"
+    if isinstance(address, ipaddress.IPv4Address):
+        return "ipv4"
+    if address.ipv4_mapped is not None:
+        return "ipv4_mapped"
+    return "ipv6"
+
+
+def _address_family_value(family: str) -> tuple[str, str]:
+    return {
+        "ipv4": ("IPv4", "check.web_timing.tcp_family_observed"),
+        "ipv6": ("IPv6", "check.web_timing.tcp_family_observed"),
+        "ipv4_mapped": ("IPv4-mapped IPv6", "check.web_timing.tcp_family_mapped"),
+    }.get(family, ("—", "check.web_timing.tcp_family_unknown"))
+
+
 def _worse(current: Severity, candidate: Severity) -> Severity:
     return candidate if candidate.rank > current.rank else current
 
@@ -323,6 +359,9 @@ class WebTimingCheck:
             status_observations.append(f"{host} · {status_label}")
             metrics.append(Metric("metric.web_http_observed", f"{host} · {status_label}",
                                   _http_status_note(status), ok=None))
+            family_label, family_note = _address_family_value(_connected_address_family(t))
+            metrics.append(Metric("metric.web_tcp_address_family", f"{host} · {family_label}",
+                                  family_note, ok=None))
             if not t.ok:
                 metrics.append(Metric(
                     "metric.web_target", host,

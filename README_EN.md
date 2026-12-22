@@ -184,6 +184,8 @@ Three symptom shortcuts at the top of the scenarios page jump to the existing pr
 
 When short host names fail but fully qualified names work, explicitly inspect two reported global DNS suffix setting flags and the returned list entry count. This does not establish an actual suffix search path or order, and does not inspect connection-specific suffixes, disclose or save suffix values, query DNS or change settings. See [Microsoft Get-DnsClientGlobalSetting](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientglobalsetting).
 
+Web samples report only the destination address family selected by the existing successful TCP connection (IPv4, IPv6, IPv4-mapped IPv6, or unconfirmed). The new family row does not show the address (other existing report evidence is not anonymized by this change) and does not verify the other address family or actual application/VPN path. IPv4-mapped IPv6 does not prove a native IPv6 path. See [RFC 8305](https://www.rfc-editor.org/rfc/rfc8305.html).
+
 Web samples also show the first parsed HTTP status token (such as 401/403/407 or 5xx) to distinguish observed response types. This does not verify a complete response, page availability, or another application’s path; scoring, proxy authentication and access policies are unchanged. See [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html).
 
 Layered web timing describes LanPulse’s own sample requests, not the browser path. Certificate errors or slow DNS/TLS do not independently establish a cause or automatically recommend DNS changes or disabling protection; ask IT to review managed certificate, proxy and security policies.
