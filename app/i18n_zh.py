@@ -1890,6 +1890,8 @@ CATALOG: dict[str, str] = {
     "msg.hosts_rollback.created_verified": "已撤销本次创建的默认 HOSTS 文件，并核对原路径缺失及归档内容。",
     "msg.hosts_rollback.bytes_verified": "备份 SHA256 已核验，回滚后读回字节完全一致。",
     "msg.hosts_rollback.restored": "已恢复并核对 HOSTS 原文（{n} 字节）。",
+    "msg.dns_rollback.invalid_backup": "DNS 备份中的网卡标识、模式或地址列表无效，拒绝自动恢复。",
+    "msg.dns_rollback.verified": "已恢复并严格读回核对 IPv4 DNS 配置；未验证网络可达。",
     "msg.dns_config.target_unconfirmed": "无法确认与备份相同的网卡标识；拒绝继续该步骤。若命令已执行，配置可能已改变，请重新体检并保留备份。",
     "msg.dns_config.verify_unconfirmed": "无法严格确认 IPv4 DNS 配置来源和有序地址；命令返回成功也不代表配置已确认。配置可能已改变，请保留备份。",
     "msg.dns_config.auto_confirmed": "已读回确认 IPv4 DNS 为自动获取模式；不代表已成功取得 DNS 地址、域名解析或互联网可达。",
