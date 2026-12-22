@@ -947,6 +947,7 @@ def test_hosts_discard_restores_edit_toggle(app, monkeypatch):
                         assert page.editor.toPlainText() == "synthetic discard draft"
                         assert page.editor.textCursor().position() == 6
                     assert all(spy.count() == 0 for spy in actions)
+                    app.processEvents()  # Apply queued geometry after panel visibility and language changes.
                     QTest.mouseClick(page.btn_cancel_edit, Qt.MouseButton.LeftButton)
                     assert not page.editor_panel.isVisible() and not page.btn_save.isEnabled()
                     assert page.btn_reload.isEnabled()
@@ -1070,13 +1071,24 @@ def _check_hosts_table_keyboard_focus(app, monkeypatch):
                          (page.request_clean, page.request_restore, page.request_save_text)]
                 for key, modifier, target in (
                     (Qt.Key.Key_Tab, Qt.KeyboardModifier.NoModifier, page.btn_restore),
-                    (Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier, page.btn_edit),
+                    (Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier, page.lookup_result_text),
                 ):
                     grid.setCurrentCell(1, 1)
                     grid.setFocus()
                     QTest.keyClick(grid, key, modifier)
                     assert app.focusWidget() is target
                     assert (grid.currentRow(), grid.currentColumn()) == (1, 1)
+                # The inserted read-only inspector remains keyboard navigable;
+                # an empty query disables Find but does not trap backward focus.
+                QTest.keyClick(page.lookup_result_text, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+                assert app.focusWidget() is page.lookup_input
+                QTest.keyClick(page.lookup_input, Qt.Key.Key_Tab, Qt.KeyboardModifier.ShiftModifier)
+                assert app.focusWidget() is page.btn_edit
+                page.lookup_input.setText("first.example")
+                page.lookup_input.setFocus()
+                QTest.keyClick(page.lookup_input, Qt.Key.Key_Tab)
+                assert app.focusWidget() is page.lookup_button
+                assert page._lookup_result is None
                 grid.setFocus()
                 QTest.keyClick(grid, Qt.Key.Key_Down)
                 assert grid.currentRow() == 2 and app.focusWidget() is grid

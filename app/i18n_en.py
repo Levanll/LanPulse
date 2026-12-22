@@ -238,6 +238,27 @@ CATALOG: dict[str, str] = {
     "hosts.warn": "⚠ Editing HOSTS directly is risky: a bad entry can make some sites "
                   "unreachable. The current file is backed up before saving and can be "
                   "restored from Backups & Rollback.",
+    "hosts.lookup.title": "Find exact hostname in HOSTS",
+    "hosts.lookup.placeholder": "Hostname only, e.g. intranet or www.example.com",
+    "hosts.lookup.find": "Find exact name",
+    "hosts.lookup.scope": "Search the last successfully loaded saved file only. Only well-formed ASCII hostname rows are matched. Reload if the file may have changed. No DNS lookup, network request or file change; this does not establish actual website reachability.",
+    "hosts.lookup.result": "HOSTS lookup result",
+    "hosts.lookup.mutating": "A file-changing operation may be in progress. Reload after it finishes.",
+    "hosts.lookup.editing": "Leave Advanced Edit to search the saved snapshot. Unsaved edits are not included.",
+    "hosts.lookup.unavailable": "Saved snapshot unavailable. Reload before searching.",
+    "hosts.lookup.invalid": "Enter one ASCII hostname (punycode is accepted), not a URL or IP address.",
+    "hosts.lookup.idle": "Enter a hostname and select Find exact name.",
+    "hosts.lookup.zero": "No matching parsed rows in this snapshot. Unsupported line formats, DNS cache, proxy or browser settings may still affect access.",
+    "hosts.lookup.matches": "{n} matching parsed rows in this snapshot; not a resolution or reachability test.",
+    "hosts.lookup.row": "Line {n}: {category}",
+    "hosts.lookup.omitted": "{n} additional matching rows not displayed.",
+    "hosts.lookup.kind.unspecified": "Unspecified address",
+    "hosts.lookup.kind.loopback": "Loopback address",
+    "hosts.lookup.kind.broadcast": "IPv4 limited broadcast address",
+    "hosts.lookup.kind.link_local": "Link-local address",
+    "hosts.lookup.kind.mapped": "IPv4-mapped IPv6 address",
+    "hosts.lookup.kind.ipv4": "Other IPv4 mapping",
+    "hosts.lookup.kind.ipv6": "Other IPv6 mapping",
     "hosts.tip": "Cleaning removes only blocked and hijacked entries; every other line is "
                  "kept byte-for-byte. Restoring the default replaces the whole file with the "
                  "system template, so all custom entries are lost.",

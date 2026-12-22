@@ -154,6 +154,8 @@ If public Wi-Fi connects but the sign-in page does not appear, explicitly read t
 
 If a single website fails, the scenario page can explicitly check Windows name resolution for one ASCII full hostname (punycode for international names) when network probes are enabled. It shows returned address families, non-global answers or a bounded lookup outcome without displaying addresses. The OS may use HOSTS, cache, or a system resolver; browser Secure DNS and proxy paths can differ. It does not connect to the site, change settings, save/upload the input, or affect the report or score. A timeout does not prove DNS failure; a previous native lookup may still be running.
 
+To isolate a possible local HOSTS mapping, the HOSTS page can find one exact ASCII hostname (including punycode and local single-label names) in the last successfully loaded saved snapshot. It shows matching line numbers, address categories and the total, without displaying other aliases or specific IPs, performing network requests, modifying the file/settings or changing the score. No match is not proof of successful resolution or connectivity; reload if the file may have changed. Unsaved edits are excluded.
+
 ### Root cause analysis · several anomalies, one plain-language finding
 
 Seeing "gateway anomaly + slow DNS + MTU mismatch" leaves a user with no idea what to fix first, or whether these share a cause.

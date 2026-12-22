@@ -12,13 +12,14 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QPlainTextEdit, QPushButton,
+    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
     QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 from core import platform_win as pw
 from core.models import DiagnosticReport
 from core.i18n import t
+from core.hosts_lookup import HostLookup, lookup_saved_hosts
 from app.ui.theme import T, mono_font, sev_color, ui_font
 from app.ui.widgets import Panel, SeverityBadge
 from app.ui.i18n_ui import tr_result_summary
@@ -82,6 +83,10 @@ class HostsPage(QWidget):
         self._records: list[dict] = []
         self._raw = ""
         self._edit_mode = False
+        self._lookup_snapshot_ok = False
+        self._lookup_mutating = False
+        self._lookup_result: HostLookup | None = None
+        self._lookup_invalid = False
         self._build()
         self.state.report_changed.connect(self.on_report)
         self.reload()
@@ -121,6 +126,32 @@ class HostsPage(QWidget):
         self.status_label.setWordWrap(True)
         self.status_row.addWidget(self.status_label, 1)
         root.addLayout(self.status_row)
+
+        lookup_panel = Panel()
+        self.lookup_panel = lookup_panel
+        self.lookup_heading = QLabel()
+        self.lookup_heading.setObjectName("Caption")
+        lookup_panel.body.addWidget(self.lookup_heading)
+        lookup_row = QHBoxLayout()
+        self.lookup_input = QLineEdit()
+        self.lookup_heading.setBuddy(self.lookup_input)
+        lookup_row.addWidget(self.lookup_input, 1)
+        self.lookup_button = QPushButton()
+        self.lookup_button.setObjectName("Ghost")
+        lookup_row.addWidget(self.lookup_button)
+        lookup_panel.body.addLayout(lookup_row)
+        self.lookup_scope = QLabel()
+        self.lookup_scope.setTextFormat(Qt.TextFormat.PlainText)
+        self.lookup_scope.setWordWrap(True)
+        lookup_panel.body.addWidget(self.lookup_scope)
+        self.lookup_result_text = QPlainTextEdit()
+        self.lookup_result_text.setReadOnly(True)
+        self.lookup_result_text.setMaximumHeight(96)
+        lookup_panel.body.addWidget(self.lookup_result_text)
+        self.lookup_input.textChanged.connect(self._lookup_input_changed)
+        self.lookup_input.returnPressed.connect(self._run_lookup)
+        self.lookup_button.clicked.connect(self._run_lookup)
+        root.addWidget(lookup_panel)
 
         # ---- 主体 ----
         self.splitter = QSplitter(Qt.Orientation.Vertical)
@@ -183,13 +214,85 @@ class HostsPage(QWidget):
         brow.addWidget(self.btn_restore)
         bar.body.addLayout(brow)
         root.addWidget(bar)
+        self._retranslate_lookup()
 
     # ------------------------------------------------------------------ #
     def retranslate(self) -> None:
         self.edit_warning.setText(t("hosts.warn"))
         self.action_warning.setText(t("hosts.tip"))
+        self._retranslate_lookup()
+
+    def _retranslate_lookup(self) -> None:
+        self.lookup_heading.setText(t("hosts.lookup.title"))
+        self.lookup_input.setAccessibleName(t("hosts.lookup.title"))
+        self.lookup_input.setPlaceholderText(t("hosts.lookup.placeholder"))
+        self.lookup_button.setText(t("hosts.lookup.find"))
+        self.lookup_scope.setText(t("hosts.lookup.scope"))
+        self.lookup_result_text.setAccessibleName(t("hosts.lookup.result"))
+        self._render_lookup()
+
+    def _lookup_ready(self) -> bool:
+        return self._lookup_snapshot_ok and not self._lookup_mutating and not self._edit_mode
+
+    def _lookup_input_changed(self, _value: str) -> None:
+        self._lookup_result = None
+        self._lookup_invalid = False
+        self._render_lookup()
+
+    def _clear_lookup(self) -> None:
+        self._lookup_result = None
+        self._lookup_invalid = False
+        self.lookup_input.clear()
+        self._render_lookup()
+
+    def begin_lookup_mutation(self) -> None:
+        # Invalidate only this memory-only inspector, not the old table or draft.
+        self._lookup_mutating = True
+        self._lookup_snapshot_ok = False
+        self._clear_lookup()
+
+    def finish_lookup_mutation(self) -> None:
+        if self._lookup_mutating:
+            self._lookup_mutating = False
+            self._lookup_snapshot_ok = False
+            self._clear_lookup()
+
+    def _run_lookup(self) -> None:
+        if not self._lookup_ready():
+            return
+        self._lookup_result = lookup_saved_hosts(self._raw, self.lookup_input.text())
+        self._lookup_invalid = self._lookup_result is None
+        self._render_lookup()
+
+    def _render_lookup(self) -> None:
+        ready = self._lookup_ready()
+        self.lookup_input.setEnabled(ready)
+        self.lookup_button.setEnabled(ready and bool(self.lookup_input.text()))
+        result = self._lookup_result
+        if self._lookup_mutating:
+            lines = [t("hosts.lookup.mutating")]
+        elif self._edit_mode:
+            lines = [t("hosts.lookup.editing")]
+        elif not ready:
+            lines = [t("hosts.lookup.unavailable")]
+        elif self._lookup_invalid:
+            lines = [t("hosts.lookup.invalid")]
+        elif result is None:
+            lines = [t("hosts.lookup.idle")]
+        elif result.total == 0:
+            lines = [t("hosts.lookup.zero")]
+        else:
+            lines = [t("hosts.lookup.matches", n=result.total)]
+            lines.extend(t("hosts.lookup.row", n=row.line,
+                           category=t("hosts.lookup.kind." + row.kind.value))
+                         for row in result.rows)
+            if result.total > len(result.rows):
+                lines.append(t("hosts.lookup.omitted", n=result.total - len(result.rows)))
+        self.lookup_result_text.setPlainText("\n".join(lines))
 
     def reload(self) -> None:
+        self._lookup_snapshot_ok = False
+        self._clear_lookup()
         try:
             self._raw = pw.read_text_file(pw.HOSTS_PATH)
         except OSError as exc:
@@ -204,6 +307,8 @@ class HostsPage(QWidget):
             return
         self.editor.setPlainText(self._raw)
         self._render(self._raw)
+        self._lookup_snapshot_ok = not self._lookup_mutating
+        self._render_lookup()
 
     def _render(self, text: str) -> None:
         self._records = classify_hosts(text)
@@ -284,6 +389,8 @@ class HostsPage(QWidget):
 
     def _toggle_edit(self, on: bool) -> None:
         self._edit_mode = on
+        self._clear_lookup()
+        self.lookup_panel.setVisible(not on)
         self.editor_panel.setVisible(on)
         self.btn_edit.setText(t("btn.exit_edit" if on else "btn.advanced_edit"))
         self.btn_save.setEnabled(on)
