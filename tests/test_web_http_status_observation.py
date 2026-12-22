@@ -50,7 +50,7 @@ def test_status_fact_neutral_existing_timing_and_evidence(monkeypatch,status,not
         assert m.value==f"{host} · "+(f"HTTP {status}" if note!="unknown" else "—")
         assert d["status"]==status and d["ok"]==(old_severity==Severity.OK)
         assert d["dns_ms"]==10.0 and d["tcp_ms"]==20.0 and d["tls_ms"]==40.0 and d["ttfb_ms"]==35.0
-    old_metrics=[m for m in r.metrics if m.name!="metric.web_http_observed"]
+    old_metrics=[m for m in r.metrics if m.name not in ("metric.web_http_observed","metric.web_tcp_address_family")]
     if old_severity==Severity.OK:
         assert len(old_metrics)==len(statuses)*4
         assert set(m.name for m in old_metrics)=={"metric.web_dns","metric.web_tcp","metric.web_tls","metric.web_ttfb"}
