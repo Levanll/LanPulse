@@ -7,7 +7,7 @@
     直接用 winreg 能精确控制类型，且删除/保留是显式操作。
 
 两个动作的分工：
-    proxy.reset        —— 清掉残留代理，恢复直连（最常见的"网页打不开但 QQ 能上"）
+    proxy.reset        —— 关闭 WinINET 手动代理并删除服务器地址
     proxy.restore_auto —— 仅关闭 WinINET 静态代理，保留地址、PAC 和 WinHTTP
 """
 from __future__ import annotations
@@ -116,11 +116,11 @@ def _describe(state: dict[str, Any]) -> str:
     enable = state.get("ProxyEnable")
     server = state.get("ProxyServer")
     if enable in (0, None) and not server:
-        return "直连（未启用代理）"
+        return "手动代理设置关闭或不存在"
     parts = [f"ProxyEnable={enable}"]
     if server:
         parts.append(f"ProxyServer={server}")
-    return "、".join(parts) + "（已启用代理）"
+    return "手动代理设置：" + "、".join(parts)
 
 
 # --------------------------------------------------------------------------- #
@@ -128,11 +128,7 @@ def _describe(state: dict[str, Any]) -> str:
 # --------------------------------------------------------------------------- #
 @register_action("proxy.reset")
 class ProxyResetAction(BaseAction):
-    """关闭残留的系统代理。
-
-    典型故障：代理软件被强制结束后，WinINET 里仍留着 ProxyEnable=1 指向一个
-    已经没人监听的本地端口。症状是浏览器全部报连接失败，而 QQ / 微信正常。
-    """
+    """关闭 WinINET 手动代理并删除服务器地址，不判断实际浏览器代理路径。"""
 
     action_id = "proxy.reset"
 
@@ -140,11 +136,11 @@ class ProxyResetAction(BaseAction):
         state = read_proxy_state()
         keep = state.get("ProxyOverride")
         return ChangePreview(
-            target="系统代理（WinINET：HKCU Internet Settings）",
+            target="WinINET 手动代理（HKCU Internet Settings）",
             before=_describe(state),
-            after="直连（ProxyEnable=0，ProxyServer 删除）"
+            after="关闭手动代理（ProxyEnable=0，ProxyServer 删除）"
                   + (f"；保留例外列表 {keep}" if keep else ""),
-            note="不改动 WinHTTP 代理与自动检测设置；原值会完整备份，可一键还原",
+            note="保留 PAC、自动检测和 WinHTTP；备份原注册表配置，但未验证浏览器路径或互联网连通性",
         )
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
@@ -184,7 +180,7 @@ class ProxyResetAction(BaseAction):
             result.error = f"读回 ProxyEnable={after.get('ProxyEnable')}"
             return result
 
-        result.message = "系统代理已关闭，浏览器将直接连接网络"
+        result.message = "WinINET 手动代理已关闭；已尝试删除服务器地址，未验证浏览器路径或互联网连通性"
         result.verified = None  # 由 engine 在 verify 阶段回填
         return result
 

@@ -96,14 +96,16 @@ ACTIONS: dict[str, ActionMeta] = {
     # ---------------- 代理 ----------------
     "proxy.reset": ActionMeta(
         action_id="proxy.reset",
-        title="关闭残留的系统代理",
+        title="关闭 WinINET 手动代理并删除服务器地址",
         risk=RiskLevel.MEDIUM,
-        description="清除 WinINET 代理设置并恢复为直连。常见于代理软件异常退出后无法上网。",
+        default_selected=False,
+        description="设置 ProxyEnable=0 并删除 ProxyServer，保留 PAC、自动检测和 WinHTTP；不保证浏览器直连或恢复互联网。本动作不会被自动推荐。",
     ),
     "proxy.restore_auto": ActionMeta(
         action_id="proxy.restore_auto",
         title="关闭静态代理并保留地址",
         risk=RiskLevel.LOW,
+        default_selected=False,
         description="仅关闭 WinINET 静态代理，保留地址、WinHTTP、PAC 和自动检测设置。",
     ),
     # ---------------- 网卡 / IP ----------------

@@ -633,7 +633,7 @@ CATALOG: dict[str, str] = {
     "metric.winhttp_proxy": "WinHTTP proxy",
     "metric.pac_reachable": "Auto-config script reachable",
     "metric.local_proxy": "Local proxy {host}:{port}",
-    "metric.remote_proxy": "Proxy server {host}:{port}",
+    "metric.remote_proxy": "Unverified proxy endpoint {host}:{port}",
     "metric.consistency": "WinHTTP vs WinINET consistency",
     "metric.tcp_global_rc": "tcp global command exit code",
     "metric.ip_global_rc": "ip global command exit code",
@@ -1045,32 +1045,25 @@ CATALOG: dict[str, str] = {
     "check.proxy.summary_winhttp_status_unverified": "User proxy settings were read; classic WinHTTP could not be verified",
     "check.proxy.summary_direct": "Manual user proxy is off; classic WinHTTP reports direct access",
     "check.proxy.summary_auto_only": "Manual user proxy is off and a user configuration script is set; classic WinHTTP reports direct access",
-    "check.proxy.summary_ok": "The system proxy is enabled and its service is listening; "
-                              "configuration is healthy",
-    "check.proxy.problem.pac_fail": "The PAC auto-config script is unreachable: {url}",
-    "check.proxy.problem.dead": "The system proxy points to local {addrs}, but nothing is listening "
-                                "on that port; the browser sends every request there and cannot "
-                                "reach the internet at all",
-    "check.proxy.problem.empty": "The system proxy switch is on but the proxy server address is "
-                                 "empty, so the browser cannot send any request",
-    "check.proxy.problem.local_alive": "A local proxy {addrs} is in use (the proxy app is running, "
-                                       "which is normal)",
-    "check.proxy.problem.remote": "A remote proxy {addrs} is in use; if you cannot get online, "
-                                  "confirm that proxy service is reachable",
-    "check.proxy.problem.pac_lost": "The PAC auto-config script is unreachable; the proxy rules may "
-                                    "no longer be valid",
-    "check.proxy.advice.pac": "If PAC is not needed, clear the checkbox under Internet Options → "
-                              "Connections → LAN settings",
-    "check.proxy.advice.dead": "If the proxy app exited unexpectedly, start it again, or use "
-                               "“Disable leftover system proxy” to go direct",
-    "check.proxy.advice.empty": "Use “Disable leftover system proxy” to switch back to a direct "
-                                "connection",
-    "check.proxy.advice.consistency": "“Browser works but the command line does not” is usually "
-                                      "caused by this mismatch",
+    "check.proxy.summary_ok": "Manual WinINET proxy settings were read; effective routing is unverified",
+    "check.proxy.problem.pac_fail": "PAC script address could not be reached: {url}",
+    "check.proxy.problem.dead": "TCP connection attempt to configured local manual proxy endpoint(s) {addrs} failed",
+    "check.proxy.problem.empty": "Manual WinINET proxy enabled but server setting empty; effective route unknown",
+    "check.proxy.problem.local_alive": "TCP connection to configured local proxy endpoint(s) {addrs} succeeded; proxy operation unverified",
+    "check.proxy.problem.remote": "Configured endpoint(s) {addrs} were not connection-tested; effective route unverified",
+    "check.proxy.problem.pac_lost": "PAC script address could not be reached; effective proxy rules unverified",
+    "check.proxy.advice.pac": "Review the intended script with the provider or your organization's IT team; do not change managed or automatic proxy settings based on this test.",
+    "check.proxy.advice.dead": "If you intentionally use a personal proxy/VPN app, reopen it and retry. For work/school, contact IT. Only if you know a personal manual proxy is abandoned, review Windows Settings > Network & internet > Proxy > Manual proxy setup. Leave automatic, PAC, VPN and managed settings unchanged.",
+    "check.proxy.advice.empty": "Review the intended personal proxy app or Windows Settings > Network & internet > Proxy > Manual proxy setup only for a known abandoned personal proxy. For work/school, contact IT. Leave automatic, PAC, VPN and managed settings unchanged.",
+    "check.proxy.advice.consistency": "Browsers and command-line tools can use different proxy paths. Confirm the intended configuration with the provider or IT; this difference alone is not a fault.",
+    "check.proxy.problem.manual_unverified": "Manual proxy setting could not be fully interpreted; effective route unverified",
+    "check.proxy.status.manual_unverified": "Unverified",
+    "check.proxy.status.connected": "TCP connected",
+    "check.proxy.status.connect_failed": "TCP connection failed",
     "check.proxy.note.endpoints": "{n} endpoint(s)",
-    "check.proxy.note.proxy_running": "The proxy app is running",
-    "check.proxy.note.proxy_dead": "The proxy app exited but the system proxy was not cleared",
-    "check.proxy.note.remote": "Not a local proxy; no connectivity probe was made",
+    "check.proxy.note.proxy_running": "Local TCP connection succeeded; proxy operation unverified",
+    "check.proxy.note.proxy_dead": "Local TCP connection attempt failed; cause and actual proxy route unverified",
+    "check.proxy.note.remote": "Endpoint not connection-tested",
     "check.proxy.note.consistency": "Windows Update and some command-line tools use WinHTTP and "
                                     "may ignore the browser proxy",
     "check.proxy.detail.enable": "• Proxy switch: {value}",
@@ -1286,9 +1279,8 @@ CATALOG: dict[str, str] = {
     "action.tcp.reset_stack.description": "Equivalent to netsh int ip reset + winsock reset, used "
                                           "to repair a damaged stack. A reboot is required for it "
                                           "to take full effect, so it is unselected by default.",
-    "action.proxy.reset.title": "Disable the leftover system proxy",
-    "action.proxy.reset.description": "Clears the WinINET proxy settings and goes back to a direct "
-                                      "connection. Common after a proxy app exits unexpectedly.",
+    "action.proxy.reset.title": "Disable the manual WinINET proxy and remove its server address",
+    "action.proxy.reset.description": "Sets ProxyEnable=0 and removes ProxyServer. PAC, automatic detection and WinHTTP are unchanged; direct browser or Internet connectivity is not guaranteed. Not automatically recommended.",
     "action.proxy.restore_auto.title": "Disable the manual proxy and keep its address",
     "action.proxy.restore_auto.description": "Disable only the WinINET manual proxy. Keep its address, "
                                              "WinHTTP, PAC and automatic detection settings.",
@@ -1618,14 +1610,12 @@ CATALOG: dict[str, str] = {
     "err.wininet_option": "{label} returned failure (GetLastError={err})",
     "err.wininet_call": "{label} raised an error: {err}",
     "msg.wininet_refreshed": "The system was notified to refresh the proxy settings",
-    "value.proxy_direct": "Direct (no proxy)",
-    "value.proxy_enabled": "{parts} (proxy enabled)",
-    "preview.proxy_reset.target": "System proxy (WinINET: HKCU Internet Settings)",
-    "preview.proxy_reset.after": "Direct (ProxyEnable=0, ProxyServer deleted)",
-    "preview.proxy_reset.after_keep": "Direct (ProxyEnable=0, ProxyServer deleted); the exception "
-                                      "list {keep} is kept",
-    "preview.proxy_reset.note": "WinHTTP proxy and auto-detect settings are untouched; the original "
-                                "values are fully backed up and restorable in one click",
+    "value.proxy_direct": "Manual proxy settings off or absent",
+    "value.proxy_enabled": "Manual proxy settings: {parts}",
+    "preview.proxy_reset.target": "Manual WinINET proxy (HKCU Internet Settings)",
+    "preview.proxy_reset.after": "Manual proxy disabled (ProxyEnable=0, ProxyServer deleted)",
+    "preview.proxy_reset.after_keep": "Manual proxy disabled (ProxyEnable=0, ProxyServer deleted); exception list {keep} kept",
+    "preview.proxy_reset.note": "PAC, automatic detection and WinHTTP are unchanged. Original registry configuration is backed up; browser routing and Internet connectivity are not verified.",
     "label.proxy_settings": "System proxy settings (Internet Settings)",
     "detail.proxy_enable": "ProxyEnable: {before} -> 0",
     "detail.proxy_server_deleted": "ProxyServer: {before} -> deleted",
@@ -1635,7 +1625,7 @@ CATALOG: dict[str, str] = {
     "detail.proxy_refresh_failed": "Proxy refresh failed (this change is unaffected): {message}",
     "msg.proxy_enable_not_zero": "ProxyEnable still reads non-zero after writing 0",
     "err.proxy_enable_readback": "ProxyEnable read back as {value}",
-    "msg.proxy_reset_done": "The system proxy is off; the browser connects directly",
+    "msg.proxy_reset_done": "Manual WinINET proxy disabled; server address removal attempted. Browser routing and Internet connectivity are not verified.",
     "msg.proxy_verify_enable": "ProxyEnable read back as {value}, expected 0",
     "msg.proxy_verify_server": "ProxyServer still exists: {value}",
     "msg.proxy_verify_ok": "ProxyEnable=0 and ProxyServer cleared",
@@ -2032,9 +2022,9 @@ CATALOG: dict[str, str] = {
     'rootcause.dns_hijack.title': 'Possible DNS filtering or redirection',
     'rootcause.dns_hijack.impact': 'Public domains resolve only to non-public addresses. This may be intentional network policy.',
     'rootcause.dns_hijack.advice': 'Check internal routing, parental controls and local filters before changing DNS.',
-    'rootcause.proxy_residual.title': 'A dead system proxy was left behind',
-    'rootcause.proxy_residual.impact': 'Every web request goes to a closed port, which looks like a total outage',
-    'rootcause.proxy_residual.advice': 'Clear the leftover system proxy setting',
+    "rootcause.proxy_residual.title": "Possible manual proxy configuration issue",
+    "rootcause.proxy_residual.impact": "The configured local endpoint connection attempt failed, or the enabled manual proxy has no server setting. This may affect applications using that setting; the effective route is unknown.",
+    "rootcause.proxy_residual.advice": "If you intentionally use a personal proxy/VPN app, reopen it and retry. For work/school, contact IT. Only if you know a personal manual proxy is abandoned, review Windows Settings > Network & internet > Proxy > Manual proxy setup. Leave automatic, PAC, VPN and managed settings unchanged.",
     'rootcause.gateway_poor.title': 'The link to the router is poor',
     'rootcause.gateway_poor.impact': 'Packet loss or high latency makes the whole connection unstable',
     'rootcause.gateway_poor.advice': 'On Wi-Fi try 5 GHz or move closer; on Ethernet check the cable and port',
@@ -2124,7 +2114,7 @@ CATALOG: dict[str, str] = {
 
     # ---- UI 骨架补充 ----
     'backup.restore_default': 'Restore to this backup',
-    'repair.nothing_to_fix': 'Nothing to fix from this scan ✓',
+    "repair.nothing_to_fix": "No automatic repair is recommended for this scan. Review any findings and manual guidance.",
 
     # ---- 仪表盘细节 ----
     'dashboard.hostname': 'Host',

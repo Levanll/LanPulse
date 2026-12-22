@@ -180,7 +180,7 @@ Anomalies not covered by any rule are listed separately, never force-fitted to a
 | DNS server config | Current server list, manual vs. automatic, vendor identification |
 | Name resolution & latency | Real timed DNS queries (`dnsapi!DnsQuery_W`, cache bypassed) |
 | HOSTS file | Parsed line by line and graded: normal / blocked / suspected hijack |
-| System proxy | WinINET proxy state, dead-port detection, PAC configuration |
+| System proxy | WinINET proxy state, numeric loopback TCP attempts, PAC configuration |
 | TCP/IP stack parameters | Receive-window auto-tuning level, RSS, and related settings |
 | MTU & fragmentation | Path MTU measured by DF-ping bisection, compared against the configured value |
 | Windows Firewall | Domain / private / public profile states |
@@ -203,13 +203,15 @@ Every unit is wrapped by `run_check()`, which handles timing and isolation. A cr
 | `tcp.autotuning` | Restore TCP receive-window auto-tuning | Medium | ✅ |
 | `tcp.heuristics` | Disable heuristic window scaling (deprecated since Win10 1803 — skipped when run) | Medium | ⬜ |
 | `tcp.reset_stack` | Reset the TCP/IP stack (**needs reboot**) | **High** | ⬜ |
-| `proxy.reset` | Clear a leftover system proxy | Medium | ✅ |
-| `proxy.restore_auto` | Disable the WinINET manual proxy while keeping its address, auto-detection and WinHTTP settings | Low | ✅ |
+| `proxy.reset` | Disable the manual WinINET proxy and remove its server address | Medium | Not recommended automatically |
+| `proxy.restore_auto` | Disable the WinINET manual proxy while keeping its address, auto-detection and WinHTTP settings | Low | Not recommended automatically |
 | `adapter.renew_dhcp` | Renew DHCP (**interrupts connectivity and may change the IP address**) | **High** | ⬜ |
 | `adapter.reset_stack` | Reset Winsock and the TCP/IP stack (**needs reboot**) | **High** | ⬜ |
 | `mtu.optimize` | Set MTU from the measured value (requires `target_mtu`) | Medium | ✅ |
 | `firewall.ensure_enabled` | Re-enable Windows Firewall | Medium | ✅ |
 | `netbios.disable_public` | Disable NetBIOS over TCP/IP on public adapters | Low | ✅ |
+
+Proxy findings do not establish the intended or managed proxy route, so neither proxy repair action is automatically recommended. A failed local TCP attempt is a warning, not proof of a total outage. If you intentionally use a personal proxy/VPN app, reopen it and retry; for work/school contact IT. Review Windows manual proxy settings only for a known abandoned personal proxy. Leave automatic, PAC, VPN and managed settings unchanged.
 
 **High-risk actions are never pre-selected**, and that is locked by a unit test rather than good intentions.
 

@@ -257,6 +257,7 @@ class RepairPage(QWidget):
         self._rows: dict[str, ActionRow] = {}
         self._row_params: dict[str, dict] = {}
         self._plan_revision = 0
+        self._empty_plan_hint: QLabel | None = None
         self._build()
         self.state.report_changed.connect(self.on_report)
 
@@ -368,6 +369,8 @@ class RepairPage(QWidget):
     def retranslate(self) -> None:
         self.pledge.setText(t("page.repair.pledge"))
         self.btn_rescan.setText(t("btn.scan_again"))
+        if self._empty_plan_hint is not None:
+            self._empty_plan_hint.setText(t("repair.nothing_to_fix"))
         if getattr(self.state, "report_historical", False):
             self._refresh_info()
 
@@ -458,11 +461,13 @@ class RepairPage(QWidget):
             if item.widget():
                 item.widget().deleteLater()
         self._rows.clear()
+        self._empty_plan_hint = None
 
         if not action_ids:
             hint = QLabel(t("repair.nothing_to_fix"))
-            hint.setStyleSheet(f"color:{T.ACCENT};")
+            hint.setStyleSheet(f"color:{T.TEXT_DIM};")
             hint.setWordWrap(True)
+            self._empty_plan_hint = hint
             self.list_lay.addWidget(hint)
             self.list_lay.addStretch(1)
             self._refresh_info()
