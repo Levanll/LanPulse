@@ -259,9 +259,29 @@ CATALOG: dict[str, str] = {
     "hosts.lookup.kind.mapped": "IPv4-mapped IPv6 address",
     "hosts.lookup.kind.ipv4": "Other IPv4 mapping",
     "hosts.lookup.kind.ipv6": "Other IPv6 mapping",
-    "hosts.tip": "Cleaning removes only blocked and hijacked entries; every other line is "
-                 "kept byte-for-byte. Restoring the default replaces the whole file with the "
-                 "system template, so all custom entries are lost.",
+    "hosts.cleanup.ready": "Clean eligible lines ({n})",
+    "hosts.cleanup.nothing": "No matching cleanup candidates.",
+    "hosts.cleanup.blocked": "Bulk cleanup is unavailable for this file.",
+    "hosts.cleanup.unchanged": "No change will be made.",
+    "hosts.cleanup.preview_remove": "Remove {n} eligible single-host lines only.",
+    "hosts.cleanup.preview_note": "Full original file is backed up before writing; eligibility and backup bytes are rechecked before cleanup. Review intentional mappings first.",
+    "hosts.cleanup.reason.format": "File encoding, line boundaries or mapping format are uncertain; bulk cleanup refused. Review manually.",
+    "hosts.cleanup.reason.collateral": "A candidate line contains multiple aliases or an inline comment; bulk cleanup refused to preserve them. Review manually.",
+    "hosts.cleanup.reason.legacy_review": "A candidate is outside the conservative bulk-cleanup scope; no lines will be removed. Review manually.",
+    "hosts.cleanup.reason.empty": "Cleanup would leave no meaningful text; bulk cleanup refused.",
+    "hosts.cleanup.review": "Review the reported HOSTS mappings manually. They may be intentional; bulk cleanup is not recommended for this snapshot.",
+    "hosts.cleanup.changed": "The file or backup no longer matches the verified original; cleanup refused.",
+    "hosts.cleanup.removed": "Removed {n} eligible single-host lines.",
+    "hosts.cleanup.verify_failed": "Current HOSTS bytes do not match the planned output. Review the file before taking further action.",
+    "hosts.cleanup.verified": "Current HOSTS bytes match the planned cleanup output.",
+    "hosts.cleanup.status_review": "{n} parsed mappings; {blocked} blocked-type and {watched} watched-domain lines. Review intentional mappings.",
+    "hosts.cleanup.status_normal": "{n} parsed mappings; no suspicious parsed entries identified.",
+    "hosts.cleanup.reload": "The saved view may be outdated; reload after the operation before considering cleanup.",
+    "hosts.cleanup.review_required": "Open HOSTS, reload and explicitly review the eligible mappings before confirming cleanup. An unreviewed or changed file will not be cleaned.",
+    "hosts.cleanup.confirm_reviewed": "Remove ALL {n} rows marked eligible in the reviewed saved snapshot, not just the highlighted row (line numbers: {lines}). Confirm only if you have reviewed every eligible mapping and know it is unwanted on this computer. Never remove mappings needed for managed networks, security controls or other intentional configurations. If uncertain, cancel.",
+    "hosts.cleanup.conflict": "HOSTS bulk cleanup and restore default cannot be combined. Review and run one operation separately.",
+    "hosts.cleanup.eligible_row": "Eligible for bulk removal",
+    "hosts.tip": "Bulk cleanup removes ALL rows marked eligible, not just the highlighted row. It refuses the entire operation if any candidate is uncertain. Restore default replaces the entire file and loses custom mappings.",
     "hosts.col_line": "Line",
     "hosts.col_ip": "IP address",
     "hosts.col_domains": "Hostnames",
@@ -999,8 +1019,7 @@ CATALOG: dict[str, str] = {
                                               "On work or VPN networks, check their DNS requirements first.",
     "check.dns_resolve.advice.try_ali_tencent": "Compare with Alibaba 223.5.5.5 / Tencent "
                                                 "119.29.29.29",
-    "check.dns_resolve.advice.check_hosts": "Check the HOSTS file for blocking entries; if there "
-                                            "are none, DNS is being hijacked",
+    "check.dns_resolve.advice.check_hosts": "Review HOSTS for matching local mappings. No match alone does not establish DNS hijacking; the resolver, cache or policy may also affect the answer.",
     "check.dns_resolve.note.probe_domains": "{ok} succeeded / {fail} failed",
     "check.dns_resolve.note.probe_domains_incomplete": "{ok} succeeded / {fail} failed / {n} inconclusive within the time budget",
     "check.dns_resolve.detail.ok": "• {name} → {ips} ({ms}ms)",
@@ -1031,28 +1050,21 @@ CATALOG: dict[str, str] = {
     "check.hosts.summary_missing": "The HOSTS file was not found",
     "check.hosts.detail_missing": "Path {path}\nReason: {err}\nRestore the default HOSTS file if you want to recreate it.",
     "check.hosts.detail_read_error": "Path {path}\nReason: {err}\nThe file's contents and state could not be verified.",
-    "check.hosts.problem.hijacked": "{n} entries rewrite major-site hostnames ({names}), which "
-                                    "makes those sites fail to open or land on the wrong address",
-    "check.hosts.problem.blocked": "{n} hostnames are blocked (a common ad-blocker or crack "
-                                   "technique, not a system fault, but those sites are blocked)",
+    "check.hosts.problem.hijacked": "{n} entries map watched hostnames ({names}); they may override name resolution. Intent and effect have not been established.",
+    "check.hosts.problem.blocked": "{n} mappings use blocking-type addresses; these may be intentional.",
     "check.hosts.problem.near_empty": "The HOSTS file is nearly empty; it may have been cleared or "
                                       "replaced (the system default contains at least localhost)",
     "check.hosts.problem.zero": "The HOSTS file is 0 bytes and has been emptied",
-    "check.hosts.summary_ok": "HOSTS is healthy: {n} custom mappings, no blocked or hijacked "
-                              "entries",
-    "check.hosts.advice.clean": "Clean the abnormal entries from HOSTS; if you did install an ad "
-                                "blocker or crack, review those entries yourself",
-    "check.hosts.advice.blocked": "If a site will not open and it is not a network problem, check "
-                                  "whether it is blocked here",
+    "check.hosts.summary_ok": "{n} parsed custom mappings; no suspicious parsed entries identified.",
+    "check.hosts.advice.clean": "Open the HOSTS page, reload and review these overrides first. If you know they are unwanted, explicitly confirm cleanup of the eligible lines there.",
+    "check.hosts.advice.blocked": "Open the HOSTS page and review whether the listed mappings are intentional before choosing any cleanup.",
     "check.hosts.advice.restore": "Use “Restore default HOSTS” to rebuild it; the original file is "
                                   "backed up first",
     "check.hosts.note.mapping_lines": "Commented-out or blank lines are not counted",
     "check.hosts.note.blocked": "Mapped to a blackhole such as 0.0.0.0 / 127.0.0.1",
     "check.hosts.note.hijacked": "A major-site hostname was rewritten",
-    "check.hosts.reason.blackhole": "Mapped to the blackhole address {ip}, which blocks the "
-                                    "hostname",
-    "check.hosts.reason.watched": "Hits the major-site hostname {name}, which should never appear "
-                                  "in HOSTS",
+    "check.hosts.reason.blackhole": "Mapped to blocking-type address {ip}; actual resolution was not tested here.",
+    "check.hosts.reason.watched": "Matches watched hostname {name}; review whether the mapping is intentional.",
     "check.hosts.detail.suspicious_head": "Suspicious entries (showing at most {n}):",
     "check.hosts.detail.suspicious_line": "  {line}: {raw}  | {reason}",
     "check.hosts.detail.more": "  …and {n} more",
@@ -1268,10 +1280,7 @@ CATALOG: dict[str, str] = {
                                            "control — the right choice on a company or campus "
                                            "network.",
     "action.hosts.clean_bad_lines.title": "Clean abnormal HOSTS entries",
-    "action.hosts.clean_bad_lines.description": "Removes suspicious mappings that were not written "
-                                                "by you (blocks pointing at 0.0.0.0 / loopback, or "
-                                                "entries that clash with critical system hostnames). "
-                                                "The whole file is backed up before rewriting.",
+    "action.hosts.clean_bad_lines.description": "Removes only eligible single-host suspect lines after full backup. Any mixed aliases, inline comments or uncertain format block the entire cleanup. Review intentional mappings first.",
     "action.hosts.restore_default.title": "Restore the default HOSTS template",
     "action.hosts.restore_default.description": "Overwrites the current file with the Windows "
                                                 "default hosts file. Every custom entry you added "
@@ -2055,8 +2064,8 @@ CATALOG: dict[str, str] = {
     "rootcause.dhcp_failed.impact": "A 169.254 address only works on the local link. It does not establish reachability through other addresses or IPv6.",
     "rootcause.dhcp_failed.advice": "Check this adapter’s IPv4 configuration. If it is managed by an organization or VPN, review its requirements first.",
     'rootcause.hosts_hijack.title': 'Suspicious entries in the HOSTS file',
-    'rootcause.hosts_hijack.impact': 'Specific sites resolve to the wrong address and may be blocked or hijacked',
-    'rootcause.hosts_hijack.advice': 'Clean the entries and run a full antivirus scan',
+    'rootcause.hosts_hijack.impact': "HOSTS mappings may override normal name resolution; their intent and effect are not established by this snapshot.",
+    'rootcause.hosts_hijack.advice': "Open the HOSTS page to reload and review the mappings before confirming unwanted entries. If unexpected, consider a security scan.",
     'rootcause.dns_hijack.title': 'Possible DNS filtering or redirection',
     'rootcause.dns_hijack.impact': 'Public domains resolve only to non-public addresses. This may be intentional network policy.',
     'rootcause.dns_hijack.advice': 'Check internal routing, parental controls and local filters before changing DNS.',

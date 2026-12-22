@@ -138,7 +138,7 @@ def test_main_window_snapshot_invalidation(tmp_path, monkeypatch, kind, completi
     monkeypatch.setattr(pw, 'run_cmd', forbidden)
     monkeypatch.setattr(pw, 'write_hosts_file', forbidden)
     monkeypatch.setattr(pw, 'collect_adapters', forbidden)
-    read = Mock(return_value='127.0.0.2 target')
+    read = Mock(return_value='# fixture\n0.0.0.0 target' if kind in ('clean','dryrun') else '127.0.0.2 target')
     monkeypatch.setattr(pw, 'read_text_file', read)
     settings = Settings(str(tmp_path/'prefs.json'), {'auto_scan_on_start':False,
                        'allow_network_probe':False,'check_updates':False})
@@ -161,7 +161,8 @@ def test_main_window_snapshot_invalidation(tmp_path, monkeypatch, kind, completi
         else:
             aid = {'clean':'hosts.clean_bad_lines', 'restore':'hosts.restore_default',
                    'dryrun':'hosts.clean_bad_lines', 'unrelated':'dns.flush_cache'}[kind]
-            assert window._do_execute([aid], dry_run=kind=='dryrun') is (completion!='refused')
+            params = {aid:{'reviewed_sha256':page.reviewed_cleanup()[0]}} if kind in ('clean','dryrun') else None
+            assert window._do_execute([aid], dry_run=kind=='dryrun', params=params) is (completion!='refused')
         run.assert_called_once()
         changes = kind not in ('dryrun', 'unrelated')
         if changes:

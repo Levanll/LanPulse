@@ -101,7 +101,9 @@ class TestRootCause:
             assert suggested_repair_actions(DiagnosticReport(results=results)) == []
 
     def test_hosts_hijack_detected(self):
-        a = analyze([_r("hosts", Severity.CRITICAL, "2 条劫持记录", evidence={"hijacked": [{}, {}]})])
+        a = analyze([_r("hosts", Severity.CRITICAL, "2 条劫持记录",
+                        action_ids=["hosts.clean_bad_lines"],
+                        evidence={"hijacked": [{}, {}], "cleanup_eligible": True})])
         assert [x.rule_id for x in a.root_causes] == ["hosts_hijack"]
         assert a.root_causes[0].action_ids == ["hosts.clean_bad_lines"]
 

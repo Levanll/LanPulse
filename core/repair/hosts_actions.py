@@ -5,20 +5,24 @@
     手动排版的注释、空行、BOM 或 CRLF 改掉，会被当成"软件乱改我文件"，而且
     用户很难复原。所以本模块只做一件事：删掉指定行号，其余字节原样拼回。
 
-解析口径复用 core/checks/hosts_check.parse_hosts —— 检测说"可疑"、修复才删，
-两处共用同一套规则，避免出现"检测报了但清理不动"或反之的错位。
+检测及显示复用 core/checks/hosts_check.parse_hosts；清理另需通过保守计划，
+不把疑似记录直接等同于可删除记录。
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
+import stat
 import tempfile
 from pathlib import Path
 from typing import Any
 
 from .. import platform_win as pw
 from ..models import ActionState, ActionResult, ChangePreview
+from ..hosts_cleanup import plan_cleanup
+from ..i18n import t
 from .base import BaseAction, register_action
 
 # Windows 默认 hosts 模板。行尾必须是 CRLF、编码为 UTF-8 无 BOM：
@@ -59,13 +63,23 @@ def _read_hosts() -> str:
     return pw.read_text_file(pw.HOSTS_PATH)
 
 
-def _split_keepends(text: str) -> list[str]:
-    """按与 parse_hosts 完全一致的行切分规则切分，并保留行尾。
+def _cleanup_regular_bytes(target: Path) -> bytes:
+    # Point-in-time checks only; the existing writer is unchanged.
+    for path, predicate in ((target.parent, stat.S_ISDIR), (target, stat.S_ISREG)):
+        info = path.stat(follow_symlinks=False)
+        if (not predicate(info.st_mode) or getattr(info, "st_file_attributes", 0)
+                & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                or (path == target and getattr(info, "st_nlink", 1) != 1)):
+            raise ValueError(t("hosts.cleanup.reason.format"))
+    return target.read_bytes()
 
-    parse_hosts 用的是 str.splitlines()，这里用 splitlines(keepends=True)：
-    两者的分行位置严格相同，因此行号可以安全地跨函数对应。
-    """
-    return text.splitlines(keepends=True)
+
+def _cleanup_target_bytes() -> bytes:
+    return _cleanup_regular_bytes(Path(pw.HOSTS_PATH))
+
+
+def _cleanup_plan_from_bytes(raw: bytes):
+    return plan_cleanup(raw.decode("utf-8", errors="surrogateescape"))
 
 
 # --------------------------------------------------------------------------- #
@@ -73,117 +87,103 @@ def _split_keepends(text: str) -> list[str]:
 # --------------------------------------------------------------------------- #
 @register_action("hosts.clean_bad_lines")
 class HostsCleanBadLinesAction(BaseAction):
-    """只删除可疑行，其余内容一个字节都不动。"""
+    """Conservatively clean only eligible whole singleton lines."""
 
     action_id = "hosts.clean_bad_lines"
 
+    def __init__(self, reviewed_sha256: str | None = None) -> None:
+        if reviewed_sha256 is not None and (not isinstance(reviewed_sha256, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", reviewed_sha256)):
+            raise ValueError(t("hosts.cleanup.review_required"))
+        self._reviewed_sha256 = reviewed_sha256
+
     def preview(self, ctx: Any) -> ChangePreview:
-        analysis = _parse(_read_hosts())
-        suspicious = analysis.suspicious
-        if not suspicious:
-            return ChangePreview(
-                target=f"HOSTS 文件（{pw.HOSTS_PATH}）",
-                before=f"{len(analysis.entries)} 条有效映射，未发现可疑记录",
-                after="内容不变（执行时该动作会被跳过）",
-                note="没有需要清理的记录时不会写入文件",
-            )
-        sample = "；".join(
-            f"第 {e.line_no} 行 {e.ip} {' '.join(e.hostnames[:2])}" for e in suspicious[:3]
-        )
-        if len(suspicious) > 3:
-            sample += f"；…共 {len(suspicious)} 行"
-        return ChangePreview(
-            target=f"HOSTS 文件（{pw.HOSTS_PATH}）",
-            before=f"{len(analysis.entries)} 条有效映射，其中 {len(suspicious)} 条可疑：{sample}",
-            after=f"删除这 {len(suspicious)} 行，剩余 "
-                  f"{len(analysis.entries) - len(suspicious)} 条映射与全部注释原样保留",
-            note="仅删除可疑行号，注释、空行、行尾格式、BOM 均按字节保留；"
-                 "原文件整份备份，可一键还原",
-        )
+        plan = _cleanup_plan_from_bytes(_cleanup_target_bytes())
+        if plan.state != "ready":
+            return ChangePreview(target=pw.HOSTS_PATH,
+                                 before=t("hosts.cleanup.nothing" if plan.state == "nothing" else "hosts.cleanup.blocked"),
+                                 after=t("hosts.cleanup.unchanged"),
+                                 note=t("hosts.cleanup.reason." + plan.reason) if plan.reason else "")
+        return ChangePreview(target=pw.HOSTS_PATH,
+                             before=t("hosts.cleanup.ready", n=len(plan.line_numbers)),
+                             after=t("hosts.cleanup.preview_remove", n=len(plan.line_numbers)),
+                             note=t("hosts.cleanup.preview_note"))
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
-        # 这是本动作唯一且不可省略的备份：用户手工写的映射没有第二个副本。
-        store.capture_file(session, pw.HOSTS_PATH, key="hosts", label="HOSTS 文件原文")
+        self._original_hash = None
+        self._expected_hash = None
+        self._snapshot_ref = None
+        raw = _cleanup_target_bytes()
+        plan = _cleanup_plan_from_bytes(raw)
+        if plan.state == "blocked":
+            raise ValueError(t("hosts.cleanup.reason." + plan.reason))
+        digest = hashlib.sha256(raw).hexdigest()
+        if plan.state == "ready" and self._reviewed_sha256 is None:
+            raise ValueError(t("hosts.cleanup.review_required"))
+        if self._reviewed_sha256 is not None and self._reviewed_sha256 != digest:
+            raise RuntimeError(t("hosts.cleanup.changed"))
+        item = store.capture_file(session, pw.HOSTS_PATH, key="hosts", label="HOSTS 文件原文")
+        snapshot = _cleanup_regular_bytes(Path(store.snapshot_path(session, item.file_name, "files")))
+        if (snapshot != raw or item.payload.get("sha256") != digest
+                or item.payload.get("size") != len(raw)):
+            raise RuntimeError(t("hosts.cleanup.changed"))
+        item.action_id = self.action_id
+        store.save(session)
+        self._original_hash = digest
+        self._snapshot_ref = (store, session, item.file_name)
         return ["hosts"]
 
     def apply(self, ctx: Any) -> ActionResult:
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        text = _read_hosts()
-        analysis = _parse(text)
-
-        if not analysis.suspicious:
+        self._expected_hash = None
+        ref = getattr(self, "_snapshot_ref", None)
+        original = getattr(self, "_original_hash", None)
+        if not ref or not original:
+            raise RuntimeError(t("hosts.cleanup.changed"))
+        store, session, name = ref
+        # Rollback reads the durable manifest, not the in-memory session.
+        saved = store.load(session.session_id)
+        matches = [item for item in saved.items if item.file_name == name]
+        if (len(matches) != 1 or saved.restored_at is not None
+                or sum(i.kind == "hosts" for i in saved.items) != 1):
+            raise RuntimeError(t("hosts.cleanup.changed"))
+        item = matches[0]
+        snapshot = _cleanup_regular_bytes(Path(store.snapshot_path(saved, name, "files")))
+        raw = _cleanup_target_bytes()
+        if (item.action_id != self.action_id or item.key != "hosts" or item.kind != "hosts"
+                or item.payload.get("source_path") != pw.HOSTS_PATH
+                or item.payload.get("sha256") != original
+                or item.payload.get("size") != len(raw)
+                or snapshot != raw or hashlib.sha256(raw).hexdigest() != original):
+            raise RuntimeError(t("hosts.cleanup.changed"))
+        plan = _cleanup_plan_from_bytes(raw)
+        if plan.state == "nothing":
             result.state = ActionState.SKIPPED
-            result.message = "未发现需要清理的记录"
+            result.message = t("hosts.cleanup.nothing")
             result.finished_at = pw.now()
             return result
-
-        drop = {entry.line_no for entry in analysis.suspicious}
-
-        # 安全防线：解析异常会让可疑行"看起来很多"，此时整份文件的删除是灾难性的。
-        # 用"要删的行数超过有效映射总数"作为解析错乱的信号，直接拒绝。
-        if len(drop) > len(analysis.entries):
-            raise RuntimeError(
-                f"安全检查未通过：解析出 {len(drop)} 行需删除，"
-                f"但文件只有 {len(analysis.entries)} 条有效映射（总行数 {analysis.total_lines}）。"
-                f"这通常说明 HOSTS 格式异常或解析出错，为避免误删整份文件已中止。"
-            )
-
-        lines = _split_keepends(text)
-        if lines and len(lines) != analysis.total_lines:
-            # splitlines 与 splitlines(keepends=True) 应当长度一致；不一致说明
-            # 文本里有异常控制字符，此时按行号删除有错位风险，宁可不动
-            raise RuntimeError(
-                f"HOSTS 行切分结果不一致（{len(lines)} vs {analysis.total_lines}），"
-                f"文件可能包含非常规控制字符，为避免删错行已中止"
-            )
-
-        kept = [line for index, line in enumerate(lines, start=1) if index not in drop]
-        new_text = "".join(kept)
-
-        # 最后一道闸：原文件非空、清理后却变成空文件，说明行号映射或切分出了问题。
-        # 空 hosts 虽然不是致命故障，但让用户看到"文件被清空"是极差的体验，
-        # 且几乎一定是本模块的 bug，宁可中止并保留现场。
-        if text.strip() and not new_text.strip():
-            raise RuntimeError(
-                "安全检查未通过：清理后文件将不剩任何内容，疑似行号映射错误，已中止（原文件未修改）"
-            )
-
-        # 二次确认：删完之后必须仍然"没有可疑行"，否则说明行号映射错了
-        recheck = _parse(new_text)
-        if recheck.suspicious:
-            raise RuntimeError(
-                f"清理后仍解析出 {len(recheck.suspicious)} 条可疑记录，"
-                f"行号映射可能不一致，已中止写入（原文件未被修改）"
-            )
-
-        # HOSTS 专用写入通道：DNS Client / 安全软件持读句柄时 os.replace 会
-        # 返回 WinError 5，write_hosts_file 内部先重试、再回退原地覆写。
-        pw.write_hosts_file(pw.HOSTS_PATH, new_text)
+        if plan.state != "ready" or plan.output is None:
+            raise ValueError(t("hosts.cleanup.reason." + (plan.reason or "format")))
+        expected = hashlib.sha256(plan.output.encode("utf-8")).hexdigest()
+        # Refuse if the target changed again during planning. Neither this nor
+        # the backup check is an atomic compare-and-replace guarantee.
+        if (self._reviewed_sha256 != original
+                or _cleanup_regular_bytes(Path(store.snapshot_path(saved, name, "files"))) != raw
+                or _cleanup_target_bytes() != raw):
+            raise RuntimeError(t("hosts.cleanup.changed"))
+        pw.write_hosts_file(pw.HOSTS_PATH, plan.output)
+        self._expected_hash = expected
         result.finished_at = pw.now()
-        result.message = f"已删除 {len(drop)} 条异常记录，其余内容原样保留"
-        for entry in analysis.suspicious[:10]:
-            result.detail.append(f"删除第 {entry.line_no} 行：{entry.raw.strip()}｜{entry.reason}")
-        if len(analysis.suspicious) > 10:
-            result.detail.append(f"…另有 {len(analysis.suspicious) - 10} 条同类记录")
+        result.message = t("hosts.cleanup.removed", n=len(plan.line_numbers))
+        result.detail.append(t("hosts.cleanup.preview_note"))
         return result
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
-        import os
-
-        if not os.path.isfile(pw.HOSTS_PATH):
-            return False, f"HOSTS 文件不存在：{pw.HOSTS_PATH}"
-        analysis = _parse(_read_hosts())
-        if analysis.suspicious:
-            return False, f"仍存在 {len(analysis.suspicious)} 条可疑记录"
-        if analysis.byte_size <= 0:
-            return False, "HOSTS 变成空文件"
-        # 行数偏少只作为提示，不作为失败依据：用户完全可能只有两三行自定义映射，
-        # 把它判成失败会让"清理成功"被误报为失败。真正的空文件已由上面两条拦住。
-        note = ""
-        if analysis.total_lines < 3:
-            note = f"（文件行数较少：{analysis.total_lines} 行，请自行核对是否完整）"
-        return True, f"已确认可疑记录为 0；剩余 {len(analysis.entries)} 条有效映射{note}"
+        expected = getattr(self, "_expected_hash", None)
+        if not expected or hashlib.sha256(_cleanup_target_bytes()).hexdigest() != expected:
+            return False, t("hosts.cleanup.verify_failed")
+        return True, t("hosts.cleanup.verified")
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
         from .rollback import rollback_items_of_kind

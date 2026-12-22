@@ -160,7 +160,10 @@ def _assert_hosts_read_failures(tmp_path, monkeypatch):
             assert t("check.hosts.problem.zero") in empty.summary
             observed = HostsCheck().run(SimpleNamespace(hosts_text="127.0.0.1 local.test"))
             assert observed.severity is Severity.WARN
-            assert observed.action_ids == ["hosts.clean_bad_lines"]
+            assert observed.action_ids == [] and observed.evidence["cleanup_eligible"] is False
+            eligible = HostsCheck().run(SimpleNamespace(hosts_text="# keep\n127.0.0.1 local.test"))
+            assert eligible.action_ids == ["hosts.clean_bad_lines"]
+            assert eligible.evidence["cleanup_eligible"] is True
     finally:
         set_language(previous)
 
@@ -1181,7 +1184,9 @@ def test_hosts_clean_and_rollback_succeed_when_os_replace_returns_winerror5(
     # 2) 清理：备份 + apply + verify 必须全部成功
     store = BackupStore(root=str(backup_root))
     engine = RepairEngine(store=store)
-    report = engine.execute(RepairPlan(action_ids=["hosts.clean_bad_lines"]), None)
+    import hashlib
+    report = engine.execute(RepairPlan(action_ids=["hosts.clean_bad_lines"],
+                                       params={"hosts.clean_bad_lines": {"reviewed_sha256": hashlib.sha256(original).hexdigest()}}), None)
     assert not report.aborted and report.ok_count == 1, report.abort_reason
     assert hosts.read_bytes() == expected
 

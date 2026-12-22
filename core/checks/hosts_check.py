@@ -154,6 +154,9 @@ class HostsCheck:
             )
 
         analysis = parse_hosts(text)
+        from ..hosts_cleanup import plan_cleanup
+        cleanup = plan_cleanup(text)
+        eligible = cleanup.state == "ready"
         metrics: list[Metric] = [
             Metric("metric.file_size", t("value.bytes", n=analysis.byte_size), pw.HOSTS_PATH),
             Metric("metric.total_lines", str(analysis.total_lines)),
@@ -179,14 +182,19 @@ class HostsCheck:
                 f"{h.hostnames[0]}→{h.ip}" for h in analysis.hijacked[:3] if h.hostnames)
             problems.append(t("check.hosts.problem.hijacked",
                               n=len(analysis.hijacked), names=names))
-            advice.append(t("check.hosts.advice.clean"))
-            actions.append("hosts.clean_bad_lines")
+            if eligible:
+                advice.append(t("check.hosts.advice.clean"))
+                actions.append("hosts.clean_bad_lines")
 
         if analysis.blocked:
             severity = _worse(severity, Severity.WARN)
             problems.append(t("check.hosts.problem.blocked", n=len(analysis.blocked)))
-            advice.append(t("check.hosts.advice.blocked"))
-            actions.append("hosts.clean_bad_lines")
+            if eligible:
+                advice.append(t("check.hosts.advice.blocked"))
+                actions.append("hosts.clean_bad_lines")
+
+        if analysis.suspicious and not eligible:
+            advice.append(t("hosts.cleanup.review"))
 
         if analysis.total_lines < MIN_PLAUSIBLE_LINES and not analysis.entries:
             severity = Severity.CRITICAL
@@ -230,7 +238,9 @@ class HostsCheck:
             metrics=metrics,
             advice=advice,
             action_ids=_unique(actions),
-            evidence=analysis.to_dict() | {"path": pw.HOSTS_PATH},
+            evidence=analysis.to_dict() | {"path": pw.HOSTS_PATH,
+                                           "cleanup_eligible": eligible,
+                                           "cleanup_block_reason": cleanup.reason},
         )
 
 

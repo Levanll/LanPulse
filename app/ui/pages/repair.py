@@ -368,7 +368,8 @@ class RepairPage(QWidget):
         if self._receipt_only:
             return
         for row in self._rows.values():
-            row.set_selected(row.meta.risk is not RiskLevel.HIGH)
+            row.set_selected(row.meta.risk is not RiskLevel.HIGH
+                             and row.meta.action_id != "hosts.clean_bad_lines")
         self._refresh_info()
 
     def selected_ids(self) -> list[str]:
@@ -460,7 +461,7 @@ class RepairPage(QWidget):
     def on_report(self, report) -> None:
         """体检后重建动作列表，默认勾选检测结果建议的动作。"""
         # Report-derived plans must never offer a persistent MTU change.
-        self._rebuild([aid for aid in self.state.suggested_actions() if aid != "mtu.optimize"])
+        self._rebuild([aid for aid in self.state.suggested_actions() if aid not in ("mtu.optimize", "hosts.clean_bad_lines")])
 
     def _rebuild(self, action_ids: list[str], params: dict[str, dict] | None = None,
                  *, receipt_only: bool = False) -> None:
