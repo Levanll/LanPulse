@@ -15,6 +15,7 @@ from ..context import DiagnosticContext
 from ..i18n import t
 from ..dhcp_suggestions import can_suggest_ipv4_renew
 from ..models import CheckResult, Metric, Severity
+from ._secondary_ipv4 import secondary_ipv4_metrics
 
 
 class AdapterCheck:
@@ -88,6 +89,10 @@ class AdapterCheck:
                 problems.append(t("check.adapter.problem.apipa", ip=primary.primary_ipv4))
                 advice.append(t("check.adapter.advice.apipa" if can_renew else "rootcause.dhcp_failed.advice"))
 
+        secondary_rows, secondary_count = secondary_ipv4_metrics(adapters, primary)
+        metrics.extend(secondary_rows)
+        ok_key, ok_args = ("check.secondary_ipv4.summary", {"n": secondary_count}) if secondary_count else (
+            "check.adapter.summary_ok", {})
         detail_lines = [
             t("check.adapter.detail.line",
               name=a.name,
@@ -103,8 +108,9 @@ class AdapterCheck:
             severity=severity,
             # 问题态文案由多条具体事实拼接而成，不含固定模板，
             # 因此仅在正常态挂 key（切换语言时正常结论会跟随，问题详情保持原文）。
-            summary_key=("check.adapter.summary_ok" if not problems else ""),
-            summary=t("sep.summary").join(problems) if problems else t("check.adapter.summary_ok"),
+            summary_key=ok_key if not problems else "",
+            summary_args=ok_args if not problems else {},
+            summary=t("sep.summary").join(problems) if problems else t(ok_key, **ok_args),
             detail="\n".join(detail_lines),
             metrics=metrics,
             advice=advice,
