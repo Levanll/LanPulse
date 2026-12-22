@@ -10,6 +10,7 @@ import logging
 import os
 import time
 from dataclasses import replace
+from threading import Event
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
@@ -22,6 +23,7 @@ from core import i18n
 from core import update as update_mod
 from core.context import DiagnosticContext
 from core.wlan_history import read_wlan_history
+from core.destination_lookup import LookupResult, lookup_hostname, normalize_hostname
 from core.branding import NAME, NAME_ZH, VERSION
 from core.i18n import t
 from core.scenarios import checks_for, get_scenario
@@ -98,6 +100,7 @@ class MainWindow(QMainWindow):
         self._closing = False
         self._prune_pending = False
         self._scan_context = None
+        self._destination_cancel = None
         self._scan_scenario: str | None = None
         self._report_scenario: str | None = None
 
@@ -328,6 +331,8 @@ class MainWindow(QMainWindow):
 
         self.scenario_page.scenario_chosen.connect(self._on_scenario_chosen)
         self.scenario_page.wlan_history_requested.connect(self._on_wlan_history_requested)
+        self.scenario_page.destination_requested.connect(self._on_destination_requested)
+        self.scenario_page.set_destination_allowed(self.settings.get_bool("allow_network_probe"))
         self.scenario_page.diagnostics_requested.connect(
             lambda: self.switch_page(self.PAGE_DIAGNOSE)
         )
@@ -571,6 +576,11 @@ class MainWindow(QMainWindow):
             self._prune_pending = False
         if key in ("*", "allow_network_probe", "check_updates"):
             probes_off = not self.settings.get_bool("allow_network_probe")
+            if getattr(self, "scenario_page", None) is not None:
+                self.scenario_page.set_destination_allowed(not probes_off)
+            if probes_off and self._pending_kind == "destination":
+                self._destination_cancel.set()
+                self._runner.cancel()
             if probes_off or not self.settings.get_bool("check_updates"):
                 self._update_check_pending = False
                 self.update_bar.setVisible(False)
@@ -667,6 +677,26 @@ class MainWindow(QMainWindow):
             self.dashboard.set_busy(False)
             self.pt.stop()
             self._set_status("体检未启动")
+
+    def _on_destination_requested(self, value: str) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("destination.task_busy"))
+            return
+        if not self.settings.get_bool("allow_network_probe"):
+            self.toast.show_message(t("destination.disabled"))
+            return
+        host = normalize_hostname(value)
+        if host is None:
+            self.toast.show_message(t("destination.invalid"))
+            return
+        cancel = Event()
+        self._destination_cancel = cancel
+        self._pending_kind = "destination"
+        self.scenario_page.begin_destination()
+        if not self._runner.run(lookup_hostname, hostname=host, cancel=cancel):
+            self._pending_kind = ""
+            self._destination_cancel = None
+            self.scenario_page.finish_destination(LookupResult.UNAVAILABLE)
 
     def _on_wlan_history_requested(self) -> None:
         if self._closing or self._runner.busy:
@@ -935,6 +965,14 @@ class MainWindow(QMainWindow):
 
     def _dispatch_task_done(self, value) -> None:
         kind, self._pending_kind = self._pending_kind, ""
+        if kind == "destination":
+            cancel, self._destination_cancel = self._destination_cancel, None
+            allowed = (cancel is not None and not cancel.is_set() and not self._closing
+                       and self.settings.get_bool("allow_network_probe"))
+            result = value if isinstance(value, LookupResult) else LookupResult.UNAVAILABLE
+            self.scenario_page.finish_destination(
+                result if allowed and result is not LookupResult.CANCELLED else None)
+            return
         if kind == "wlan_history":
             self.scenario_page.finish_wlan_history(value)
             return
@@ -997,6 +1035,9 @@ class MainWindow(QMainWindow):
     def _on_task_cancelled(self) -> None:
         kind, self._pending_kind = self._pending_kind, ""
         self.pt.stop()
+        if kind == "destination":
+            self._destination_cancel = None
+            self.scenario_page.finish_destination(None)
         if kind == "wlan_history":
             self.scenario_page.finish_wlan_history(None)
         if kind == "scan":
@@ -1020,6 +1061,12 @@ class MainWindow(QMainWindow):
 
     def _dispatch_task_failed(self, msg: str) -> None:
         kind, self._pending_kind = self._pending_kind, ""
+        if kind == "destination":
+            cancel, self._destination_cancel = self._destination_cancel, None
+            allowed = (cancel is not None and not cancel.is_set() and not self._closing
+                       and self.settings.get_bool("allow_network_probe"))
+            self.scenario_page.finish_destination(LookupResult.UNAVAILABLE if allowed else None)
+            return
         if kind == "wlan_history":
             self.scenario_page.finish_wlan_history({"state": "unavailable"})
             return
@@ -1187,6 +1234,8 @@ class MainWindow(QMainWindow):
             if box.exec() != QMessageBox.StandardButton.Yes:
                 return
             if self._runner.busy:
+                if self._pending_kind == "destination":
+                    self._destination_cancel.set()
                 if self._runner.cancel():
                     self._closing = True
                     self._update_check_pending = False

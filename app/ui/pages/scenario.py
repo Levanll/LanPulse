@@ -13,10 +13,11 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from core.i18n import t
+from core.destination_lookup import LookupResult
 from core.wlan_history import display_lines, validate_result
 from core.scenarios import all_scenarios, get_scenario
 from app.ui.theme import T, ui_font
@@ -95,6 +96,7 @@ class ScenarioPage(QWidget):
     scenario_chosen = Signal(str)
     diagnostics_requested = Signal()
     wlan_history_requested = Signal()
+    destination_requested = Signal(str)
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -102,6 +104,10 @@ class ScenarioPage(QWidget):
         self._cards: list[ScenarioCard] = []
         self._wlan_history = None
         self._wlan_history_loading = False
+        self._destination_result = None
+        self._destination_loading = False
+        self._destination_owner = None
+        self._destination_allowed = True
         self._build()
 
     def _build(self) -> None:
@@ -153,6 +159,25 @@ class ScenarioPage(QWidget):
         history.body.addWidget(self.wlan_history_result)
         lay.addWidget(history)
 
+        destination = Panel()
+        self.destination_hint = QLabel("")
+        self.destination_hint.setWordWrap(True)
+        destination.body.addWidget(self.destination_hint)
+        self.destination_input = QLineEdit()
+        self.destination_input.textChanged.connect(self._clear_destination)
+        destination.body.addWidget(self.destination_input)
+        self.btn_destination = QPushButton("")
+        self.btn_destination.setObjectName("Ghost")
+        self.btn_destination.setAutoDefault(False)
+        self.btn_destination.clicked.connect(
+            lambda: self.destination_requested.emit(self.destination_input.text()))
+        destination.body.addWidget(self.btn_destination)
+        self.destination_result = QLabel("")
+        self.destination_result.setWordWrap(True)
+        self.destination_result.setTextFormat(Qt.TextFormat.PlainText)
+        destination.body.addWidget(self.destination_result)
+        lay.addWidget(destination)
+
         # 完整体检单独一条，视觉上区分
         full = get_scenario("full")
         full_card = ScenarioCard(full)
@@ -200,7 +225,54 @@ class ScenarioPage(QWidget):
         self.wlan_history_result.setText(text)
         self.wlan_history_result.setVisible(bool(text))
 
+    def _clear_destination(self) -> None:
+        self._destination_owner = None
+        self._destination_result = None
+        self._render_destination()
+
+    def set_destination_allowed(self, allowed: bool) -> None:
+        self._destination_allowed = allowed
+        if not allowed:
+            self._destination_owner = None
+            self._destination_result = None
+        self.btn_destination.setEnabled(allowed and not self._destination_loading)
+        self._render_destination()
+
+    def begin_destination(self) -> None:
+        self._destination_owner = self.destination_input.text()
+        self._destination_loading = True
+        self._destination_result = None
+        self.destination_input.setEnabled(False)
+        self.btn_destination.setEnabled(False)
+        self._render_destination()
+
+    def finish_destination(self, result: LookupResult | None) -> None:
+        self._destination_loading = False
+        self._destination_result = (result if self._destination_owner == self.destination_input.text()
+                                    and isinstance(result, LookupResult) else None)
+        self._destination_owner = None
+        self.destination_input.setEnabled(True)
+        self.btn_destination.setEnabled(self._destination_allowed)
+        self._render_destination()
+
+    def _render_destination(self) -> None:
+        if not self._destination_allowed:
+            text = t("destination.disabled")
+        elif self._destination_loading:
+            text = t("destination.reading")
+        elif self._destination_result is not None:
+            text = t("destination." + self._destination_result.value)
+        else:
+            text = ""
+        self.destination_result.setText(text)
+        self.destination_result.setVisible(bool(text))
+
     def retranslate(self) -> None:
+        self.destination_hint.setText(t("destination.hint"))
+        self.destination_input.setAccessibleName(t("destination.input"))
+        self.destination_input.setPlaceholderText(t("destination.input"))
+        self.btn_destination.setText(t("destination.button"))
+        self._render_destination()
         self.wlan_history_hint.setText(t("wlan_history.hint"))
         self.btn_wlan_history.setText(t("wlan_history.button"))
         self._render_wlan_history()
