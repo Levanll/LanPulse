@@ -182,6 +182,8 @@ If a browser works but a command-line tool or app fails, explicitly inspect the 
 
 Three symptom shortcuts at the top of the scenarios page jump to the existing proxy-variable, known private IPv4 route, or name-resolution policy tools. They navigate only and never start a check or change settings.
 
+When short host names fail but fully qualified names work, explicitly inspect two reported global DNS suffix setting flags and the returned list entry count. This does not establish an actual suffix search path or order, and does not inspect connection-specific suffixes, disclose or save suffix values, query DNS or change settings. See [Microsoft Get-DnsClientGlobalSetting](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientglobalsetting).
+
 If some names fail after using a VPN, explicitly inspect counts from Windows’ effective name-resolution policy (NRPT). Only exact all-name '.' entries, other namespace text, and unconfirmed records are counted. No names or server addresses are shown, no DNS query or policy changes are made. Legitimate policies may remain after VPN disconnect; counts do not prove an application's actual resolution path or the cause of failure. See [Microsoft Get-DnsClientNrptPolicy](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientnrptpolicy).
 
 After DHCP renewal, address-layer verification passes only if the original adapter is uniquely confirmed and Windows reports its canonical first non-link-local unicast IPv4 as Preferred. This is not an Internet reachability test. The backup records the old address and gateway; rollback does not automatically restore a DHCP lease.

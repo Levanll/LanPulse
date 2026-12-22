@@ -22,6 +22,7 @@ from core.lan_route_hint import RouteHint, display_lines as lan_route_lines, val
 from core.portal_hint import PortalHint
 from core.connection_observation import Observation, display_lines as observation_lines, valid_observation
 from core.wlan_history import display_lines, validate_result
+from core.dns_suffix_hint import DnsSuffixHint, display_lines as dns_suffix_lines, valid_result as valid_dns_suffix
 from core.dns_policy_hint import DnsPolicyHint, display_lines as dns_policy_lines, valid_result as valid_dns_policy
 from core.ip_address_states import AddressStates, display_lines as ip_states_lines, valid_result as valid_ip_states
 from core.proxy_environment import ProxyEnvironment, display_lines as proxy_env_lines, valid_result as valid_proxy_env
@@ -108,6 +109,7 @@ class ScenarioPage(QWidget):
     wifi_availability_requested = Signal()
     net_device_codes_requested = Signal()
     proxy_env_requested = Signal()
+    dns_suffix_requested = Signal()
     dns_policy_requested = Signal()
     ip_states_requested = Signal()
     destination_requested = Signal(str)
@@ -132,6 +134,8 @@ class ScenarioPage(QWidget):
         self._net_device_codes_loading = False
         self._proxy_env: ProxyEnvironment | None = None
         self._proxy_env_loading = False
+        self._dns_suffix: DnsSuffixHint | None = None
+        self._dns_suffix_loading = False
         self._dns_policy: DnsPolicyHint | None = None
         self._dns_policy_loading = False
         self._ip_states: AddressStates | None = None
@@ -363,6 +367,19 @@ class ScenarioPage(QWidget):
         self.dns_policy_result.setWordWrap(True)
         self.dns_policy_result.setTextFormat(Qt.TextFormat.PlainText)
         destination.body.addWidget(self.dns_policy_result)
+        self.dns_suffix_hint = QLabel("")
+        self.dns_suffix_hint.setWordWrap(True)
+        self.dns_suffix_hint.setTextFormat(Qt.TextFormat.PlainText)
+        destination.body.addWidget(self.dns_suffix_hint)
+        self.btn_dns_suffix = QPushButton("")
+        self.btn_dns_suffix.setObjectName("Ghost")
+        self.btn_dns_suffix.setAutoDefault(False)
+        self.btn_dns_suffix.clicked.connect(self.dns_suffix_requested.emit)
+        destination.body.addWidget(self.btn_dns_suffix)
+        self.dns_suffix_result = QLabel("")
+        self.dns_suffix_result.setWordWrap(True)
+        self.dns_suffix_result.setTextFormat(Qt.TextFormat.PlainText)
+        destination.body.addWidget(self.dns_suffix_result)
         lay.addWidget(destination)
         ip_states = Panel()
         self.ip_states_hint = QLabel("")
@@ -461,6 +478,27 @@ class ScenarioPage(QWidget):
         focus.setFocus(Qt.FocusReason.OtherFocusReason)
         scroll.verticalScrollBar().setValue(max(0, hint.mapTo(scroll.widget(), hint.rect().topLeft()).y() - 12))
         scroll.ensureWidgetVisible(target, 12, 80)
+
+    def begin_dns_suffix(self) -> None:
+        self._dns_suffix = None
+        self._dns_suffix_loading = True
+        self._render_dns_suffix()
+
+    def finish_dns_suffix(self, result: DnsSuffixHint | None) -> None:
+        self._dns_suffix = (None if result is None else result if valid_dns_suffix(result) else DnsSuffixHint())
+        self._dns_suffix_loading = False
+        self._render_dns_suffix()
+
+    def _render_dns_suffix(self) -> None:
+        self.btn_dns_suffix.setEnabled(not self._dns_suffix_loading)
+        if self._dns_suffix_loading:
+            text = t("dns_suffix.reading")
+        elif self._dns_suffix is not None:
+            text = "\n".join(dns_suffix_lines(self._dns_suffix))
+        else:
+            text = ""
+        self.dns_suffix_result.setText(text)
+        self.dns_suffix_result.setVisible(bool(text))
 
     def begin_dns_policy(self) -> None:
         self._dns_policy = None
@@ -811,6 +849,9 @@ class ScenarioPage(QWidget):
         self.proxy_env_hint.setText(t("proxy_env.hint"))
         self.btn_proxy_env.setText(t("proxy_env.button"))
         self._render_proxy_env()
+        self.dns_suffix_hint.setText(t("dns_suffix.hint"))
+        self.btn_dns_suffix.setText(t("dns_suffix.button"))
+        self._render_dns_suffix()
         self.dns_policy_hint.setText(t("dns_policy.hint"))
         self.btn_dns_policy.setText(t("dns_policy.button"))
         self._render_dns_policy()
