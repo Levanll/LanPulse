@@ -100,6 +100,7 @@ class MainWindow(QMainWindow):
         self._runner.failed.connect(self._on_task_failed)
         self._runner.cancelled.connect(self._on_task_cancelled)
         self._closing = False
+        self._dns_flush_confirming = False
         self._prune_pending = False
         self._scan_context = None
         self._destination_cancel = None
@@ -311,6 +312,7 @@ class MainWindow(QMainWindow):
         self.dashboard.goto_report.connect(lambda: self.switch_page(self.PAGE_REPORT))
 
         self.dns_page.request_apply_plan.connect(self._apply_dns_plan)
+        self.dns_page.request_flush_cache.connect(self._request_dns_flush)
         self.hosts_page.request_clean.connect(lambda: self._execute_ids(["hosts.clean_bad_lines"]))
         self.hosts_page.request_restore.connect(
             lambda: self._execute_ids(
@@ -799,6 +801,37 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     # 修复
     # ------------------------------------------------------------------ #
+    def _request_dns_flush(self) -> None:
+        """Explicit report-independent fixed action; never use a selected DNS plan."""
+        if (self._closing or self._runner.busy or self._dns_flush_confirming
+                or self.stack.currentIndex() != self.PAGE_DNS):
+            self.toast.show_message(t("dns.flush_busy"))
+            return
+        # Manual cache clearance is permitted with no/current/historical report.
+        # The nested dialog must not accidentally admit a changed UI/report.
+        report = self.state.report
+        historical = self.state.report_historical
+        self._dns_flush_confirming = True
+        try:
+            accepted = confirm_repair_actions(
+                self, ["dns.flush_cache"],
+                backup_root=str(self.state.store.root),
+                extra_confirm_high_risk=self.settings.get_bool("extra_confirm_high_risk"),
+            )
+        finally:
+            self._dns_flush_confirming = False
+        if not accepted:
+            return
+        if (self._closing or self._runner.busy or self.stack.currentIndex() != self.PAGE_DNS
+                or self.state.report is not report or self.state.report_historical != historical):
+            self.toast.show_message(t("dns.flush_changed"))
+            return
+        # Replace stale or parameterized checkup rows before displaying progress.
+        self.repair_page.show_dns_flush_receipt()
+        if not self._do_execute(["dns.flush_cache"], dry_run=False, params=None, servers=None):
+            self.repair_page.set_running(False, t("dns.flush_not_started"))
+            self.toast.show_message(t("dns.flush_not_started"))
+
     def _apply_dns_plan(self, plan_id: str, servers: list) -> None:
         if plan_id == "dhcp":
             self._execute_ids(
@@ -846,15 +879,15 @@ class MainWindow(QMainWindow):
         dry_run: bool = False,
         params: dict | None = None,
         servers: list | None = None,
-    ) -> None:
-        if not ids:
-            return
+    ) -> bool:
+        if not ids or self._closing:
+            return False
         if self._runner.busy:
             self.toast.show_message("正在执行其它任务，请稍候")
-            return
+            return False
         if not self.elevated and any(_needs_elevation(i) for i in ids):
             self.toast.show_message("该操作需要管理员权限，请先点「以管理员身份重启」")
-            return
+            return False
         ctx = self.state.create_context()
         self._pending_kind = "dryrun" if dry_run else "repair"
         self.repair_page.set_running(True, "正在创建备份…")
@@ -873,6 +906,7 @@ class MainWindow(QMainWindow):
             self._pending_kind = ""
             self.repair_page.set_running(False)
             self.pt.stop()
+        return ok
 
     def _task_repair(self, ids, dry_run, ctx, servers, params=None, progress=None):
         eng = repair_engine.RepairEngine(store=self.state.store, dry_run=dry_run)

@@ -79,6 +79,7 @@ DNS_PLANS = [
 
 class DnsPage(QWidget):
     request_apply_plan = Signal(str, list)   # plan_id, servers
+    request_flush_cache = Signal()
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -121,6 +122,17 @@ class DnsPage(QWidget):
         self.cur_body = self.cur_card.body
         self.cur_body.addWidget(self._hint(t("page.dns.current_hint")))
         lay.addWidget(self.cur_card)
+
+        # ---------------- 独立缓存清理（不依赖体检或 DNS 方案） ----------------
+        flush = Panel()
+        self.flush_hint = self._hint(t("dns.flush_hint"))
+        flush.body.addWidget(self.flush_hint)
+        self.btn_flush_cache = QPushButton(t("dns.flush_button"))
+        self.btn_flush_cache.setObjectName("Ghost")
+        self.btn_flush_cache.setAutoDefault(False)
+        self.btn_flush_cache.clicked.connect(self.request_flush_cache.emit)
+        flush.body.addWidget(self.btn_flush_cache)
+        lay.addWidget(flush)
 
         # ---------------- 推荐方案 ----------------
         plan_label = QLabel(t("dns.choose_plan"))
@@ -237,6 +249,8 @@ class DnsPage(QWidget):
         self.retranslate()
 
     def retranslate(self) -> None:
+        self.flush_hint.setText(t("dns.flush_hint"))
+        self.btn_flush_cache.setText(t("dns.flush_button"))
         historical = getattr(self.state, "report_historical", False)
         self.cur_card.set_title(t("dns.historical_title" if historical else "dns.current_title"))
         if self.cur_card.subtitle_label is not None:

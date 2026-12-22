@@ -260,6 +260,7 @@ class RepairPage(QWidget):
         super().__init__(parent)
         self.state = state
         self._running = False
+        self._receipt_only = False
         self._rows: dict[str, ActionRow] = {}
         self._row_params: dict[str, dict] = {}
         self._plan_revision = 0
@@ -357,11 +358,15 @@ class RepairPage(QWidget):
 
     # ------------------------------------------------------------------ #
     def _select_all(self, on: bool) -> None:
+        if self._receipt_only:
+            return
         for row in self._rows.values():
             row.set_selected(on)
         self._refresh_info()
 
     def _select_safe(self) -> None:
+        if self._receipt_only:
+            return
         for row in self._rows.values():
             row.set_selected(row.meta.risk is not RiskLevel.HIGH)
         self._refresh_info()
@@ -377,13 +382,20 @@ class RepairPage(QWidget):
         self.btn_rescan.setText(t("btn.scan_again"))
         if self._empty_plan_hint is not None:
             self._empty_plan_hint.setText(t("repair.nothing_to_fix"))
-        if getattr(self.state, "report_historical", False):
+        if self._receipt_only or getattr(self.state, "report_historical", False):
             self._refresh_info()
 
     def _refresh_info(self) -> None:
         historical = getattr(self.state, "report_historical", False)
         self.btn_rescan.setVisible(historical)
         self.btn_rescan.setEnabled(historical and not self._running)
+        self.btn_select_none.setEnabled(not self._running and not self._receipt_only)
+        self.btn_select_safe.setEnabled(not self._running and not self._receipt_only)
+        if self._receipt_only:
+            self.info_label.setText(t("dns.flush_receipt_only"))
+            self.btn_run.setEnabled(False)
+            self.btn_dry.setEnabled(False)
+            return
         if historical:
             self.info_label.setText(t("report.historical_hint"))
             self.btn_run.setEnabled(False)
@@ -413,7 +425,7 @@ class RepairPage(QWidget):
 
     def _emit(self, dry: bool) -> None:
         ids = self.selected_ids()
-        if not ids or self._running or getattr(self.state, "report_historical", False):
+        if not ids or self._running or self._receipt_only or getattr(self.state, "report_historical", False):
             return
         revision = self._plan_revision
         selected_params = self._selected_params(ids)
@@ -459,7 +471,9 @@ class RepairPage(QWidget):
             filtered.append(aid)
         self._rebuild(filtered, params)
 
-    def _rebuild(self, action_ids: list[str], params: dict[str, dict] | None = None) -> None:
+    def _rebuild(self, action_ids: list[str], params: dict[str, dict] | None = None,
+                 *, receipt_only: bool = False) -> None:
+        self._receipt_only = receipt_only
         self._plan_revision += 1
         self._row_params = {aid: dict(p) for aid, p in (params or {}).items()}
         while self.list_lay.count():
@@ -481,6 +495,10 @@ class RepairPage(QWidget):
 
         for aid in action_ids:
             row = ActionRow(action_meta_safe(aid))
+            if self._receipt_only:
+                row.set_selected(False)
+                row.set_enabled_row(False)
+                row.check.hide()
             row.check.stateChanged.connect(self._selection_changed)
             self._rows[aid] = row
             self.list_lay.addWidget(row)
@@ -490,6 +508,10 @@ class RepairPage(QWidget):
     def show_actions(self, action_ids: list[str], params: dict[str, dict] | None = None) -> None:
         """供主窗口在用户点「一键修复」时按体检建议重建列表。"""
         self._rebuild(action_ids, params)
+
+    def show_dns_flush_receipt(self) -> None:
+        """Show the single independently confirmed action, never a new plan."""
+        self._rebuild(["dns.flush_cache"], receipt_only=True)
 
     def set_previews(self, previews: list[ChangePreview]) -> None:
         """把引擎算出的 before/after 回填到对应行。preview.target 形如 "action_id:对象"。"""
@@ -509,7 +531,7 @@ class RepairPage(QWidget):
         self.btn_select_none.setEnabled(not running)
         self.btn_select_safe.setEnabled(not running)
         for row in self._rows.values():
-            row.set_enabled_row(not running)
+            row.set_enabled_row(not running and not self._receipt_only)
         self.progress.setVisible(running)
         if running:
             self.progress.setValue(0)

@@ -217,7 +217,7 @@ Proxy findings do not establish the intended or managed proxy route, so neither 
 
 **High-risk actions are never pre-selected**, and that is locked by a unit test rather than good intentions.
 
-**Upgrading** — Keep your backups. Older registry snapshots without SHA-256 checksums require manual review. Ambiguous older entries cannot be restored by individual action. DNS cache contents and DHCP leases cannot be reproduced. Stack resets only support rollback attempts before restarting. The DNS cache flush action does not read or save cache entries. A successful command return does not establish that the cache remains empty or that a website works. For mixed repairs, only other recorded and supported settings can be considered for rollback.
+**Upgrading** — Keep your backups. Older registry snapshots without SHA-256 checksums require manual review. Ambiguous older entries cannot be restored by individual action. DNS cache contents and DHCP leases cannot be reproduced. Stack resets only support rollback attempts before restarting. The DNS cache flush action does not read or save cache entries. A successful command return does not establish that the cache remains empty or that a website works. For mixed repairs, only other recorded and supported settings can be considered for rollback. In the DNS Tuning page, explicitly confirm a standalone flush of the entire dynamic Windows DNS client cache. No checkup, adapter inventory or DNS server change is required. No automatic network recheck; return to the DNS page for a deliberate retry.
 
 ### Executing · strict ordering
 

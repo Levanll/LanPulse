@@ -433,12 +433,16 @@ class RepairEngine:
         # try/except AttributeError：后者会把 refresh_adapters() **内部**
         # 抛出的 AttributeError（例如采集链路里写错属性名）一起静默吞掉，
         # 备份便继续用陈旧快照，正好把这条不变量悄悄退回原状。
-        invalidate = getattr(ctx, "invalidate_snapshot", None)
-        if invalidate is not None:
-            invalidate()
-        refresh = getattr(ctx, "refresh_adapters", None)
-        if refresh is not None:
-            refresh()
+        # The singleton DNS cache action backs up no persistent state and
+        # neither selects nor changes an adapter. It must not depend on a
+        # working adapter inventory. Every other plan retains this invariant.
+        if not (actions == ["dns.flush_cache"] and not plan.skipped_action_ids and not plan.params):
+            invalidate = getattr(ctx, "invalidate_snapshot", None)
+            if invalidate is not None:
+                invalidate()
+            refresh = getattr(ctx, "refresh_adapters", None)
+            if refresh is not None:
+                refresh()
 
         prepared = {}
         for index, action_id in enumerate(actions):
