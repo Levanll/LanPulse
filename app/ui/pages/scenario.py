@@ -22,6 +22,7 @@ from core.lan_route_hint import RouteHint, display_lines as lan_route_lines, val
 from core.portal_hint import PortalHint
 from core.connection_observation import Observation, display_lines as observation_lines, valid_observation
 from core.wlan_history import display_lines, validate_result
+from core.net_device_codes import NetDeviceCodes, display_lines as net_device_code_lines, valid_result as valid_net_device_codes
 from core.wifi_availability import WifiAvailability, display_lines as wifi_availability_lines, valid_result as valid_wifi_availability
 from core.scenarios import all_scenarios, get_scenario
 from core.network_profile_hint import ProfileSnapshot, ProfileCategory, validate_profile_snapshot
@@ -102,6 +103,7 @@ class ScenarioPage(QWidget):
     diagnostics_requested = Signal()
     wlan_history_requested = Signal()
     wifi_availability_requested = Signal()
+    net_device_codes_requested = Signal()
     destination_requested = Signal(str)
     lan_route_requested = Signal(str)
     lan_route_cancel_requested = Signal()
@@ -120,6 +122,8 @@ class ScenarioPage(QWidget):
         self._wlan_history_loading = False
         self._wifi_availability: WifiAvailability | None = None
         self._wifi_availability_loading = False
+        self._net_device_codes: NetDeviceCodes | None = None
+        self._net_device_codes_loading = False
         self._destination_result = None
         self._destination_loading = False
         self._destination_owner = None
@@ -194,6 +198,18 @@ class ScenarioPage(QWidget):
         self.wifi_availability_result.setWordWrap(True)
         self.wifi_availability_result.setTextFormat(Qt.TextFormat.PlainText)
         history.body.addWidget(self.wifi_availability_result)
+        self.net_device_codes_hint = QLabel("")
+        self.net_device_codes_hint.setWordWrap(True)
+        history.body.addWidget(self.net_device_codes_hint)
+        self.btn_net_device_codes = QPushButton("")
+        self.btn_net_device_codes.setObjectName("Ghost")
+        self.btn_net_device_codes.setAutoDefault(False)
+        self.btn_net_device_codes.clicked.connect(self.net_device_codes_requested.emit)
+        history.body.addWidget(self.btn_net_device_codes)
+        self.net_device_codes_result = QLabel("")
+        self.net_device_codes_result.setWordWrap(True)
+        self.net_device_codes_result.setTextFormat(Qt.TextFormat.PlainText)
+        history.body.addWidget(self.net_device_codes_result)
         lay.addWidget(history)
 
         observation = Panel()
@@ -354,6 +370,28 @@ class ScenarioPage(QWidget):
             text = "\n".join(display_lines(self._wlan_history))
         self.wlan_history_result.setText(text)
         self.wlan_history_result.setVisible(bool(text))
+
+    def begin_net_device_codes(self) -> None:
+        self._net_device_codes = None
+        self._net_device_codes_loading = True
+        self._render_net_device_codes()
+
+    def finish_net_device_codes(self, result: NetDeviceCodes | None) -> None:
+        self._net_device_codes = (None if result is None else
+                                  result if valid_net_device_codes(result) else NetDeviceCodes())
+        self._net_device_codes_loading = False
+        self._render_net_device_codes()
+
+    def _render_net_device_codes(self) -> None:
+        self.btn_net_device_codes.setEnabled(not self._net_device_codes_loading)
+        if self._net_device_codes_loading:
+            text = t("net_device_codes.reading")
+        elif self._net_device_codes is not None:
+            text = "\n".join(net_device_code_lines(self._net_device_codes))
+        else:
+            text = ""
+        self.net_device_codes_result.setText(text)
+        self.net_device_codes_result.setVisible(bool(text))
 
     def begin_wifi_availability(self) -> None:
         self._wifi_availability = None
@@ -604,6 +642,9 @@ class ScenarioPage(QWidget):
         self.wifi_availability_hint.setText(t("wifi_availability.hint"))
         self.btn_wifi_availability.setText(t("wifi_availability.button"))
         self._render_wifi_availability()
+        self.net_device_codes_hint.setText(t("net_device_codes.hint"))
+        self.btn_net_device_codes.setText(t("net_device_codes.button"))
+        self._render_net_device_codes()
         self.intro.setText(t("scenario.intro"))
         self.adv_label.setText(t("scenario.advanced_hint"))
         self.btn_diagnostics.setText(t("nav.diagnose"))

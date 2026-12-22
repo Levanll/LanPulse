@@ -23,6 +23,7 @@ from core import i18n
 from core import update as update_mod
 from core.context import DiagnosticContext
 from core.wlan_history import read_wlan_history
+from core.net_device_codes import NetDeviceCodes, read_net_device_codes, valid_result as valid_net_device_codes
 from core.wifi_availability import WifiAvailability, read_wifi_availability, valid_result as valid_wifi_availability
 from core.connection_observation import observe, valid_observation
 from core.destination_lookup import LookupResult, lookup_hostname, normalize_hostname
@@ -341,6 +342,7 @@ class MainWindow(QMainWindow):
         self.scenario_page.scenario_chosen.connect(self._on_scenario_chosen)
         self.scenario_page.wlan_history_requested.connect(self._on_wlan_history_requested)
         self.scenario_page.wifi_availability_requested.connect(self._on_wifi_availability_requested)
+        self.scenario_page.net_device_codes_requested.connect(self._on_net_device_codes_requested)
         self.scenario_page.network_profiles_requested.connect(self._on_network_profiles_requested)
         self.scenario_page.network_profiles_stop_requested.connect(self._on_network_profiles_stop_requested)
         self.scenario_page.observation_requested.connect(self._on_observation_requested)
@@ -768,6 +770,16 @@ class MainWindow(QMainWindow):
         if self._pending_kind == "network_profiles" and self._runner.cancel():
             self.scenario_page.stop_network_profiles()
 
+    def _on_net_device_codes_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("net_device_codes.busy"))
+            return
+        self._pending_kind = "net_device_codes"
+        self.scenario_page.begin_net_device_codes()
+        if not self._runner.run(read_net_device_codes):
+            self._pending_kind = ""
+            self.scenario_page.finish_net_device_codes(NetDeviceCodes())
+
     def _on_wifi_availability_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("wifi_availability.busy"))
@@ -1143,6 +1155,9 @@ class MainWindow(QMainWindow):
                 valid = valid_observation(value)
                 self.scenario_page.finish_observation(value if valid else None, failed=not valid)
             return
+        if kind == "net_device_codes":
+            self.scenario_page.finish_net_device_codes(None if self._closing else value if valid_net_device_codes(value) else NetDeviceCodes())
+            return
         if kind == "wifi_availability":
             if self._closing:
                 self.scenario_page.finish_wifi_availability(None)
@@ -1229,6 +1244,8 @@ class MainWindow(QMainWindow):
             self.scenario_page.finish_observation(None)
         if kind == "network_profiles":
             self.scenario_page.finish_network_profiles(None)
+        if kind == "net_device_codes":
+            self.scenario_page.finish_net_device_codes(None)
         if kind == "wifi_availability":
             self.scenario_page.finish_wifi_availability(None)
         if kind == "wlan_history":
@@ -1277,6 +1294,9 @@ class MainWindow(QMainWindow):
         if kind == "observation":
             self._observation_stop = None
             self.scenario_page.finish_observation(None, failed=not self._closing)
+            return
+        if kind == "net_device_codes":
+            self.scenario_page.finish_net_device_codes(None if self._closing else NetDeviceCodes())
             return
         if kind == "wifi_availability":
             self.scenario_page.finish_wifi_availability(None if self._closing else WifiAvailability())
