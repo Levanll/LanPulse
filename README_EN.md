@@ -168,6 +168,8 @@ After a repair or settings change, a new checkup can show per-check severity cha
 
 When changing public IPv4 DNS or restoring automatic configuration, verify the local target against the backup adapter identifiers and strictly read back configuration source and ordered static addresses. An unconfirmed read is not reported as verified; the original backup is retained for user-directed rollback. Configuration readback does not establish name resolution or Internet reachability, and adapter identity observations are not atomic. Additional local snapshots may increase repair time.
 
+HOSTS rollback verifies actual bytes against the backup, and undoing a newly created file checks the original path is absent and the archived file matches. If verification is inconclusive, report failure, retain the backup and do not automatically write again. Path/readback checks are point-in-time, not atomic or a guarantee of subsequent file state or website reachability.
+
 ### Root cause analysis · several anomalies, one plain-language finding
 
 Seeing "gateway anomaly + slow DNS + MTU mismatch" leaves a user with no idea what to fix first, or whether these share a cause.
