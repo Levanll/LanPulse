@@ -67,7 +67,8 @@ def test_command_receipt_and_session_no_raw_output(tmp_path, synthetic_environme
     report = eng.execute(eng.plan([ID], context), context)
     result, = report.results
     synthetic_environment.assert_called_once_with(["ipconfig", "/flushdns"], timeout=15)
-    assert context.refresh_adapters.call_count == 1
+    context.refresh_adapters.assert_not_called()
+    context.invalidate_snapshot.assert_not_called()
     assert result.state is (S.APPLIED if rc == 0 else S.FAILED)
     assert result.verified is (rc == 0)
     assert report.ok_count == int(rc == 0) and report.fail_count == int(rc != 0)
@@ -138,6 +139,8 @@ def test_mixed_session_other_items_still_backed_up_before_flush(tmp_path, monkey
     eng = E.RepairEngine(store=store)
     ctx = SimpleNamespace(refresh_adapters=Mock(), invalidate_snapshot=Mock())
     report = eng.execute(eng.plan([ID, other], ctx), ctx)
+    ctx.refresh_adapters.assert_called_once_with()
+    ctx.invalidate_snapshot.assert_called_once_with()
     if backup_failure:
         assert report.aborted and calls == ["backup"]
         synthetic_environment.assert_not_called()

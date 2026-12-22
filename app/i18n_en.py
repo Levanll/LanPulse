@@ -1376,6 +1376,12 @@ CATALOG: dict[str, str] = {
     "msg.dns_flush.summary_no_items": "DNS cache clearing does not verify website access, and prior cache contents cannot be restored. This session has no restorable backup items ({session}).",
     "msg.dns_flush.summary_with_items": "DNS cache clearing does not verify website access, and prior cache contents cannot be restored. You may try restoring other recorded and supported settings in backup session {session}.",
     "msg.dns_flush.summary_fallback": "DNS cache clearing does not verify website access; prior cache contents cannot be restored. Only other recorded and supported settings can be considered for rollback.",
+    "dns.flush_hint": "If a site still fails after its address changes, or Windows may be using stale DNS results, try clearing the entire dynamic Windows DNS client cache. No checkup or DNS server change is required. Prior cache contents cannot be restored; browsers may use separate caches, Secure DNS or proxies, and website access is not guaranteed.",
+    "dns.flush_button": "Clear Windows DNS cache",
+    "dns.flush_busy": "Wait for the current task to finish, then retry manually on the DNS page.",
+    "dns.flush_changed": "The task or page changed during confirmation. No cache flush was started; confirm again.",
+    "dns.flush_receipt_only": "Receipt for this standalone cache clearing action. To retry, return to the DNS page and confirm manually.",
+    "dns.flush_not_started": "The task did not start; the cache flush command was not run.",
     "page.repair.confirm_dns_flush": "Clears the entire dynamic Windows DNS client cache (including negative entries), not just one hostname. Prior cache contents cannot be backed up or restored. DNS servers and the HOSTS file are unchanged; browser or website access is not guaranteed.",
     "err.dns_servers_required": "The DNS server list is empty: at least one IPv4 address is "
                                 "required",
