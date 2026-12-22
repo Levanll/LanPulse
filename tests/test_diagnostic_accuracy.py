@@ -984,28 +984,30 @@ def test_web_certificate_failure_is_reported_as_certificate_problem(monkeypatch)
     r = web.WebTimingCheck().run(ctx)
 
     assert r.severity is Severity.CRITICAL
-    assert "证书校验失败" in r.summary
-    assert "所有测试网页都无法访问" not in r.summary
-    assert any("系统时间" in a for a in r.advice)
-    assert "dns.flush_cache" in r.action_ids
+    assert t("check.web_timing.cert_problem",error="certificate has expired") in r.summary
+    assert t("check.web_timing.no_sample") not in r.summary
+    assert t("check.web_timing.cert_advice") in r.advice
+    assert r.action_ids == []
 
 
 def test_web_slow_ttfb_and_slow_dns_are_both_reported_and_consistent(monkeypatch):
-    """慢 TTFB 不得吞掉慢 DNS 文案；推荐改 DNS 只在慢 DNS 成立时出现。"""
+    """慢 TTFB 不得吞掉慢 DNS 文案，样本均不直接建议更改 DNS。"""
     both = LayerTiming(url="https://www.example.com/", dns_ms=300.0, tcp_ms=20.0,
                        tls_ms=40.0, ttfb_ms=2600.0, status=200)
     monkeypatch.setattr(web, "_probe", lambda url: both)
     ctx = SimpleNamespace(profile=get_profile("hk"), allow_probe=True)
     r = web.WebTimingCheck().run(ctx)
 
-    assert "首字节响应慢" in r.summary and "DNS 解析慢" in r.summary
-    assert "dns.set_public" in r.action_ids
+    assert t("check.web_timing.ttfb_problem",ms="2600") in r.summary
+    assert t("check.web_timing.dns_problem",ms="300") in r.summary
+    assert r.action_ids == []
 
     only_ttfb = LayerTiming(url="https://www.example.com/", dns_ms=20.0, tcp_ms=20.0,
                             tls_ms=40.0, ttfb_ms=2600.0, status=200)
     monkeypatch.setattr(web, "_probe", lambda url: only_ttfb)
     r2 = web.WebTimingCheck().run(ctx)
-    assert "首字节响应慢" in r2.summary and "DNS 解析慢" not in r2.summary
+    assert t("check.web_timing.ttfb_problem",ms="2600") in r2.summary
+    assert t("check.web_timing.dns_problem",ms="20") not in r2.summary
     assert "dns.set_public" not in r2.action_ids
 
 
