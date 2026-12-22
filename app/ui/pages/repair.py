@@ -75,6 +75,8 @@ def confirm_repair_actions(
     for i in ids:
         m = localized_meta(action_meta_safe(i))
         lines.append(f"  • [{risk_label(m.risk.value)}] {m.title}")
+    if "dns.flush_cache" in ids:
+        lines.append(t("page.repair.confirm_dns_flush"))
     if "adapter.renew_dhcp" in ids:
         lines.append(localized_meta(action_meta_safe("adapter.renew_dhcp")).description)
     if any(action_meta_safe(aid).needs_restart for aid in ids):
@@ -230,7 +232,11 @@ class ActionRow(QWidget):
         text, color = mapping.get(action.state, ("", T.TEXT_FAINT))
         if action.state == ActionState.APPLIED and action.verified is False:
             text, color = "已执行（校验未通过）", T.WARN
-        if action.message:
+        if (action.action_id == "dns.flush_cache" and action.state is ActionState.APPLIED
+                and action.verified is not False):
+            # A successful command return does not establish an empty cache.
+            text = action.message or t("msg.dns_flush.done")
+        elif action.message:
             text = f"{text}｜{action.message}"
         self.state_label.setText(text)
         self.state_label.setStyleSheet(f"color:{color};")

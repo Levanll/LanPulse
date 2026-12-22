@@ -1244,9 +1244,7 @@ CATALOG: dict[str, str] = {
     # Repair action metadata
     # ------------------------------------------------------------------ #
     "action.dns.flush_cache.title": "Flush the DNS resolver cache",
-    "action.dns.flush_cache.description": "Clears the local DNS cache, fixing access problems "
-                                          "caused by stale results or hijack leftovers. It "
-                                          "changes no configuration and can be repeated anytime.",
+    "action.dns.flush_cache.description": "Clears dynamic Windows DNS client cache entries, including negative entries, which may help with stale lookups. Does not change DNS settings or the HOSTS file; previous cache contents cannot be restored, and website access is not guaranteed.",
     "action.dns.set_public.title": "Switch to a public DNS server",
     "action.dns.set_public.description": "Points the active adapter's DNS at public servers "
                                          "(Alibaba 223.5.5.5 / Tencent 119.29.29.29 by default). "
@@ -1363,17 +1361,22 @@ CATALOG: dict[str, str] = {
     # Repair action: dns
     # ------------------------------------------------------------------ #
     "preview.dns_flush.target": "Local DNS resolver cache",
-    "preview.dns_flush.before": "About {n} records are currently cached",
-    "preview.dns_flush.before_unknown": "The number of cached records is unknown",
-    "preview.dns_flush.after": "The cache is cleared and lookups query the DNS server again",
-    "preview.dns_flush.note": "Changes no network configuration; safe to repeat",
+    "preview.dns_flush.before": "Windows DNS client cache (contents not read)",
+    "preview.dns_flush.before_unknown": "Windows DNS client cache (contents not read)",
+    "preview.dns_flush.after": "Clear dynamically cached entries, including negative entries",
+    "preview.dns_flush.note": "Does not change DNS settings or the HOSTS file; prior cached entries cannot be restored, and site access is not guaranteed.",
     "msg.dns_flush.failed": "Failed to flush the DNS cache",
-    "msg.dns_flush.done": "DNS cache flushed",
-    "err.dns_flush_rc": "ipconfig /flushdns returned {rc}: {out}",
-    "err.dns_cache_read": "Failed to read the DNS cache (exit code {rc}): {out}",
-    "msg.dns_cache_read_ok": "The cache is empty and the DNS client responds normally",
-    "msg.no_rollback_needed": "This action changes no persistent configuration, so there is "
-                              "nothing to roll back",
+    "msg.dns_flush.done": "Windows reported the flush command successful; cache contents and website reachability were not verified.",
+    "err.dns_flush_rc": "ipconfig /flushdns returned code {rc} (command output not included in the report)",
+    "err.dns_cache_read": "DNS cache contents were not read.",
+    "msg.dns_cache_read_ok": "Only the flush command's successful return was confirmed; cache contents, repopulation and website reachability were not independently verified.",
+    "msg.no_rollback_needed": "Previous DNS cache contents cannot be restored; this action changes no persistent configuration.",
+    "msg.dns_flush.exception": "Could not obtain a valid flush command status; clearing cannot be confirmed.",
+    "msg.dns_flush.verify_failed": "A successful return from this command was not recorded; clearing cannot be confirmed.",
+    "msg.dns_flush.summary_no_items": "DNS cache clearing does not verify website access, and prior cache contents cannot be restored. This session has no restorable backup items ({session}).",
+    "msg.dns_flush.summary_with_items": "DNS cache clearing does not verify website access, and prior cache contents cannot be restored. You may try restoring other recorded and supported settings in backup session {session}.",
+    "msg.dns_flush.summary_fallback": "DNS cache clearing does not verify website access; prior cache contents cannot be restored. Only other recorded and supported settings can be considered for rollback.",
+    "page.repair.confirm_dns_flush": "Clears the entire dynamic Windows DNS client cache (including negative entries), not just one hostname. Prior cache contents cannot be backed up or restored. DNS servers and the HOSTS file are unchanged; browser or website access is not guaranteed.",
     "err.dns_servers_required": "The DNS server list is empty: at least one IPv4 address is "
                                 "required",
     "err.dns_server_invalid": "Invalid DNS server address: {value}; only dotted-decimal IPv4 is "

@@ -1140,8 +1140,7 @@ CATALOG: dict[str, str] = {
     # 修复动作元数据
     # ------------------------------------------------------------------ #
     "action.dns.flush_cache.title": "清空 DNS 解析缓存",
-    "action.dns.flush_cache.description": "清除本机 DNS 缓存，解决域名解析结果过期、劫持残留导致的访问异常。"
-                                         "该操作不影响任何配置，可随时重做。",
+    "action.dns.flush_cache.description": "清除 Windows DNS 客户端的动态缓存（包括失败查询），可能帮助排查过期解析。不修改 DNS 设置或 HOSTS 文件，旧缓存不可恢复，不保证网站恢复访问。",
     "action.dns.set_public.title": "切换至公共 DNS 服务器",
     "action.dns.set_public.description": "将当前上网网卡的 DNS 改为公共 DNS"
                                         "（默认阿里 223.5.5.5 / 腾讯 119.29.29.29）。"
@@ -1243,16 +1242,22 @@ CATALOG: dict[str, str] = {
     # 修复动作：dns
     # ------------------------------------------------------------------ #
     "preview.dns_flush.target": "本机 DNS 解析缓存",
-    "preview.dns_flush.before": "当前缓存约 {n} 条记录",
-    "preview.dns_flush.before_unknown": "当前缓存条目数未知",
-    "preview.dns_flush.after": "缓存清空，后续域名解析重新向 DNS 服务器查询",
-    "preview.dns_flush.note": "不修改任何网络配置，可反复执行",
+    "preview.dns_flush.before": "Windows DNS 客户端缓存（未读取内容）",
+    "preview.dns_flush.before_unknown": "Windows DNS 客户端缓存（未读取内容）",
+    "preview.dns_flush.after": "清除动态缓存，包括失败查询记录",
+    "preview.dns_flush.note": "不修改 DNS 设置或 HOSTS 文件；旧缓存不可恢复，且不保证网站恢复访问。",
     "msg.dns_flush.failed": "清空 DNS 缓存失败",
-    "msg.dns_flush.done": "DNS 缓存已清空",
-    "err.dns_flush_rc": "ipconfig /flushdns 返回码 {rc}：{out}",
-    "err.dns_cache_read": "读取 DNS 缓存失败（返回码 {rc}）：{out}",
-    "msg.dns_cache_read_ok": "缓存已清空，DNS 客户端可正常响应",
-    "msg.no_rollback_needed": "该动作不修改任何持久化配置，无需回滚",
+    "msg.dns_flush.done": "Windows 报告清缓存命令成功返回；未验证缓存内容或网站可达性。",
+    "err.dns_flush_rc": "ipconfig /flushdns 返回码 {rc}（命令输出未纳入报告）",
+    "err.dns_cache_read": "未读取 DNS 缓存内容。",
+    "msg.dns_cache_read_ok": "仅确认清缓存命令成功返回；未独立验证缓存内容、重新填充状态或网站可达性。",
+    "msg.no_rollback_needed": "旧 DNS 缓存内容不可恢复；此动作不修改持久配置。",
+    "msg.dns_flush.exception": "无法取得清缓存命令的有效返回状态；不能确认是否清除。",
+    "msg.dns_flush.verify_failed": "未记录本次命令成功返回，不能确认清理结果。",
+    "msg.dns_flush.summary_no_items": "DNS 缓存清理不验证网站恢复访问，旧缓存不可恢复。本次会话没有可回滚的备份项（{session}）。",
+    "msg.dns_flush.summary_with_items": "DNS 缓存清理不验证网站恢复访问，旧缓存不可恢复。可在备份会话 {session} 中尝试恢复其他已记录且受支持的设置。",
+    "msg.dns_flush.summary_fallback": "DNS 缓存清理不验证网站恢复访问，旧缓存不可恢复；只能尝试回滚其他已记录且受支持的设置。",
+    "page.repair.confirm_dns_flush": "将清除整个 Windows DNS 客户端动态缓存（包括失败查询记录），并非仅一处域名。旧缓存不能备份或恢复；操作不修改 DNS 服务器或 HOSTS 文件，也不保证浏览器或网站恢复访问。",
     "err.dns_servers_required": "DNS 服务器列表为空：至少需要一个 IPv4 地址",
     "err.dns_server_invalid": "非法的 DNS 服务器地址: {value}，只接受 IPv4 点分十进制",
     "value.dns_auto_unknown": "自动获取（DHCP 下发的服务器未记录）",

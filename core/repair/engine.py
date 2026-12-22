@@ -25,6 +25,7 @@ from typing import Any, Callable, Iterable, Sequence
 from .. import platform_win as pw
 from ..backup import BackupSession, BackupStore
 from ..models import ActionState, ActionResult, ChangePreview
+from ..i18n import t
 from .base import REGISTRY, RepairAction, conflict_pairs, _order_key
 from .rollback import rollback_item
 
@@ -187,6 +188,12 @@ def repair_summary_lines(report: RepairReport) -> list[str]:
         lines.append(f"跳过 {report.skipped_count} 项")
         lines.extend(f"• {r.message}" for r in report.results
                      if r.state is ActionState.SKIPPED and r.message)
+    if any(r.action_id == "dns.flush_cache" and r.state is not ActionState.SKIPPED
+           for r in report.results):
+        # A cache-only session contains no restorable cache entries. For a
+        # mixed session the engine's hint describes only recorded items.
+        lines.extend(["", report.rollback_hint or t("msg.dns_flush.summary_fallback")])
+        return lines
     if report.partial:
         lines.append("")
         lines.append("⚠ 部分动作未成功，建议到「备份与回滚」回滚本次会话。")
@@ -536,7 +543,12 @@ class RepairEngine:
         # --- 5) 收尾 ---------------------------------------------------
         report.finished_at = pw.now()
         report.partial = failures > 0
-        if report.partial:
+        if any(r.action_id == "dns.flush_cache" and r.state is not ActionState.SKIPPED
+               for r in report.results):
+            key = ("msg.dns_flush.summary_with_items" if session.items
+                   else "msg.dns_flush.summary_no_items")
+            report.rollback_hint = t(key, session=session.session_id)
+        elif report.partial:
             report.rollback_hint = (
                 f"本轮有 {failures} 个动作未能完成或校验未通过，"
                 f"建议回滚本次备份会话 {session.session_id} 以恢复原状。"

@@ -1,7 +1,7 @@
 """DNS 相关修复动作。
 
 三条动作覆盖了现实里最常见的 DNS 故障：
-    * 缓存被污染 / 过期      -> 清缓存（无状态变更）
+    * 缓存记录过期          -> 清缓存（不改持久配置，旧缓存不可恢复）
     * 路由器下发的 DNS 有问题 -> 换公共 DNS（要备份原配置）
     * 用户手工设过静态 DNS     -> 退回 DHCP 自动获取（要备份原配置）
 
@@ -13,6 +13,7 @@ from typing import Any, Sequence
 
 from .. import platform_win as pw
 from ..models import ActionState, ActionResult, ChangePreview
+from ..i18n import t
 from .base import (
     BaseAction,
     netsh_dns_dhcp,
@@ -81,74 +82,67 @@ def _read_dns_by_index(if_index: int) -> list[str]:
 # --------------------------------------------------------------------------- #
 @register_action("dns.flush_cache")
 class DnsFlushCacheAction(BaseAction):
-    """清空 DNS 解析缓存。
+    """Flush dynamic DNS client cache entries without collecting their contents.
 
-    这是唯一一个"不需要备份"的动作：它不改变任何持久化配置，重启解析器即可
-    回到原状。backup() 返回空列表是契约的一部分，engine 据此不会误报备份失败。
+    The command is not a persistent configuration change. Prior cache contents
+    cannot be restored, and successful return doesn't establish reachability.
     """
-
     action_id = "dns.flush_cache"
 
+    def __init__(self) -> None:
+        self._command_succeeded = False
+
     def preview(self, ctx: Any) -> ChangePreview:
-        entries = 0
-        cached = getattr(ctx, "cached", None)
-        try:
-            if callable(cached):
-                entries = int(cached("repair:dns_cache_count", _dns_cache_entry_count) or 0)
-            else:
-                entries = _dns_cache_entry_count()
-        except (RuntimeError, ValueError):
-            # 条目数只用于展示"缓存里有多少条"，读不到不影响清理本身
-            entries = 0
+        # Do not read /displaydns: it can contain recently visited hostnames.
         return ChangePreview(
-            target="本机 DNS 解析缓存",
-            before=f"当前缓存约 {entries} 条记录" if entries else "当前缓存条目数未知",
-            after="缓存清空，后续域名解析重新向 DNS 服务器查询",
-            note="不修改任何网络配置，可反复执行",
+            target=t("preview.dns_flush.target"),
+            before=t("preview.dns_flush.before_unknown"),
+            after=t("preview.dns_flush.after"),
+            note=t("preview.dns_flush.note"),
         )
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
-        return []  # 无状态变更，无需备份
+        return []  # No persistent configuration item to store.
 
     def apply(self, ctx: Any) -> ActionResult:
+        self._command_succeeded = False
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        rc, out = pw.flush_dns_cache()
-        result.finished_at = pw.now()
-        if rc != 0:
+        try:
+            rc, _output = pw.flush_dns_cache()
+            if type(rc) is not int:
+                raise ValueError("invalid command status")
+        except Exception:
+            # Neither raw command output nor exception text belongs in receipts.
             result.state = ActionState.FAILED
-            result.message = "清空 DNS 缓存失败"
-            result.error = f"ipconfig /flushdns 返回码 {rc}：{out or '（无输出）'}"
-            return result
-        result.message = "DNS 缓存已清空"
-        if out:
-            result.detail.append(out.strip())
+            result.message = t("msg.dns_flush.failed")
+            result.error = t("msg.dns_flush.exception")
+        else:
+            if rc != 0:
+                result.state = ActionState.FAILED
+                result.message = t("msg.dns_flush.failed")
+                result.error = t("err.dns_flush_rc", rc=rc)
+            else:
+                self._command_succeeded = True
+                result.message = t("msg.dns_flush.done")
+        result.finished_at = pw.now()
         return result
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
-        # 缓存清空没有可读回的目标状态；用"命令仍可正常执行"作为最基本证据，
-        # 不谎称"已验证缓存为空"。
-        rc, out = pw.run_cmd(["ipconfig", "/displaydns"], timeout=15)
-        if rc != 0:
-            return False, f"读取 DNS 缓存失败（返回码 {rc}）：{out or '（无输出）'}"
-        return True, "缓存已清空，DNS 客户端可正常响应"
+        # The engine calls verify on the very same prepared instance. No
+        # independent observation can establish that the cache stays empty.
+        if self._command_succeeded:
+            return True, t("msg.dns_cache_read_ok")
+        return False, t("msg.dns_flush.verify_failed")
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
-        # 无备份项 = 无可回滚内容。这里如实返回 SKIPPED，而不是假装恢复成功。
         return ActionResult(
             action_id=self.action_id,
             state=ActionState.SKIPPED,
-            message="该动作不修改任何持久化配置，无需回滚",
+            message=t("msg.no_rollback_needed"),
             started_at=pw.now(),
             finished_at=pw.now(),
         )
-
-
-def _dns_cache_entry_count() -> int:
-    rc, out = pw.run_cmd(["ipconfig", "/displaydns"], timeout=15)
-    if rc != 0:
-        return 0
-    return sum(1 for line in out.splitlines() if "记录名称" in line or "Record Name" in line)
 
 
 # --------------------------------------------------------------------------- #
