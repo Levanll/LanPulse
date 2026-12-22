@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Sequence
 
 from .. import platform_win as pw
-from ..backup import BackupSession, BackupStore
+from ..backup import BackupSession, BackupStore, rollback_confirmation_fingerprint, valid_rollback_fingerprint
 from ..models import ActionState, ActionResult, ChangePreview
 from ..i18n import t
 from .base import REGISTRY, RepairAction, conflict_pairs, _order_key
@@ -587,7 +587,7 @@ class RepairEngine:
     # ------------------------------------------------------------------ #
     # 回滚
     # ------------------------------------------------------------------ #
-    def rollback(self, session_id: str, ctx: Any) -> RollbackReport:
+    def rollback(self, session_id: str, ctx: Any, *, expected_fingerprint: str | None = None) -> RollbackReport:
         """反序恢复整个备份会话。
 
         反序的原因：后备份的状态是"最新被覆盖前"的状态，先恢复它才是正确顺序。
@@ -606,6 +606,17 @@ class RepairEngine:
             report.error = str(exc)
             report.finished_at = pw.now()
             return report
+
+        if expected_fingerprint is not None:
+            try:
+                confirmed = (valid_rollback_fingerprint(expected_fingerprint)
+                             and rollback_confirmation_fingerprint(session) == expected_fingerprint)
+            except (AttributeError, TypeError, ValueError, OverflowError):
+                confirmed = False
+            if not confirmed:
+                report.error = t("backup.confirm_changed")
+                report.finished_at = pw.now()
+                return report
 
         if not session.items:
             report.finished_at = pw.now()

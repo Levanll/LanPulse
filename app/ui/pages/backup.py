@@ -12,11 +12,11 @@ import time
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton,
+    QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPlainTextEdit, QPushButton,
     QTableWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from core.backup import BackupSession
+from core.backup import BackupSession, rollback_confirmation_fingerprint
 from core.i18n import t
 from app.ui.theme import T, mono_font, ui_font
 from app.ui.widgets import Panel
@@ -26,7 +26,7 @@ _COLUMNS = ("backup.col_time", "backup.col_kind", "backup.col_summary")
 
 
 class BackupPage(QWidget):
-    request_rollback = Signal(str)      # session_id
+    request_rollback = Signal(str, str)  # session_id, transient confirmation fingerprint
     request_create = Signal()           # 手工创建备份
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
@@ -34,6 +34,7 @@ class BackupPage(QWidget):
         self.state = state
         self._sessions: list[BackupSession] = []
         self._populated_once = False
+        self._rollback_confirming = False
         self._build()
         self.state.backups_changed.connect(self.refresh)
 
@@ -255,28 +256,36 @@ class BackupPage(QWidget):
 
     # ------------------------------------------------------------------ #
     def _do_rollback(self) -> None:
-        s = self._current_session()
-        if s is None or not s.items:
+        session = self._current_session()
+        if self._rollback_confirming or session is None or not session.items:
             return
-        box = QMessageBox(self)
-        box.setWindowTitle(t("backup.confirm_title"))
-        box.setTextFormat(Qt.TextFormat.PlainText)
-        box.setIcon(QMessageBox.Icon.Warning)
-        items = "\n".join(f"  • {i.label}" for i in s.items[:10])
-        stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(s.created_at))
-        stamp = f"{stamp} ({s.session_id})"
-        content = t("backup.confirm_body", n=len(s.items), time=stamp, items=items)
-        if len(s.items) > 10:
-            content += t("backup.confirm_more")
-        if any(i.payload.get("created_file") for i in s.items):
-            content += "\n" + t("backup.confirm_hosts_created")
-        box.setText(content + "\n\n" + t("backup.confirm_tail"))
-        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        box.button(QMessageBox.StandardButton.Yes).setText(t("backup.confirm_title"))
-        box.button(QMessageBox.StandardButton.No).setText(t("backup.confirm_cancel"))
-        box.setDefaultButton(QMessageBox.StandardButton.No)
-        if box.exec() == QMessageBox.StandardButton.Yes:
-            self.request_rollback.emit(s.session_id)
+        try:
+            fingerprint = rollback_confirmation_fingerprint(session)
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            QMessageBox.warning(self, t("backup.confirm_title"), t("backup.confirm_changed"))
+            return
+        session_id = session.session_id
+        self._rollback_confirming = True
+        try:
+            try:
+                approved = _confirm_session_rollback(self, session)
+            except (AttributeError, OSError, TypeError, ValueError, OverflowError):
+                QMessageBox.warning(self, t("backup.confirm_title"), t("backup.confirm_changed"))
+                return
+            if not approved:
+                return
+            current = self._current_session()
+            try:
+                confirmed = (current is not None and current.session_id == session_id
+                             and rollback_confirmation_fingerprint(current) == fingerprint)
+            except (AttributeError, TypeError, ValueError, OverflowError):
+                confirmed = False
+            if not confirmed:
+                QMessageBox.warning(self, t("backup.confirm_title"), t("backup.confirm_changed"))
+                return
+            self.request_rollback.emit(session_id, fingerprint)
+        finally:
+            self._rollback_confirming = False
 
     def _open_dir(self) -> None:
         path = self.state.store.root
@@ -284,6 +293,48 @@ class BackupPage(QWidget):
             os.startfile(path)  # noqa: S606 - 用户显式点击打开本机目录
         except OSError as exc:
             QMessageBox.warning(self, t("backup.open_fail_title"), f"{path}\n\n{exc}")
+
+
+
+def _confirm_session_rollback(parent: QWidget, session: BackupSession) -> bool:
+    dialog = QDialog(parent)
+    dialog.setWindowTitle(t("backup.confirm_title"))
+    layout = QVBoxLayout(dialog)
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(session.created_at))
+    header = QLabel(t("backup.confirm_summary", n=len(session.items), time=f"{stamp} ({session.session_id})"))
+    header.setTextFormat(Qt.TextFormat.PlainText)
+    header.setWordWrap(True)
+    layout.addWidget(header)
+    detail = QPlainTextEdit()
+    detail.setReadOnly(True)
+    detail.setAccessibleName(t("backup.confirm_items_accessible"))
+    # All labels are visible as plain text in the scrollable area, never HTML.
+    detail.setPlainText("\n".join(f"{idx}. {item.label}" for idx, item in enumerate(session.items, 1)))
+    layout.addWidget(detail, 1)
+    warning = t("backup.confirm_tail")
+    if any(i.payload.get("created_file") for i in session.items):
+        warning = t("backup.confirm_hosts_created") + "\n" + warning
+    tail = QLabel(warning)
+    tail.setTextFormat(Qt.TextFormat.PlainText)
+    tail.setWordWrap(True)
+    layout.addWidget(tail)
+    buttons = QHBoxLayout()
+    buttons.addStretch(1)
+    no = QPushButton(t("backup.confirm_cancel"))
+    yes = QPushButton(t("backup.confirm_title"))
+    yes.setAutoDefault(False)
+    no.clicked.connect(dialog.reject)
+    yes.clicked.connect(dialog.accept)
+    buttons.addWidget(no)
+    buttons.addWidget(yes)
+    layout.addLayout(buttons)
+    no.setDefault(True)
+    no.setFocus()
+    dialog.resize(620,420)
+    try:
+        return dialog.exec() == QDialog.DialogCode.Accepted
+    finally:
+        dialog.deleteLater()
 
 
 __all__ = ["BackupPage"]

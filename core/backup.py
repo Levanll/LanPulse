@@ -123,6 +123,24 @@ class BackupSession:
         )
 
 
+def rollback_confirmation_fingerprint(session: BackupSession) -> str:
+    """Transient digest of the loaded semantic session, not authentication."""
+    value = {
+        "schema": "rollback-confirmation-v1",
+        "session_id": session.session_id, "created_at": session.created_at,
+        "kind": session.kind, "path": session.path, "host": session.host,
+        "elevated": session.elevated, "note": session.note,
+        "restored_at": session.restored_at, "items": [item.to_dict() for item in session.items],
+    }
+    raw = json.dumps(value, sort_keys=True, separators=(",", ":"),
+                     ensure_ascii=True, allow_nan=False).encode("ascii")
+    return _sha256(raw)
+
+
+def valid_rollback_fingerprint(value: object) -> bool:
+    return type(value) is str and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
 # --------------------------------------------------------------------------- #
 # 存储
 # --------------------------------------------------------------------------- #

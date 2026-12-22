@@ -971,9 +971,9 @@ class TestResultRetranslation:
         from unittest.mock import Mock
         from PySide6.QtCore import QObject, Qt, Signal
         from PySide6.QtGui import QAccessible
-        from PySide6.QtWidgets import QApplication, QMessageBox
+        from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPlainTextEdit, QPushButton
         from app.ui.pages.backup import BackupPage
-        from core.backup import BackupItem, BackupSession
+        from core.backup import BackupItem, BackupSession, rollback_confirmation_fingerprint
 
         class State(QObject):
             backups_changed = Signal()
@@ -992,10 +992,15 @@ class TestResultRetranslation:
         page = None
         emitted = []
         shown = []
-        decision = QMessageBox.StandardButton.No
+        decision = QDialog.DialogCode.Rejected
 
         def fake_exec(box):
-            shown.append((box.windowTitle(), box.text(), box.defaultButton().text(), box.textFormat()))
+            labels=box.findChildren(QLabel)
+            body="\n".join(label.text() for label in labels)+"\n"+box.findChild(QPlainTextEdit).toPlainText()
+            defaults=[button.text() for button in box.findChildren(QPushButton) if button.isDefault()]
+            assert len(defaults)==1
+            assert all(label.textFormat()==Qt.TextFormat.PlainText for label in labels)
+            shown.append((box.windowTitle(),body,defaults[0],Qt.TextFormat.PlainText))
             return decision
 
         def assert_accessible_region_names():
@@ -1006,12 +1011,12 @@ class TestResultRetranslation:
                 interface = QAccessible.queryAccessibleInterface(widget)
                 assert interface is not None and interface.text(QAccessible.Text.Name) == expected
 
-        monkeypatch.setattr(QMessageBox, "exec", fake_exec)
+        monkeypatch.setattr(QDialog, "exec", fake_exec)
         try:
             i18n.set_language("zh")
             page = BackupPage(state)
             assert_accessible_region_names()
-            page.request_rollback.connect(emitted.append)
+            page.request_rollback.connect(lambda sid,digest: emitted.append((sid,digest)))
             assert not page.btn_rollback.isEnabled()
             assert page._current_session() is restored
             page.table.selectRow(1)
@@ -1035,7 +1040,7 @@ class TestResultRetranslation:
                 assert i18n.t("backup.confirm_hosts_created") in body
                 assert i18n.t("backup.confirm_tail") in body
                 assert not emitted
-            decision = QMessageBox.StandardButton.Yes
+            decision = QDialog.DialogCode.Accepted
             newest = BackupSession("synthetic-newest", 1_700_000_002, "repair", "<synthetic folder>",
                                    items=[BackupItem("sample", "hosts", "<different item>", {})])
             state.store.list_sessions.assert_called_once_with()
@@ -1045,7 +1050,7 @@ class TestResultRetranslation:
             assert page._current_session() is restorable
             assert "<synthetic item>" in page.detail.toPlainText()
             page._do_rollback()
-            assert emitted == ["synthetic-hosts"]
+            assert emitted == [("synthetic-hosts",rollback_confirmation_fingerprint(restorable))]
             assert "<synthetic item>" in shown[-1][1] and "<different item>" not in shown[-1][1]
             state.store.list_sessions.return_value = [newest, restored]
             n_dialogs = len(shown)
@@ -1057,7 +1062,7 @@ class TestResultRetranslation:
                 assert not page.btn_rollback.isEnabled()
                 assert "<synthetic item>" not in page.detail.toPlainText()
                 page._do_rollback()
-                assert len(shown) == n_dialogs and emitted == ["synthetic-hosts"]
+                assert len(shown) == n_dialogs and emitted == [("synthetic-hosts",rollback_confirmation_fingerprint(restorable))]
             state.store.list_sessions.return_value = []
             page.refresh()
             assert i18n.t("backup.empty_title") in page.detail.toPlainText()
