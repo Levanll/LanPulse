@@ -9,16 +9,17 @@ from __future__ import annotations
 import html
 from collections import Counter
 import json
+import os
 import time
 
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QSplitter, QTableWidget,
+    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton, QSplitter, QTableWidget,
     QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from core.models import CheckResult, DiagnosticReport
+from core.models import CheckResult, DiagnosticReport, Severity
 from core.i18n import t
 from app.ui.theme import T, mono_font, sev_color, ui_font
 from app.ui.widgets import Panel, SeverityBadge
@@ -42,6 +43,7 @@ class DiagnosePage(QWidget):
         self.state = state
         self._results: list[CheckResult] = []
         self._report: DiagnosticReport | None = None
+        self._detail_result: CheckResult | None = None
         self._build()
         self.state.report_changed.connect(self.on_report)
         if self.state.report is not None:
@@ -113,6 +115,12 @@ class DiagnosePage(QWidget):
             f"border-radius:8px;padding:10px;font-size:9.5pt;}}"
         )
         detail_panel.body.addWidget(self.detail_view, 1)
+        self.btn_proxy_settings = QPushButton()
+        self.btn_proxy_settings.setObjectName("Ghost")
+        self.btn_proxy_settings.setAutoDefault(False)
+        self.btn_proxy_settings.hide()
+        self.btn_proxy_settings.clicked.connect(self._open_proxy_settings)
+        detail_panel.body.addWidget(self.btn_proxy_settings)
         split.addWidget(detail_panel)
         split.setSizes([620, 440])
         root.addWidget(split, 1)
@@ -127,6 +135,8 @@ class DiagnosePage(QWidget):
     def _retranslate_accessibility(self) -> None:
         self.table.setAccessibleName(t("diagnose.accessible.results"))
         self.detail_view.setAccessibleName(t("diagnose.accessible.details"))
+        self.btn_proxy_settings.setText(t("diagnose.proxy_settings.open"))
+        self.btn_proxy_settings.setToolTip(t("diagnose.proxy_settings.tip"))
 
     def retranslate(self) -> None:
         self._retranslate_accessibility()
@@ -221,15 +231,47 @@ class DiagnosePage(QWidget):
         self._show_detail(self._results[idx])
 
     def _clear_detail(self) -> None:
+        self._detail_result = None
+        self.btn_proxy_settings.hide()
         self.detail_title.setText(t("diagnose.pick_one"))
         self.detail_badge.hide()
         self.detail_view.clear()
 
     def _show_detail(self, r: CheckResult) -> None:
+        self._detail_result = r
+        self.btn_proxy_settings.setVisible(self._proxy_settings_relevant())
         self.detail_title.setText(tr_result_title(r))
         self.detail_badge.set_severity(_result_status(r))
         self.detail_badge.show()
         self.detail_view.setHtml(self._render_html(r))
+
+    def _proxy_settings_relevant(self) -> bool:
+        r = self._detail_result
+        report = self._report
+        if (r is None or report is None or self.state.report is not report
+                or getattr(self.state, "report_historical", False)):
+            return False
+        rows = self.table.selectionModel().selectedRows()
+        if len(rows) != 1:
+            return False
+        row = rows[0].row()
+        return bool(0 <= row < len(report.results)
+                    and report.results[row] is r and r.check_id == "proxy"
+                    and not r.failed and r.severity in (Severity.WARN, Severity.CRITICAL)
+                    and r.advice)
+
+    def _open_proxy_settings(self) -> None:
+        # Never interpret links or addresses from diagnostic evidence.
+        if not self._proxy_settings_relevant():
+            self.btn_proxy_settings.hide()
+            return
+        try:
+            startfile = getattr(os, "startfile", None)
+            if not callable(startfile):
+                raise NotImplementedError
+            startfile("ms-settings:network-proxy")  # noqa: S606 - fixed OS page, explicit click
+        except (OSError, NotImplementedError):
+            QMessageBox.warning(self, t("err.open_failed"), t("diagnose.proxy_settings.unavailable"))
 
     def _render_html(self, r: CheckResult) -> str:
         c = sev_color(_result_status(r))

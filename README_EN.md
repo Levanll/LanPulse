@@ -211,7 +211,7 @@ Every unit is wrapped by `run_check()`, which handles timing and isolation. A cr
 | `firewall.ensure_enabled` | Re-enable Windows Firewall | Medium | ✅ |
 | `netbios.disable_public` | Disable NetBIOS over TCP/IP on public adapters | Low | ✅ |
 
-Proxy findings do not establish the intended or managed proxy route, so neither proxy repair action is automatically recommended. A failed local TCP attempt is a warning, not proof of a total outage. If you intentionally use a personal proxy/VPN app, reopen it and retry; for work/school contact IT. Review Windows manual proxy settings only for a known abandoned personal proxy. Leave automatic, PAC, VPN and managed settings unchanged.
+Proxy findings do not establish the intended or managed proxy route, so neither proxy repair action is automatically recommended. A failed local TCP attempt is a warning, not proof of a total outage. If you intentionally use a personal proxy/VPN app, reopen it and retry; for work/school contact IT. Review Windows manual proxy settings only for a known abandoned personal proxy. Leave automatic, PAC, VPN and managed settings unchanged. For a current proxy warning with guidance, explicitly choose Open Windows proxy settings in diagnostic details to request the Settings page. LanPulse changes no setting and cannot guarantee the page is available.
 
 **High-risk actions are never pre-selected**, and that is locked by a unit test rather than good intentions.
 

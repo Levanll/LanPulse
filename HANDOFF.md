@@ -6,6 +6,7 @@
 > 2026-12-23：下一候选为约一分钟的本地连接状态观察。用户显式开始或停止；最多六次，每约十秒读取接口类型状态计数与 Windows 报告的连通状态，分别总结可用样本是否变化，无法读取或样本不足明确提示。无新增联网探测、不改变设置、评分、修复或报告、不保留接口标识与历史；未观察到变化不能证明互联网稳定。根代理与独立代理的本地合成时钟、Qt 任务与取消验证通过，尚无真实 Windows 接口状态采集验证。
 > 2026-12-23 下一候选：代理检测仅在允许联网探测时尝试配置的有效数字回环 TCP 端点，连接失败或确认手动服务器为空仅为警告；不判定实际代理路径，不自动推荐任何代理修改。个人预期代理/VPN 软件可重新打开后重测，受管控网络由 IT 核实；仅检查已确认个人弃用的手动代理设置，保留自动/PAC/VPN/受管控配置。历史动作 ID 与执行、备份、回滚行为保持不变，预览和回执不再承诺直连。合成测试和离屏界面验证，不进行真实连接或注册表修改。
 > 2026-12-23 代理修复候选：有效数字回环端点连接失败或确认的手动代理空地址仅为警告，不等于全部应用断网或代理已废弃；不解析可疑主机名、无自动推荐或默认勾选代理重置，根因与旧报告建议过滤一致。仅指导用户核实本人预期代理/VPN，单位/学校先联系 IT，若确认本人已弃用手动代理才检查 Windows 手动代理设置；保留 PAC/自动检测/WinHTTP。保留既有代理修复引擎及备份、写入、验证行为，不承诺浏览器直连。合成测试和 Qt UI 验证未执行真实端口或注册表修改。
+> 2026-12-23：代理建议之后增加当前代理警告详情的明确按钮，只在当前有效、非历史、非失败的代理结果含排查建议时出现。用户点击才请求打开固定 Windows 代理设置页，不接受报告内 URI、不修改设置，也不保证系统设置页实际可打开；失败时提示手动路径和 IT。仅合成系统调用与 Qt 验证，未实际启动 Windows 设置。
 > 参考：[微软 NCSI 指南](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-overview)、[Windows 无线网络报告](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/analyze-the-wireless-network-report)、[WinMTR](https://github.com/WinMTR/WinMTR-Official)、[PingPlotter](https://www.pingplotter.com/desktop/)。
 >
 > 2026-12-13 复核。v1.4.0 是诊断准确度专项发布，包含报告/根因统一评分、区域感知负载源与安全加固。发布基线已从 v1.3.3 推进到 v1.4.0。
@@ -39,7 +40,7 @@
 
 技术栈：Python 3.12 + PySide6 6.8 + PyInstaller 6.22（onedir）+ Inno Setup 6.7.3。
 
-**规模**：14 项检测 / 7 个场景 / 10 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1616 条双语文案 / 494 项测试。
+**规模**：14 项检测 / 7 个场景 / 10 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1619 条双语文案 / 496 项测试。
 
 ---
 
@@ -53,7 +54,7 @@ cd D:\Documents\deepseek-harness\default-workspace\lanpulse
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（494 项）
+# 全量测试（496 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -118,11 +119,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 1616 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 1619 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     494 项
+├── tests/                     496 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -234,7 +235,7 @@ checks（测量） → rootcause（解释） → repair（动作） → backup�
 | 15 个修复动作 | 已实现，**8 个**做过真实闭环 |
 | 备份回滚 | 已实现，含 ADS 路径修复 |
 | 跨区域自适应 | 12 套剖面，设置页显示识别依据 |
-| 中英双语 | 1616 条，key 集合完全一致 |
+| 中英双语 | 1619 条，key 集合完全一致 |
 | 报告导出 | HTML / JSON / TXT |
 | CI + Release 工作流 | 四道门禁已强制，失败即阻断发布 |
 | GitHub 发布 | v1.1.0 / v1.2.0 / v1.2.1 / v1.2.2 / v1.3.0 / v1.3.1 / v1.3.2 均已发布 |
@@ -333,7 +334,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 494 项 |
+| 单元 | `pytest tests -q` | 496 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
