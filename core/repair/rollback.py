@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import stat
 from pathlib import Path
@@ -121,7 +122,7 @@ def _dispatch(store: Any, session: Any, ctx: Any, item: BackupItem,
     if kind == KIND_HOSTS:
         return _rollback_hosts(store, session, item, result)
     if kind == KIND_DNS:
-        return _rollback_dns(ctx, item, result)
+        return _rollback_dns(store, session, ctx, item, result)
     if kind == KIND_REGISTRY:
         return _rollback_registry(store, session, item, result)
     if kind == KIND_MTU:
@@ -256,7 +257,44 @@ def _rollback_hosts(store, session, item, result: ActionResult) -> str:
     return t("msg.hosts_rollback.restored", n=len(raw))
 
 
-def _rollback_dns(ctx: Any, item: BackupItem, result: ActionResult) -> str:
+def _check_dns_backup_copy(store, session, item: BackupItem, result: ActionResult) -> None:
+    """Compare explicitly referenced structured backup copies, not authentication."""
+    if type(item.file_name) is not str:
+        raise ValueError(t("msg.dns_rollback.copy_unconfirmed"))
+    if item.file_name == "":
+        # Old inline-only records remain supported; do not claim a second copy.
+        result.detail.append(t("msg.dns_rollback.copy_legacy"))
+        return
+
+    def unique_pairs(pairs):
+        data = {}
+        for key, value in pairs:
+            if key in data:
+                raise ValueError("duplicate backup JSON key")
+            data[key] = value
+        return data
+
+    def reject_constant(_):
+        raise ValueError("non-finite backup JSON value")
+
+    try:
+        path = Path(store.snapshot_path(session, item.file_name, "state"))
+        raw, _ = _hosts_read_regular(path)
+        snapshot = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_pairs,
+                              parse_constant=reject_constant)
+        if type(snapshot) is not dict:
+            raise ValueError("invalid state object")
+        # Python equality conflates bool/int and int/float; compare typed JSON.
+        def canonical(value):
+            return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        if canonical(snapshot) != canonical(item.payload):
+            raise ValueError("state and manifest differ")
+    except Exception:
+        raise ValueError(t("msg.dns_rollback.copy_unconfirmed")) from None
+    result.detail.append(t("msg.dns_rollback.copy_confirmed"))
+
+
+def _rollback_dns(store, session, ctx: Any, item: BackupItem, result: ActionResult) -> str:
     from .dns_actions import _resolve_dns_backup_target, _verify_dns_target
 
     payload = item.payload
@@ -270,6 +308,8 @@ def _rollback_dns(ctx: Any, item: BackupItem, result: ActionResult) -> str:
             or any(type(ip) is not str or not pw.is_valid_ipv4(ip) for ip in servers)
             or len(set(servers)) != len(servers) or (not was_dhcp and not servers)):
         raise ValueError(t("msg.dns_rollback.invalid_backup"))
+
+    _check_dns_backup_copy(store, session, item, result)
 
     # Current alias/index can differ from the historical snapshot. Use a unique
     # current match of the saved GUID immediately before the existing setter.

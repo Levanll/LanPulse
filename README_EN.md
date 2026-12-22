@@ -172,6 +172,8 @@ HOSTS rollback verifies actual bytes against the backup, and undoing a newly cre
 
 DNS rollback also validates the recorded mode and address list, locates the current adapter by the saved GUID without relying on the old alias or index, and reads back the target configuration. If not confirmed, the backup is retained and the setter is not automatically repeated. This does not verify reachability or guarantee atomicity.
 
+For DNS rollback, when the manifest references a saved state copy, first compare its strict JSON with the inline configuration. A missing or inconsistent copy stops automatic restoration and retains the backup. Valid inline-only legacy backups remain supported; consistency checking is not tamper authentication.
+
 ### Root cause analysis · several anomalies, one plain-language finding
 
 Seeing "gateway anomaly + slow DNS + MTU mismatch" leaves a user with no idea what to fix first, or whether these share a cause.
