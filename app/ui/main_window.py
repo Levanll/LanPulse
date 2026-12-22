@@ -26,6 +26,7 @@ from core.wlan_history import read_wlan_history
 from core.wifi_availability import WifiAvailability, read_wifi_availability, valid_result as valid_wifi_availability
 from core.connection_observation import observe, valid_observation
 from core.destination_lookup import LookupResult, lookup_hostname, normalize_hostname
+from core.lan_route_hint import RouteHint, normalize_private_ipv4, read_lan_route, valid_hint as valid_lan_route
 from core.portal_hint import PortalHint, read_hint
 from core.network_profile_hint import ProfileSnapshot, ProfileStatus, read_profiles
 from core.branding import NAME, NAME_ZH, VERSION
@@ -345,6 +346,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.observation_requested.connect(self._on_observation_requested)
         self.scenario_page.observation_stop_requested.connect(self._on_observation_stop_requested)
         self.scenario_page.destination_requested.connect(self._on_destination_requested)
+        self.scenario_page.lan_route_requested.connect(self._on_lan_route_requested)
+        self.scenario_page.lan_route_cancel_requested.connect(self._on_lan_route_cancel_requested)
         self.scenario_page.portal_hint_requested.connect(self._on_portal_hint_requested)
         self.scenario_page.portal_hint_stop_requested.connect(self._on_portal_hint_stop_requested)
         self.scenario_page.set_destination_allowed(self.settings.get_bool("allow_network_probe"))
@@ -693,6 +696,25 @@ class MainWindow(QMainWindow):
         if self._pending_kind == "portal_hint" and self._portal_hint_cancel is not None:
             self._portal_hint_cancel.set()
             self.scenario_page.stop_portal_hint()
+
+    def _on_lan_route_requested(self, value: str) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("lan_route.busy"))
+            return
+        target = normalize_private_ipv4(value)
+        if target is None:
+            self.toast.show_message(t("lan_route.invalid"))
+            return
+        self._pending_kind = "lan_route"
+        self.scenario_page.begin_lan_route(target)
+        if not self._runner.run(read_lan_route, target=target):
+            self._pending_kind = ""
+            self.scenario_page.finish_lan_route(RouteHint())
+
+    def _on_lan_route_cancel_requested(self) -> None:
+        if not self._closing and self._pending_kind == "lan_route" and self._runner.busy:
+            if self._runner.cancel():
+                self.scenario_page.stop_lan_route()
 
     def _on_destination_requested(self, value: str) -> None:
         if self._closing or self._runner.busy:
@@ -1102,6 +1124,9 @@ class MainWindow(QMainWindow):
                 result = PortalHint.CANCELLED
             self.scenario_page.finish_portal_hint(result)
             return
+        if kind == "lan_route":
+            self.scenario_page.finish_lan_route(None if self._closing else value if valid_lan_route(value) else RouteHint())
+            return
         if kind == "destination":
             cancel, self._destination_cancel = self._destination_cancel, None
             allowed = (cancel is not None and not cancel.is_set() and not self._closing
@@ -1194,6 +1219,8 @@ class MainWindow(QMainWindow):
                 self._portal_hint_cancel.set()
             self._portal_hint_cancel = None
             self.scenario_page.finish_portal_hint(None)
+        if kind == "lan_route":
+            self.scenario_page.finish_lan_route(None)
         if kind == "destination":
             self._destination_cancel = None
             self.scenario_page.finish_destination(None)
@@ -1237,6 +1264,9 @@ class MainWindow(QMainWindow):
             result = None if self._closing or cancel is None else (
                 PortalHint.CANCELLED if cancel.is_set() else PortalHint.UNAVAILABLE)
             self.scenario_page.finish_portal_hint(result)
+            return
+        if kind == "lan_route":
+            self.scenario_page.finish_lan_route(None if self._closing else RouteHint())
             return
         if kind == "destination":
             cancel, self._destination_cancel = self._destination_cancel, None
