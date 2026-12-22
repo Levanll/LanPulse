@@ -25,6 +25,7 @@ from core.context import DiagnosticContext
 from core.wlan_history import read_wlan_history
 from core.connection_observation import observe, valid_observation
 from core.destination_lookup import LookupResult, lookup_hostname, normalize_hostname
+from core.portal_hint import PortalHint, read_hint
 from core.branding import NAME, NAME_ZH, VERSION
 from core.i18n import t
 from core.scenarios import checks_for, get_scenario
@@ -103,6 +104,7 @@ class MainWindow(QMainWindow):
         self._scan_context = None
         self._destination_cancel = None
         self._observation_stop: Event | None = None
+        self._portal_hint_cancel: Event | None = None
         self._scan_scenario: str | None = None
         self._report_scenario: str | None = None
 
@@ -336,6 +338,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.observation_requested.connect(self._on_observation_requested)
         self.scenario_page.observation_stop_requested.connect(self._on_observation_stop_requested)
         self.scenario_page.destination_requested.connect(self._on_destination_requested)
+        self.scenario_page.portal_hint_requested.connect(self._on_portal_hint_requested)
+        self.scenario_page.portal_hint_stop_requested.connect(self._on_portal_hint_stop_requested)
         self.scenario_page.set_destination_allowed(self.settings.get_bool("allow_network_probe"))
         self.scenario_page.diagnostics_requested.connect(
             lambda: self.switch_page(self.PAGE_DIAGNOSE)
@@ -682,6 +686,24 @@ class MainWindow(QMainWindow):
             self.pt.stop()
             self._set_status("体检未启动")
 
+    def _on_portal_hint_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("portal_hint.task_busy"))
+            return
+        cancel = Event()
+        self._portal_hint_cancel = cancel
+        self._pending_kind = "portal_hint"
+        self.scenario_page.begin_portal_hint()
+        if not self._runner.run(read_hint, cancel=cancel):
+            self._pending_kind = ""
+            self._portal_hint_cancel = None
+            self.scenario_page.finish_portal_hint(PortalHint.UNAVAILABLE)
+
+    def _on_portal_hint_stop_requested(self) -> None:
+        if self._pending_kind == "portal_hint" and self._portal_hint_cancel is not None:
+            self._portal_hint_cancel.set()
+            self.scenario_page.stop_portal_hint()
+
     def _on_destination_requested(self, value: str) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("destination.task_busy"))
@@ -987,6 +1009,15 @@ class MainWindow(QMainWindow):
 
     def _dispatch_task_done(self, value) -> None:
         kind, self._pending_kind = self._pending_kind, ""
+        if kind == "portal_hint":
+            cancel, self._portal_hint_cancel = self._portal_hint_cancel, None
+            result = value if isinstance(value, PortalHint) else PortalHint.UNAVAILABLE
+            if self._closing or cancel is None:
+                result = None
+            elif cancel.is_set():
+                result = PortalHint.CANCELLED
+            self.scenario_page.finish_portal_hint(result)
+            return
         if kind == "destination":
             cancel, self._destination_cancel = self._destination_cancel, None
             allowed = (cancel is not None and not cancel.is_set() and not self._closing
@@ -1065,6 +1096,11 @@ class MainWindow(QMainWindow):
     def _on_task_cancelled(self) -> None:
         kind, self._pending_kind = self._pending_kind, ""
         self.pt.stop()
+        if kind == "portal_hint":
+            if self._portal_hint_cancel is not None:
+                self._portal_hint_cancel.set()
+            self._portal_hint_cancel = None
+            self.scenario_page.finish_portal_hint(None)
         if kind == "destination":
             self._destination_cancel = None
             self.scenario_page.finish_destination(None)
@@ -1094,6 +1130,12 @@ class MainWindow(QMainWindow):
 
     def _dispatch_task_failed(self, msg: str) -> None:
         kind, self._pending_kind = self._pending_kind, ""
+        if kind == "portal_hint":
+            cancel, self._portal_hint_cancel = self._portal_hint_cancel, None
+            result = None if self._closing or cancel is None else (
+                PortalHint.CANCELLED if cancel.is_set() else PortalHint.UNAVAILABLE)
+            self.scenario_page.finish_portal_hint(result)
+            return
         if kind == "destination":
             cancel, self._destination_cancel = self._destination_cancel, None
             allowed = (cancel is not None and not cancel.is_set() and not self._closing
@@ -1275,6 +1317,8 @@ class MainWindow(QMainWindow):
                     self._observation_stop.set()
                 if self._pending_kind == "destination":
                     self._destination_cancel.set()
+                if self._pending_kind == "portal_hint" and self._portal_hint_cancel is not None:
+                    self._portal_hint_cancel.set()
                 if self._runner.cancel():
                     self._closing = True
                     self._update_check_pending = False
