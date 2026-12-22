@@ -49,7 +49,8 @@ def test_web_sample_scoped_and_no_dangerous_repairs(monkeypatch,lang,case,expect
         assert r.severity is expected and r.action_ids==[]
         assert r.advice[0]==i18n.t("check.web_timing.scope")
         if case=="ok":
-            assert r.summary==i18n.t("check.web_timing.sample_ok",dns="10ms",tcp="20ms",ttfb="35ms")
+            assert r.summary.startswith(i18n.t("check.web_timing.sample_ok",dns="10ms",tcp="20ms",ttfb="35ms"))
+            assert "HTTP 200" in r.summary
         else:
             kwargs={"cert":{"error":"synthetic-cert"},"dns_ttfb":{"ms":"300"},"tls":{"ms":"1000"},"tcp":{"ms":"700"}}.get(case,{})
             assert i18n.t("check.web_timing."+problem,**kwargs) in r.summary
