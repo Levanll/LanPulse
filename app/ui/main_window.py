@@ -23,6 +23,7 @@ from core import i18n
 from core import update as update_mod
 from core.context import DiagnosticContext
 from core.wlan_history import read_wlan_history
+from core.ip_address_states import AddressStates, read_address_states, valid_result as valid_ip_states
 from core.proxy_environment import ProxyEnvironment, read_proxy_environment, valid_result as valid_proxy_env
 from core.net_device_codes import NetDeviceCodes, read_net_device_codes, valid_result as valid_net_device_codes
 from core.wifi_availability import WifiAvailability, read_wifi_availability, valid_result as valid_wifi_availability
@@ -346,6 +347,7 @@ class MainWindow(QMainWindow):
         self.scenario_page.wifi_availability_requested.connect(self._on_wifi_availability_requested)
         self.scenario_page.net_device_codes_requested.connect(self._on_net_device_codes_requested)
         self.scenario_page.proxy_env_requested.connect(self._on_proxy_env_requested)
+        self.scenario_page.ip_states_requested.connect(self._on_ip_states_requested)
         self.scenario_page.network_profiles_requested.connect(self._on_network_profiles_requested)
         self.scenario_page.network_profiles_stop_requested.connect(self._on_network_profiles_stop_requested)
         self.scenario_page.observation_requested.connect(self._on_observation_requested)
@@ -773,6 +775,16 @@ class MainWindow(QMainWindow):
         if self._pending_kind == "network_profiles" and self._runner.cancel():
             self.scenario_page.stop_network_profiles()
 
+    def _on_ip_states_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("ip_states.busy"))
+            return
+        self._pending_kind = "ip_states"
+        self.scenario_page.begin_ip_states()
+        if not self._runner.run(read_address_states):
+            self._pending_kind = ""
+            self.scenario_page.finish_ip_states(AddressStates())
+
     def _on_proxy_env_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("proxy_env.busy"))
@@ -1171,6 +1183,9 @@ class MainWindow(QMainWindow):
                 valid = valid_observation(value)
                 self.scenario_page.finish_observation(value if valid else None, failed=not valid)
             return
+        if kind == "ip_states":
+            self.scenario_page.finish_ip_states(None if self._closing else value if valid_ip_states(value) else AddressStates())
+            return
         if kind == "proxy_env":
             self.scenario_page.finish_proxy_env(None if self._closing else value if valid_proxy_env(value) else ProxyEnvironment())
             return
@@ -1263,6 +1278,8 @@ class MainWindow(QMainWindow):
             self.scenario_page.finish_observation(None)
         if kind == "network_profiles":
             self.scenario_page.finish_network_profiles(None)
+        if kind == "ip_states":
+            self.scenario_page.finish_ip_states(None)
         if kind == "proxy_env":
             self.scenario_page.finish_proxy_env(None)
         if kind == "net_device_codes":
@@ -1315,6 +1332,9 @@ class MainWindow(QMainWindow):
         if kind == "observation":
             self._observation_stop = None
             self.scenario_page.finish_observation(None, failed=not self._closing)
+            return
+        if kind == "ip_states":
+            self.scenario_page.finish_ip_states(None if self._closing else AddressStates())
             return
         if kind == "proxy_env":
             self.scenario_page.finish_proxy_env(None if self._closing else ProxyEnvironment())
