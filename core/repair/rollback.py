@@ -14,12 +14,14 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
 from pathlib import Path
 from typing import Any
 
 from .. import platform_win as pw
 from ..backup import BackupItem, validate_registry_export
 from ..models import ActionState, ActionResult
+from ..i18n import t
 from .base import (
     netsh_dns_dhcp,
     netsh_dns_static,
@@ -63,6 +65,8 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
         detail = _dispatch(store, session, ctx, item, result)
     except Exception as exc:  # noqa: BLE001 - 逐项容错是刻意设计，但必须记录
         result.state = ActionState.ROLLBACK_FAILED
+        if item.kind == KIND_HOSTS:
+            result.verified = False
         result.message = f"恢复「{item.label}」失败"
         result.error = f"{type(exc).__name__}: {exc}"
         result.finished_at = pw.now()
@@ -167,40 +171,89 @@ def _verified_snapshot(store, session, item, folder):
     return str(path), raw
 
 
+def _hosts_path_stat(path: Path, *, allow_missing: bool = False) -> os.stat_result | None:
+    """Point-in-time non-following stat checks on the direct parent and leaf."""
+    parent = path.parent.stat(follow_symlinks=False)
+    if not stat.S_ISDIR(parent.st_mode) or getattr(parent, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError(t("msg.hosts_rollback.unsafe_path"))
+    try:
+        info = path.stat(follow_symlinks=False)
+    except FileNotFoundError:
+        if allow_missing:
+            return None
+        raise
+    if (not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or getattr(info, "st_nlink", 0) != 1):
+        raise ValueError(t("msg.hosts_rollback.unsafe_path"))
+    return info
+
+
+def _hosts_identity(info: os.stat_result) -> tuple[int, int, int]:
+    return info.st_dev, info.st_ino, info.st_mtime_ns
+
+
+def _hosts_read_regular(path: Path) -> tuple[bytes, os.stat_result]:
+    before = _hosts_path_stat(path)
+    raw = path.read_bytes()
+    after = _hosts_path_stat(path)
+    if (before is None or after is None or _hosts_identity(before) != _hosts_identity(after)
+            or before.st_size != len(raw) or after.st_size != len(raw)):
+        raise RuntimeError(t("msg.hosts_rollback.readback_failed"))
+    return raw, after
+
+
 def _rollback_hosts(store, session, item, result: ActionResult) -> str:
     source_path = pw.HOSTS_PATH
     origin = item.payload.get("source_path", source_path)
     if os.path.normcase(origin) != os.path.normcase(source_path):
         raise ValueError("HOSTS 恢复目标与系统路径不符")
+    target = Path(source_path)
     if item.key == "hosts" and item.payload.get("originally_missing") is True:
         from .hosts_actions import DEFAULT_HOSTS_TEXT
         if item.action_id != "hosts.restore_default" or item.file_name != os.path.join("state", "hosts.json"):
             raise ValueError("无法确认此会话创建过 HOSTS")
         import json
-        marker = store.snapshot_path(session, item.file_name, "state")
-        if json.loads(Path(marker).read_text(encoding="utf-8")) != item.payload:
+        marker = Path(store.snapshot_path(session, item.file_name, "state"))
+        marker_bytes, _ = _hosts_read_regular(marker)
+        if json.loads(marker_bytes.decode("utf-8")) != item.payload:
             raise ValueError("HOSTS 缺失记录不一致")
-        target = Path(source_path)
-        if not target.exists():
+        if _hosts_path_stat(target, allow_missing=True) is None:
             result.state = ActionState.SKIPPED
             result.message = "HOSTS 原本不存在，当前无需恢复"
             return ""
-        stat = target.stat()
-        if (item.payload.get("created_file") != [stat.st_dev, stat.st_ino, stat.st_mtime_ns]
-                or target.is_symlink() or target.read_bytes() != DEFAULT_HOSTS_TEXT.encode("utf-8")):
+        actual, info = _hosts_read_regular(target)
+        if (item.payload.get("created_file") != list(_hosts_identity(info))
+                or actual != DEFAULT_HOSTS_TEXT.encode("utf-8")):
             raise ValueError("重建后的 HOSTS 已被修改，保留当前文件")
-        # Windows rename 不覆盖同名文件。保留模板副本，跨卷无法移动时停止。
+        # Existing Windows rename semantics are unchanged; never retry or compensate.
         archive = Path(store.snapshot_path(session, os.path.join("files", "created-hosts.bak"), "files"))
-        if archive.exists():
+        if _hosts_path_stat(archive, allow_missing=True) is not None:
             raise FileExistsError("已有撤销记录，拒绝覆盖")
+        if _hosts_identity(_hosts_path_stat(target)) != _hosts_identity(info):
+            raise RuntimeError(t("msg.hosts_rollback.readback_failed"))
         target.rename(archive)
-        return "已撤销本次创建的默认 HOSTS 文件"
-    backup_path, raw = _verified_snapshot(store, session, item, "files")
-    text = raw.decode("utf-8", errors="surrogateescape")
-    # 与修复侧同一条 HOSTS 写入通道：回滚同样会遇到 WinError 5 读锁。
-    pw.write_hosts_file(source_path, text)
-    result.detail.append(f"已从 {backup_path} 恢复 HOSTS（sha256 校验通过）")
-    return f"已恢复 HOSTS 原文（{len(raw)} 字节）"
+        archived, archived_info = _hosts_read_regular(archive)
+        if (archived != actual or _hosts_identity(archived_info) != _hosts_identity(info)
+                or _hosts_path_stat(target, allow_missing=True) is not None):
+            raise RuntimeError(t("msg.hosts_rollback.readback_failed"))
+        return t("msg.hosts_rollback.created_verified")
+    backup_path = Path(store.snapshot_path(session, item.file_name, "files"))
+    try:
+        raw, _ = _hosts_read_regular(backup_path)
+    except FileNotFoundError:
+        # Preserve the actionable relative filename rather than an escaped OS path.
+        raise FileNotFoundError(f"备份文件不存在：{item.file_name}") from None
+    expected = item.payload.get("sha256")
+    if not expected or hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError("HOSTS 备份 sha256 无法确认，拒绝恢复")
+    _hosts_path_stat(target, allow_missing=True)
+    # Existing writing channel, followed by a fresh exact byte observation.
+    pw.write_hosts_file(source_path, raw.decode("utf-8", errors="surrogateescape"))
+    observed, _ = _hosts_read_regular(target)
+    if observed != raw:
+        raise RuntimeError(t("msg.hosts_rollback.readback_failed"))
+    result.detail.append(t("msg.hosts_rollback.bytes_verified"))
+    return t("msg.hosts_rollback.restored", n=len(raw))
 
 
 def _rollback_dns(ctx: Any, item: BackupItem, result: ActionResult) -> str:
