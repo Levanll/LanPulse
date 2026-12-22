@@ -38,7 +38,7 @@ def test_quick_jumps_no_actions_preserve_results(language, monkeypatch):
         spies = [QSignalSpy(getattr(page, name)) for name in (
             "scenario_chosen", "diagnostics_requested", "wlan_history_requested",
             "wifi_availability_requested", "net_device_codes_requested", "proxy_env_requested",
-            "dns_policy_requested", "ip_states_requested", "destination_requested",
+            "dns_policy_requested", "dns_suffix_requested", "ip_states_requested", "destination_requested",
             "lan_route_requested", "lan_route_cancel_requested", "observation_requested",
             "observation_stop_requested", "portal_hint_requested", "portal_hint_stop_requested",
             "network_profiles_requested", "network_profiles_stop_requested")]

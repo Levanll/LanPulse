@@ -23,6 +23,7 @@ from core import i18n
 from core import update as update_mod
 from core.context import DiagnosticContext
 from core.wlan_history import read_wlan_history
+from core.dns_suffix_hint import DnsSuffixHint, read_dns_suffix_hint, valid_result as valid_dns_suffix
 from core.dns_policy_hint import DnsPolicyHint, read_dns_policy_hint, valid_result as valid_dns_policy
 from core.ip_address_states import AddressStates, read_address_states, valid_result as valid_ip_states
 from core.proxy_environment import ProxyEnvironment, read_proxy_environment, valid_result as valid_proxy_env
@@ -348,6 +349,7 @@ class MainWindow(QMainWindow):
         self.scenario_page.wifi_availability_requested.connect(self._on_wifi_availability_requested)
         self.scenario_page.net_device_codes_requested.connect(self._on_net_device_codes_requested)
         self.scenario_page.proxy_env_requested.connect(self._on_proxy_env_requested)
+        self.scenario_page.dns_suffix_requested.connect(self._on_dns_suffix_requested)
         self.scenario_page.dns_policy_requested.connect(self._on_dns_policy_requested)
         self.scenario_page.ip_states_requested.connect(self._on_ip_states_requested)
         self.scenario_page.network_profiles_requested.connect(self._on_network_profiles_requested)
@@ -777,6 +779,16 @@ class MainWindow(QMainWindow):
         if self._pending_kind == "network_profiles" and self._runner.cancel():
             self.scenario_page.stop_network_profiles()
 
+    def _on_dns_suffix_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("dns_suffix.busy"))
+            return
+        self._pending_kind = "dns_suffix"
+        self.scenario_page.begin_dns_suffix()
+        if not self._runner.run(read_dns_suffix_hint):
+            self._pending_kind = ""
+            self.scenario_page.finish_dns_suffix(DnsSuffixHint())
+
     def _on_dns_policy_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("dns_policy.busy"))
@@ -1195,6 +1207,9 @@ class MainWindow(QMainWindow):
                 valid = valid_observation(value)
                 self.scenario_page.finish_observation(value if valid else None, failed=not valid)
             return
+        if kind == "dns_suffix":
+            self.scenario_page.finish_dns_suffix(None if self._closing else value if valid_dns_suffix(value) else DnsSuffixHint())
+            return
         if kind == "dns_policy":
             self.scenario_page.finish_dns_policy(None if self._closing else value if valid_dns_policy(value) else DnsPolicyHint())
             return
@@ -1293,6 +1308,8 @@ class MainWindow(QMainWindow):
             self.scenario_page.finish_observation(None)
         if kind == "network_profiles":
             self.scenario_page.finish_network_profiles(None)
+        if kind == "dns_suffix":
+            self.scenario_page.finish_dns_suffix(None)
         if kind == "dns_policy":
             self.scenario_page.finish_dns_policy(None)
         if kind == "ip_states":
@@ -1349,6 +1366,9 @@ class MainWindow(QMainWindow):
         if kind == "observation":
             self._observation_stop = None
             self.scenario_page.finish_observation(None, failed=not self._closing)
+            return
+        if kind == "dns_suffix":
+            self.scenario_page.finish_dns_suffix(None if self._closing else DnsSuffixHint())
             return
         if kind == "dns_policy":
             self.scenario_page.finish_dns_policy(None if self._closing else DnsPolicyHint())
