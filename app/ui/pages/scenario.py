@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from core.i18n import t
 from core.destination_lookup import LookupResult
+from core.connection_observation import Observation, display_lines as observation_lines, valid_observation
 from core.wlan_history import display_lines, validate_result
 from core.scenarios import all_scenarios, get_scenario
 from app.ui.theme import T, ui_font
@@ -97,6 +98,8 @@ class ScenarioPage(QWidget):
     diagnostics_requested = Signal()
     wlan_history_requested = Signal()
     destination_requested = Signal(str)
+    observation_requested = Signal()
+    observation_stop_requested = Signal()
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -108,6 +111,8 @@ class ScenarioPage(QWidget):
         self._destination_loading = False
         self._destination_owner = None
         self._destination_allowed = True
+        self._observation_result = None
+        self._observation_state = 'idle'
         self._build()
 
     def _build(self) -> None:
@@ -158,6 +163,28 @@ class ScenarioPage(QWidget):
         self.wlan_history_result.setTextFormat(Qt.TextFormat.PlainText)
         history.body.addWidget(self.wlan_history_result)
         lay.addWidget(history)
+
+        observation = Panel()
+        self.observation_hint = QLabel("")
+        self.observation_hint.setWordWrap(True)
+        observation.body.addWidget(self.observation_hint)
+        buttons = QHBoxLayout()
+        self.btn_observation = QPushButton("")
+        self.btn_observation.setObjectName("Ghost")
+        self.btn_observation.setAutoDefault(False)
+        self.btn_observation.clicked.connect(self.observation_requested.emit)
+        buttons.addWidget(self.btn_observation)
+        self.btn_observation_stop = QPushButton("")
+        self.btn_observation_stop.setObjectName("Ghost")
+        self.btn_observation_stop.setAutoDefault(False)
+        self.btn_observation_stop.clicked.connect(self.observation_stop_requested.emit)
+        buttons.addWidget(self.btn_observation_stop)
+        observation.body.addLayout(buttons)
+        self.observation_result = QLabel("")
+        self.observation_result.setWordWrap(True)
+        self.observation_result.setTextFormat(Qt.TextFormat.PlainText)
+        observation.body.addWidget(self.observation_result)
+        lay.addWidget(observation)
 
         destination = Panel()
         self.destination_hint = QLabel("")
@@ -225,6 +252,34 @@ class ScenarioPage(QWidget):
         self.wlan_history_result.setText(text)
         self.wlan_history_result.setVisible(bool(text))
 
+    def begin_observation(self) -> None:
+        self._observation_result = None
+        self._observation_state = "running"
+        self._render_observation()
+
+    def stop_observation(self) -> None:
+        self._observation_state = "stopping"
+        self._render_observation()
+
+    def finish_observation(self, result: Observation | None, *, failed: bool = False) -> None:
+        valid = valid_observation(result)
+        self._observation_result = result if valid else None
+        self._observation_state = "failed" if failed or (result is not None and not valid) else "idle"
+        self._render_observation()
+
+    def _render_observation(self) -> None:
+        state = self._observation_state
+        self.btn_observation.setEnabled(state not in ("running", "stopping"))
+        self.btn_observation_stop.setEnabled(state == "running")
+        if state != "idle":
+            text = t("observation." + state)
+        elif self._observation_result is not None:
+            text = "\n".join(observation_lines(self._observation_result))
+        else:
+            text = ""
+        self.observation_result.setText(text)
+        self.observation_result.setVisible(bool(text))
+
     def _clear_destination(self) -> None:
         self._destination_owner = None
         self._destination_result = None
@@ -268,6 +323,10 @@ class ScenarioPage(QWidget):
         self.destination_result.setVisible(bool(text))
 
     def retranslate(self) -> None:
+        self.observation_hint.setText(t("observation.hint"))
+        self.btn_observation.setText(t("observation.start"))
+        self.btn_observation_stop.setText(t("observation.stop"))
+        self._render_observation()
         self.destination_hint.setText(t("destination.hint"))
         self.destination_input.setAccessibleName(t("destination.input"))
         self.destination_input.setPlaceholderText(t("destination.input"))
