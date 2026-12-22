@@ -87,9 +87,11 @@ def test_legacy_cause_and_all_check_ids_cannot_suggest_mtu(severity):
     old = CheckResult("mtu", "mtu", "stack", severity=severity,
                       summary="old report with causal claim", action_ids=[ID],
                       evidence={"configured_mtu": 1500, "measured_mtu": 1400, "target": TARGET})
-    unrelated = CheckResult("web_timing", "web", "web", severity=Severity.WARN,
-                            action_ids=[ID, "dns.flush_cache"])
-    report = DiagnosticReport(results=[old, unrelated])
+    unrelated = CheckResult("dns_resolve", "dns", "dns", severity=Severity.WARN,
+                            action_ids=[ID, "dns.flush_cache"], evidence={"avg_ms": 250, "thresholds": {"normal": 150}})
+    report = DiagnosticReport(results=[old, unrelated,
+                                       CheckResult("connectivity","network","network",severity=Severity.SKIP),
+                                       CheckResult("gateway","gateway","network",severity=Severity.SKIP)])
     assert suggested_repair_actions(report) == ["dns.flush_cache"]
     analysis = analyze(report.results)
     assert "mtu_mismatch" not in [rc.rule_id for rc in analysis.root_causes]

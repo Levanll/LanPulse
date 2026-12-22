@@ -181,6 +181,8 @@ DNS 回滚时，若清单包含已保存状态副本的引用，先严格核对�
 
 短主机名无法解析、完整域名可用时，可主动查看全局 DNS 后缀配置的两个报告字段与列表条目数量。仅显示状态和计数，不能证明应用实际采用的后缀或顺序，不检查连接专用后缀，不显示或保存后缀值，不发起 DNS 查询或修改设置。参考[微软 Get-DnsClientGlobalSetting](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientglobalsetting)。
 
+网页分层计时是 LanPulse 自身样本请求，不代表浏览器路径。证书与慢 DNS/TLS 等异常并不独立确认根因，也不会据此自动推荐修改 DNS 或关闭防护。受管设备的证书、代理与安全策略应请 IT 核实。
+
 网络可用但 VPN 后部分名称无法解析时，可主动查看 Windows 当前有效名称解析策略（NRPT）的记录摘要。仅统计全名称“.”、其他名称空间文本及无法确认的记录，不显示名称或服务器地址，不发起解析或修改策略。有效策略可能合法存在或在 VPN 断开后保留，此摘要不是应用实际解析路径或故障原因的证明。参考[微软 Get-DnsClientNrptPolicy](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientnrptpolicy)。
 
 DHCP 续租后仅在原网卡唯一确认、原首个规范非链路本地单播 IPv4 被 Windows 报告为 Preferred 时通过地址层校验；不验证互联网连通性。备份记录原地址与网关，回滚不会自动恢复 DHCP 租约。

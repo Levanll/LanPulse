@@ -187,6 +187,10 @@ def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
     )
     seen: dict[str, None] = {}
     for result in report.problems():
+        # Current or historical web samples cannot establish which DNS,
+        # proxy or trust settings are intended; do not recommend repairs.
+        if result.check_id == "web_timing":
+            continue
         for action in result.action_ids:
             # Even a legacy report must not default-select a proxy change.
             # An endpoint result cannot establish the intended proxy or policy.
@@ -449,17 +453,17 @@ def _rule_bufferbloat(results: dict[str, CheckResult]) -> RootCause | None:
 # ---- 规则 10：网页分层断层 ------------------------------------------------
 def _rule_web_break(results: dict[str, CheckResult]) -> RootCause | None:
     r = results.get("web_timing")
-    if r is None or r.severity not in (Severity.WARN, Severity.CRITICAL):
+    if r is None or r.failed or r.severity not in (Severity.WARN, Severity.CRITICAL):
         return None
     return RootCause(
         rule_id="web_break",
         title_key="rootcause.web_break.title",
         impact_key="rootcause.web_break.impact",
         advice_key="rootcause.web_break.advice",
-        confidence=Confidence.HIGH,
+        confidence=Confidence.MEDIUM,
         evidence=[r.summary] + (r.detail.splitlines()[:3] if r.detail else []),
-        excluded=["分层计时已定位到具体环节，不必再逐项排查"],
-        action_ids=r.action_ids or [],
+        excluded=[],
+        action_ids=[],
         check_ids=["web_timing"],
         weight=85,
     )
@@ -496,6 +500,8 @@ class Analysis:
         """汇总所有根因建议的动作，去重保序。"""
         seen: list[str] = []
         for rc in self.root_causes:
+            if rc.rule_id == "web_break":
+                continue
             for a in rc.action_ids:
                 if (a != "mtu.optimize" and a not in seen
                         and (a != "hosts.clean_bad_lines" or (self.hosts_cleanup_eligible is True

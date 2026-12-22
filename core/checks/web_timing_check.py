@@ -1,12 +1,11 @@
 """检测单元：网页分层计时。
 
-回答"网页为什么打不开"这个最常见的问题，但不是笼统地说"不通"，
-而是**定位到具体是哪个环节出了问题**：
+观察 LanPulse 对固定样本目标直接建立请求时各已测层级的情况，
+不等同浏览器/其他应用访问路径，也不独立确认故障根因：
 
     DNS 解析 → TCP 连接 → TLS 握手 → 首字节(TTFB) → 内容传输
 
-每一层耗时独立测量，任何一层异常都能被单独指出。这比"能通/不通"
-有用得多：DNS 慢和 TTFB 慢是完全不同的两个问题，修法也不同。
+各层计时保留独立证据；慢或失败只描述此测量，不独立决定修复动作。
 
 实现说明：
   * 只用标准库（socket + ssl + http.client），不引入 requests。
@@ -314,21 +313,19 @@ class WebTimingCheck:
         # ---- 判定 ----
         severity = Severity.OK
         problems: list[str] = []
-        advice: list[str] = []
+        advice: list[str] = [translate("check.web_timing.scope")]
         detail_lines: list[str] = []
 
-        # 证书校验失败与"网站打不开"是两回事：证书错误时浏览器会拦下页面，
-        # 但 TCP/TLS 握手其实都通了。笼统报「所有测试网页都无法访问」会把用户
-        # 引去排查物理链路，而真正的修法是核对系统时间与证书链。
+        # Certificate validation is evidence about this client, not the
+        # browser's trust path or proof of a DNS problem.
         cert_err = [t for t in timings if t.cert_error]
         if cert_err:
             severity = _worse(severity, Severity.CRITICAL)
-            problems.append(f"证书校验失败：{cert_err[0].cert_error[:60]}")
-            advice.append("检查系统时间是否正确——时间错误会导致证书校验必然失败")
+            problems.append(translate("check.web_timing.cert_problem", error=cert_err[0].cert_error[:60]))
+            advice.append(translate("check.web_timing.cert_advice"))
 
-        # 各慢层必须独立判定：曾用 `if slow_x and severity is Severity.OK` 串联，
-        # 结果是慢 TTFB 一旦成立，慢 DNS 的文案就不再出现，而 action_ids 里
-        # 却照样推荐 dns.set_public——图文自相矛盾。
+        # Keep each measured slow stage independent; no causal action
+        # is selected based on one sample's timing.
         slow_ttfb = [t for t in ok_list if t.ttfb_ms is not None and t.ttfb_ms > TTFB_SLOW_MS]
         slow_dns = [t for t in ok_list
                     if t.dns_ms is not None and t.dns_ms > profile.resolve_normal_ms]
@@ -336,31 +333,31 @@ class WebTimingCheck:
         slow_tls = [t for t in ok_list if t.tls_ms is not None and t.tls_ms > TLS_SLOW_MS]
 
         if not ok_list:
-            # 已有证书错误时不再补一句"全部无法访问"：两者结论互相打架。
+            # Do not replace specific certificate evidence with a general access claim.
             if not cert_err:
                 severity = _worse(severity, Severity.CRITICAL)
-                problems.append("所有测试网页都无法访问")
-                advice.append("先确认能否 ping 通外网 IP：能通则问题在应用层，不通则检查物理链路")
+                problems.append(translate("check.web_timing.no_sample"))
+                advice.append(translate("check.web_timing.no_sample_advice"))
         else:
             if slow_ttfb:
                 severity = _worse(severity, Severity.WARN)
-                problems.append(f"首字节响应慢（{slow_ttfb[0].ttfb_ms:.0f}ms），站点侧或链路拥塞")
-                advice.append("目标站点响应慢，不是本地网络问题；可换个网站对比确认")
+                problems.append(translate("check.web_timing.ttfb_problem", ms=f"{slow_ttfb[0].ttfb_ms:.0f}"))
+                advice.append(translate("check.web_timing.ttfb_advice"))
             if slow_dns:
                 severity = _worse(severity, Severity.WARN)
-                problems.append(f"DNS 解析慢（{slow_dns[0].dns_ms:.0f}ms）")
-                advice.append("切换到更快的公共 DNS 可改善")
+                problems.append(translate("check.web_timing.dns_problem", ms=f"{slow_dns[0].dns_ms:.0f}"))
+                advice.append(translate("check.web_timing.dns_advice"))
             if slow_tcp:
                 severity = _worse(severity, Severity.WARN)
-                problems.append(f"TCP 建连慢（{slow_tcp[0].tcp_ms:.0f}ms），链路或中间设备可能丢包")
-                advice.append("建连慢通常与链路质量或安全软件拦截有关，可与其它网站对比")
+                problems.append(translate("check.web_timing.tcp_problem", ms=f"{slow_tcp[0].tcp_ms:.0f}"))
+                advice.append(translate("check.web_timing.tcp_advice"))
             if slow_tls:
                 severity = _worse(severity, Severity.WARN)
-                problems.append(f"TLS 握手慢（{slow_tls[0].tls_ms:.0f}ms），可能是中间设备干扰")
-                advice.append("TLS 握手慢常见于安全软件扫描流量，可临时关闭对比")
+                problems.append(translate("check.web_timing.tls_problem", ms=f"{slow_tls[0].tls_ms:.0f}"))
+                advice.append(translate("check.web_timing.tls_advice"))
             if failed:
                 severity = _worse(severity, Severity.WARN)
-                problems.append(f"{len(failed)} 个目标无法访问")
+                problems.append(translate("check.web_timing.some_failed", n=len(failed)))
 
         for t in timings:
             host = urlparse(t.url).hostname or t.url
@@ -380,17 +377,13 @@ class WebTimingCheck:
 
         if severity is Severity.OK:
             best = ok_list[0]
-            summary = (f"网页访问正常：DNS {_ms(best.dns_ms)}、"
-                       f"TCP {_ms(best.tcp_ms)}、首字节 {_ms(best.ttfb_ms)}")
+            summary = translate("check.web_timing.sample_ok", dns=_ms(best.dns_ms),
+                                tcp=_ms(best.tcp_ms), ttfb=_ms(best.ttfb_ms))
         else:
-            summary = "；".join(problems)
+            summary = translate("check.web_timing.sample_problems", problems="; ".join(problems))
 
-        actions: list[str] = []
-        if any(t.cert_error for t in timings):
-            actions.append("dns.flush_cache")
-        # 只有慢 DNS 真的成立时才推荐改 DNS：其它层慢（TTFB/TCP/TLS）改 DNS 无效。
-        if slow_dns:
-            actions.append("dns.set_public")
+        # Direct samples cannot establish an intended DNS/proxy policy or
+        # certificate trust configuration. Never default-select repairs here.
 
         return CheckResult(
             check_id=self.check_id,
@@ -401,7 +394,7 @@ class WebTimingCheck:
             detail="\n".join(detail_lines),
             metrics=metrics,
             advice=advice,
-            action_ids=actions,
+            action_ids=[],
             evidence={
                 "targets": [t.url for t in timings],
                 "timings": [
