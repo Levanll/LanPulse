@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Sequence
 
 from .. import platform_win as pw
@@ -63,18 +64,94 @@ def _format_servers(servers: Sequence[str], was_dhcp: bool) -> str:
     return f"{text}（由 DHCP 自动下发）" if was_dhcp else f"{text}（手动配置）"
 
 
-def _read_dns_by_index(if_index: int) -> list[str]:
-    """用 PowerShell 读回某网卡的 IPv4 DNS 列表（verify 专用，必须现读）。"""
-    script = (
-        f"Get-DnsClientServerAddress -InterfaceIndex {int(if_index)} "
-        f"-AddressFamily IPv4 | Select-Object -ExpandProperty ServerAddresses"
-    )
-    data = pw.run_ps_json(script, timeout=25)
-    if isinstance(data, str):
-        return [data] if pw.is_valid_ipv4(data) else []
-    if isinstance(data, list):
-        return [str(x) for x in data if pw.is_valid_ipv4(str(x))]
-    return []
+@dataclass(frozen=True)
+class _DnsTarget:
+    guid: str
+    index: int
+    alias: str
+
+    @classmethod
+    def from_adapter(cls, adapter: pw.AdapterInfo) -> "_DnsTarget":
+        if (type(adapter.interface_guid) is not str or not adapter.interface_guid.strip()
+                or type(adapter.if_index) is not int or adapter.if_index <= 0
+                or type(adapter.name) is not str or not adapter.name.strip()
+                or any(c in adapter.name for c in ('"', "\r", "\n"))
+                or adapter.is_virtual is not False):
+            raise RuntimeError(t("msg.dns_config.target_unconfirmed"))
+        return cls(adapter.interface_guid.casefold(), adapter.if_index, adapter.name)
+
+
+def _confirm_current_target(target: _DnsTarget) -> bool:
+    """Local point-in-time identity check, not an atomic compare-and-write."""
+    try:
+        adapters = pw.collect_adapters()
+        matches = [ad for ad in adapters if
+                   (type(ad.interface_guid) is str and ad.interface_guid.casefold()==target.guid)
+                   or ad.if_index==target.index
+                   or (type(ad.name) is str and ad.name.casefold()==target.alias.casefold())]
+        return len(matches)==1 and _DnsTarget.from_adapter(matches[0])==target
+    except Exception:
+        return False
+
+
+class _TargetedDnsAction(BaseAction):
+    def __init__(self) -> None:
+        self._backup_target: _DnsTarget | None = None
+        self._command_succeeded = False
+
+    def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
+        self._backup_target = None
+        self._command_succeeded = False
+        primary = require_primary(ctx)
+        target = _DnsTarget.from_adapter(primary)
+        servers, was_dhcp = _dns_snapshot(ctx, primary.name)
+        key = f"dns:{primary.interface_guid}"
+        store.capture_state(
+            session, key=key, kind="dns", label=f"{primary.name} 的 DNS 配置",
+            payload={"interface_guid": primary.interface_guid,
+                     "interface_index": primary.if_index, "alias": primary.name,
+                     "servers": servers, "was_dhcp": was_dhcp},
+        )
+        self._backup_target = target
+        return [key]
+
+    def _prepare_apply(self, ctx: Any) -> _DnsTarget:
+        self._command_succeeded = False
+        target = self._backup_target
+        if (target is None or _DnsTarget.from_adapter(require_primary(ctx)) != target
+                or not _confirm_current_target(target)):
+            raise RuntimeError(t("msg.dns_config.target_unconfirmed"))
+        return target
+
+    def _verify_config(self, expected: list[str] | None) -> tuple[bool, str]:
+        target = self._backup_target
+        if target is None or not self._command_succeeded:
+            return False, t("msg.dns_config.verify_unconfirmed")
+        # Preserve one short retry for an explicitly recognized static mismatch.
+        # Never retry a failed identity/read/parse or reassign to a different adapter.
+        for attempt in range(2 if expected is not None else 1):
+            if not _confirm_current_target(target):
+                return False, t("msg.dns_config.target_unconfirmed")
+            try:
+                servers, dhcp = read_dns_config(target.alias, strict_source=True, reject_duplicates=True)
+            except Exception:
+                return False, t("msg.dns_config.verify_unconfirmed")
+            if (type(servers) is not list or any(type(v) is not str or not pw.is_valid_ipv4(v) for v in servers)
+                    or len(set(servers)) != len(servers) or type(dhcp) is not bool):
+                return False, t("msg.dns_config.verify_unconfirmed")
+            matched = dhcp is True if expected is None else dhcp is False and servers == expected
+            if matched:
+                # Bracket a successful read with identity observations; non-atomic.
+                if not _confirm_current_target(target):
+                    return False, t("msg.dns_config.target_unconfirmed")
+                if expected is None:
+                    return True, t("msg.dns_config.auto_confirmed" if servers else "msg.dns_config.auto_empty")
+                return True, t("msg.dns_config.static_confirmed")
+            if expected is not None and attempt == 0:
+                import time
+
+                time.sleep(1.0)
+        return False, t("msg.dns_config.mismatch")
 
 
 # --------------------------------------------------------------------------- #
@@ -149,7 +226,7 @@ class DnsFlushCacheAction(BaseAction):
 # dns.set_public
 # --------------------------------------------------------------------------- #
 @register_action("dns.set_public")
-class DnsSetPublicAction(BaseAction):
+class DnsSetPublicAction(_TargetedDnsAction):
     """把当前上网网卡的 DNS 切成公共 DNS。
 
     servers 必须可由调用方覆盖：不同地区、不同运营商对公共 DNS 的连通性差异很大，
@@ -159,6 +236,7 @@ class DnsSetPublicAction(BaseAction):
     action_id = "dns.set_public"
 
     def __init__(self, servers: Sequence[str] | None = None) -> None:
+        super().__init__()
         self.servers = _validate_servers(list(servers) if servers else list(DEFAULT_PUBLIC_DNS))
 
     def available(self, ctx: Any) -> tuple[bool, str]:
@@ -176,53 +254,20 @@ class DnsSetPublicAction(BaseAction):
             note="原 DNS 配置会完整备份，可在备份页一键还原；IPv6 DNS 不受影响",
         )
 
-    def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
-        primary = require_primary(ctx)
-        servers, was_dhcp = _dns_snapshot(ctx, primary.name)
-        key = f"dns:{primary.interface_guid}"
-        store.capture_state(
-            session,
-            key=key,
-            kind="dns",
-            label=f"{primary.name} 的 DNS 配置",
-            payload={
-                "interface_guid": primary.interface_guid,
-                "interface_index": primary.if_index,
-                "alias": primary.name,
-                "servers": servers,
-                # 回滚时"原本是 DHCP"和"原本是静态列表"走不同命令，这个字段不能省
-                "was_dhcp": was_dhcp,
-            },
-        )
-        return [key]
-
     def apply(self, ctx: Any) -> ActionResult:
-        primary = require_primary(ctx)
+        target = self._prepare_apply(ctx)
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        out = netsh_dns_static(primary.name, self.servers)
+        out = netsh_dns_static(target.alias, self.servers)
+        self._command_succeeded = True
         result.finished_at = pw.now()
-        result.message = f"已将「{primary.name}」的 DNS 设置为 {'、'.join(self.servers)}"
+        result.message = t("msg.dns_config.command_static")
         if out:
             result.detail.extend(line for line in out.splitlines() if line.strip())
         return result
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
-        primary = require_primary(ctx)
-        expected = set(self.servers)
-        last: list[str] = []
-        # DNS 设置是异步生效的（DNS 客户端服务的注册有短暂延迟），给两次机会
-        for attempt in range(2):
-            last = _read_dns_by_index(primary.if_index)
-            if set(last) == expected:
-                return True, f"读回 DNS 为 {'、'.join(last)}，与目标一致"
-            if attempt == 0:
-                import time
-
-                time.sleep(1.0)
-        return False, (
-            f"读回 DNS 为 {'、'.join(last) or '空'}，与目标 {'、'.join(self.servers)} 不一致"
-        )
+        return self._verify_config(self.servers)
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
         from .rollback import rollback_items_of_kind
@@ -235,7 +280,7 @@ class DnsSetPublicAction(BaseAction):
 # dns.restore_dhcp
 # --------------------------------------------------------------------------- #
 @register_action("dns.restore_dhcp")
-class DnsRestoreDhcpAction(BaseAction):
+class DnsRestoreDhcpAction(_TargetedDnsAction):
     """把 DNS 退回 DHCP 自动下发。
 
     公司 / 校园网常要求使用内网 DNS，此时手工设的公共 DNS 会导致内网域名解析失败，
@@ -258,45 +303,20 @@ class DnsRestoreDhcpAction(BaseAction):
             note="原 DNS 配置会完整备份；若当前已是自动获取，执行后无变化",
         )
 
-    def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
-        primary = require_primary(ctx)
-        servers, was_dhcp = _dns_snapshot(ctx, primary.name)
-        key = f"dns:{primary.interface_guid}"
-        store.capture_state(
-            session,
-            key=key,
-            kind="dns",
-            label=f"{primary.name} 的 DNS 配置",
-            payload={
-                "interface_guid": primary.interface_guid,
-                "interface_index": primary.if_index,
-                "alias": primary.name,
-                "servers": servers,
-                "was_dhcp": was_dhcp,
-            },
-        )
-        return [key]
-
     def apply(self, ctx: Any) -> ActionResult:
-        primary = require_primary(ctx)
+        target = self._prepare_apply(ctx)
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        out = netsh_dns_dhcp(primary.name)
+        out = netsh_dns_dhcp(target.alias)
+        self._command_succeeded = True
         result.finished_at = pw.now()
-        result.message = f"「{primary.name}」的 DNS 已改为自动获取"
+        result.message = t("msg.dns_config.command_auto")
         if out:
             result.detail.extend(line for line in out.splitlines() if line.strip())
         return result
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
-        primary = require_primary(ctx)
-        _, was_dhcp = read_dns_config(primary.name)
-        if was_dhcp:
-            return True, "已确认为 DHCP 自动获取"
-        servers = _read_dns_by_index(primary.if_index)
-        if not servers:
-            return True, "配置源已切换为自动获取（当前未下发服务器）"
-        return False, f"仍为手动配置：{'、'.join(servers)}"
+        return self._verify_config(None)
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
         from .rollback import rollback_items_of_kind

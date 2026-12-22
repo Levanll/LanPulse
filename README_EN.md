@@ -166,6 +166,8 @@ To isolate a possible local HOSTS mapping, the HOSTS page can find one exact ASC
 
 After a repair or settings change, a new checkup can show per-check severity changes and exclusion reasons on the report page when recorded settings and privileges match. Missing, failed, skipped, duplicate and invalid results are not comparable. This uses fixed check IDs without preserving earlier report contents, adding network probes or changing exported fields. Matching settings do not prove the same network or route, or that a repair worked. See [Microsoft wireless troubleshooting baseline guidance](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/wireless-network-connectivity-issues-troubleshooting).
 
+When changing public IPv4 DNS or restoring automatic configuration, verify the local target against the backup adapter identifiers and strictly read back configuration source and ordered static addresses. An unconfirmed read is not reported as verified; the original backup is retained for user-directed rollback. Configuration readback does not establish name resolution or Internet reachability, and adapter identity observations are not atomic. Additional local snapshots may increase repair time.
+
 ### Root cause analysis · several anomalies, one plain-language finding
 
 Seeing "gateway anomaly + slow DNS + MTU mismatch" leaves a user with no idea what to fix first, or whether these share a cause.
