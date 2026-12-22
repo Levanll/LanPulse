@@ -1,7 +1,7 @@
 {
-  "version": "1.7.0",
+  "version": "1.7.1",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "新增「Windows 显示未联网」场景，面向网络图标异常、网页可用但部分应用提示离线的问题。网卡检测读取 Windows 已报告的 IPv4/IPv6 配置文件连通状态，与独立实测分开；读取失败或状态不明确就显示不确定，不额外发起联网探测，不据此扣分或自动修复。修复页说明备份失败不会执行修复；回滚仅尝试恢复已记录且支持的设置，协议栈重置重启后不能完全撤销。",
-  "notes_en": "Added a Windows says offline scenario for incorrect network icons and apps reporting offline while websites still work. Adapter checks show Windows-reported IPv4/IPv6 profile connectivity separately from independent measurements. Missing or ambiguous status is shown as uncertain; no additional network probes, score deductions or automatic repairs are triggered by this observation. The repair page explains that failed backup prevents fixes, rollback can only attempt supported recorded settings, and protocol stack resets cannot be fully undone after restart.",
+  "notes_zh": "新增场景页「查看近期 Wi-Fi 连接记录」，适合偶发断网、来不及启动体检的情况。仅在手动点击时读取本机 Windows 最近 24 小时的无线局域网连接事件。按最近 1 小时、1–6 小时、6–24 小时汇总连接成功、连接失败和断开记录，最多统计 200 条匹配记录；主动断开也会计入，缺少记录不能证明网络稳定。仅在页面暂时显示汇总，不读取或显示事件正文，不写入报告、导出或审计，不发起联网探测、不改变评分或执行修复。",
+  "notes_en": "Added View recent Wi-Fi connection records to the scenario page for intermittent dropouts that end before a checkup can be started. Reads the past 24 hours of local Windows wireless connection events only when explicitly requested. Counts successful connections, connection failures and disconnections across the past hour, 1–6 hours and 6–24 hours, up to 200 matching records. Intentional disconnections can be counted; missing records do not establish network stability. The aggregated counts are shown temporarily on the page only. No event message is read or displayed; no report, export or audit entry is written, no network probe is triggered, and scoring and repair behavior are unchanged.",
   "mandatory": false
 }
