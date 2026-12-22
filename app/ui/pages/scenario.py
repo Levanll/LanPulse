@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from core.i18n import t
 from core.destination_lookup import LookupResult
+from core.lan_route_hint import RouteHint, display_lines as lan_route_lines, valid_hint as valid_lan_route
 from core.portal_hint import PortalHint
 from core.connection_observation import Observation, display_lines as observation_lines, valid_observation
 from core.wlan_history import display_lines, validate_result
@@ -102,6 +103,8 @@ class ScenarioPage(QWidget):
     wlan_history_requested = Signal()
     wifi_availability_requested = Signal()
     destination_requested = Signal(str)
+    lan_route_requested = Signal(str)
+    lan_route_cancel_requested = Signal()
     observation_requested = Signal()
     observation_stop_requested = Signal()
     portal_hint_requested = Signal()
@@ -121,6 +124,9 @@ class ScenarioPage(QWidget):
         self._destination_loading = False
         self._destination_owner = None
         self._destination_allowed = True
+        self._lan_route_owner = None
+        self._lan_route_result: RouteHint | None = None
+        self._lan_route_state = "idle"
         self._observation_result = None
         self._observation_state = 'idle'
         self._portal_hint_result = None
@@ -251,6 +257,28 @@ class ScenarioPage(QWidget):
         self.destination_result.setWordWrap(True)
         self.destination_result.setTextFormat(Qt.TextFormat.PlainText)
         destination.body.addWidget(self.destination_result)
+        self.lan_route_hint = QLabel("")
+        self.lan_route_hint.setWordWrap(True)
+        destination.body.addWidget(self.lan_route_hint)
+        self.lan_route_input = QLineEdit()
+        self.lan_route_input.textChanged.connect(self._clear_lan_route)
+        destination.body.addWidget(self.lan_route_input)
+        route_buttons = QHBoxLayout()
+        self.btn_lan_route = QPushButton("")
+        self.btn_lan_route.setObjectName("Ghost")
+        self.btn_lan_route.setAutoDefault(False)
+        self.btn_lan_route.clicked.connect(lambda: self.lan_route_requested.emit(self.lan_route_input.text()))
+        route_buttons.addWidget(self.btn_lan_route)
+        self.btn_lan_route_cancel = QPushButton("")
+        self.btn_lan_route_cancel.setObjectName("Ghost")
+        self.btn_lan_route_cancel.setAutoDefault(False)
+        self.btn_lan_route_cancel.clicked.connect(self.lan_route_cancel_requested.emit)
+        route_buttons.addWidget(self.btn_lan_route_cancel)
+        destination.body.addLayout(route_buttons)
+        self.lan_route_result = QLabel("")
+        self.lan_route_result.setWordWrap(True)
+        self.lan_route_result.setTextFormat(Qt.TextFormat.PlainText)
+        destination.body.addWidget(self.lan_route_result)
         lay.addWidget(destination)
 
         profiles = Panel()
@@ -376,6 +404,44 @@ class ScenarioPage(QWidget):
             text = ""
         self.observation_result.setText(text)
         self.observation_result.setVisible(bool(text))
+
+    def _clear_lan_route(self) -> None:
+        self._lan_route_owner = None
+        self._lan_route_result = None
+        self._render_lan_route()
+
+    def begin_lan_route(self, target: str) -> None:
+        self._lan_route_owner = target
+        self._lan_route_result = None
+        self._lan_route_state = "running"
+        self._render_lan_route()
+
+    def stop_lan_route(self) -> None:
+        self._lan_route_owner = None
+        self._lan_route_state = "stopping"
+        self._render_lan_route()
+
+    def finish_lan_route(self, result: RouteHint | None) -> None:
+        owned = (self._lan_route_owner is not None and self._lan_route_owner == self.lan_route_input.text())
+        self._lan_route_result = ((result if valid_lan_route(result) else RouteHint())
+                                  if owned and result is not None else None)
+        self._lan_route_owner = None
+        self._lan_route_state = "idle"
+        self._render_lan_route()
+
+    def _render_lan_route(self) -> None:
+        state = self._lan_route_state
+        self.lan_route_input.setEnabled(state == "idle")
+        self.btn_lan_route.setEnabled(state == "idle")
+        self.btn_lan_route_cancel.setEnabled(state == "running")
+        if state != "idle":
+            text = t("lan_route." + state)
+        elif self._lan_route_result is not None:
+            text = "\n".join(lan_route_lines(self._lan_route_result))
+        else:
+            text = ""
+        self.lan_route_result.setText(text)
+        self.lan_route_result.setVisible(bool(text))
 
     def _clear_destination(self) -> None:
         self._destination_owner = None
@@ -526,6 +592,12 @@ class ScenarioPage(QWidget):
         self.destination_input.setPlaceholderText(t("destination.input"))
         self.btn_destination.setText(t("destination.button"))
         self._render_destination()
+        self.lan_route_hint.setText(t("lan_route.hint"))
+        self.lan_route_input.setAccessibleName(t("lan_route.input"))
+        self.lan_route_input.setPlaceholderText(t("lan_route.input"))
+        self.btn_lan_route.setText(t("lan_route.button"))
+        self.btn_lan_route_cancel.setText(t("lan_route.cancel"))
+        self._render_lan_route()
         self.wlan_history_hint.setText(t("wlan_history.hint"))
         self.btn_wlan_history.setText(t("wlan_history.button"))
         self._render_wlan_history()
