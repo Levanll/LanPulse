@@ -877,6 +877,10 @@ class MainWindow(QMainWindow):
         self.switch_page(self.PAGE_REPAIR)
         self.pt.start()
 
+        hosts_mutation = not dry_run and any(
+            aid in ("hosts.clean_bad_lines", "hosts.restore_default") for aid in ids)
+        if hosts_mutation:
+            self.hosts_page.begin_lookup_mutation()
         ok = self._runner.run(
             self._task_repair, cancellable=False,
             ids=list(ids),
@@ -886,6 +890,8 @@ class MainWindow(QMainWindow):
             params=dict(params) if params else None,
         )
         if not ok:
+            if hosts_mutation:
+                self.hosts_page.finish_lookup_mutation()
             self._pending_kind = ""
             self.repair_page.set_running(False)
             self.pt.stop()
@@ -929,7 +935,12 @@ class MainWindow(QMainWindow):
         self._submit_write(self._task_manual_backup, ctx=self.state.create_context())
 
     def _submit_write(self, task, **kwargs) -> None:
+        hosts_mutation = self._pending_kind in ("rollback", "hosts_save")
+        if hosts_mutation:
+            self.hosts_page.begin_lookup_mutation()
         if not self._runner.run(task, cancellable=False, **kwargs):
+            if hosts_mutation:
+                self.hosts_page.finish_lookup_mutation()
             self._pending_kind = ""
             self.pt.stop()
             self._set_status("任务未启动")
@@ -1026,6 +1037,8 @@ class MainWindow(QMainWindow):
 
     def _dispatch_task_done(self, value) -> None:
         kind, self._pending_kind = self._pending_kind, ""
+        if kind in ("repair", "rollback", "hosts_save"):
+            self.hosts_page.finish_lookup_mutation()
         if kind == "portal_hint":
             cancel, self._portal_hint_cancel = self._portal_hint_cancel, None
             result = value if isinstance(value, PortalHint) else PortalHint.UNAVAILABLE
@@ -1112,6 +1125,8 @@ class MainWindow(QMainWindow):
 
     def _on_task_cancelled(self) -> None:
         kind, self._pending_kind = self._pending_kind, ""
+        if kind in ("repair", "rollback", "hosts_save"):
+            self.hosts_page.finish_lookup_mutation()
         self.pt.stop()
         if kind == "portal_hint":
             if self._portal_hint_cancel is not None:
@@ -1147,6 +1162,8 @@ class MainWindow(QMainWindow):
 
     def _dispatch_task_failed(self, msg: str) -> None:
         kind, self._pending_kind = self._pending_kind, ""
+        if kind in ("repair", "rollback", "hosts_save"):
+            self.hosts_page.finish_lookup_mutation()
         if kind == "portal_hint":
             cancel, self._portal_hint_cancel = self._portal_hint_cancel, None
             result = None if self._closing or cancel is None else (
