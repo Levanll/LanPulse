@@ -1,0 +1,225 @@
+"""Synthetic local WLAN history tests; never read runner event logs."""
+from types import SimpleNamespace
+from unittest.mock import Mock
+import base64
+import json
+import re
+import subprocess
+
+import pytest
+
+from app import i18n_en, i18n_zh
+from core import i18n, platform_win as pw, wlan_history as wh
+
+
+def _row(connected=0, failed=0, disconnected=0):
+    return {"connected": connected, "failed": failed, "disconnected": disconnected}
+
+
+def _ok(rows=None, limited=False):
+    return {"state": "ok", "buckets": rows if rows is not None else [_row() for _ in range(3)],
+            "limited": limited}
+
+
+def test_read_only_aggregate_roundtrip(monkeypatch):
+    valid = [
+        _ok(), _ok([_row(1, 2, 3), _row(4), _row(0, 0, 6)]),
+        _ok([_row(200), _row(), _row()]), _ok([_row(), _row(200), _row()], True),
+        {"state": "missing"}, {"state": "disabled"}, {"state": "unavailable"},
+    ]
+    calls = []
+
+    def fake(script, *, timeout, require_output):
+        calls.append(script)
+        assert timeout == 5.0 and require_output is True
+        assert "Microsoft-Windows-WLAN-AutoConfig/Operational" in script
+        assert "EventID=8001 or EventID=8002 or EventID=8003" in script
+        assert "Get-WinEvent" not in script and "FormatDescription" not in script
+        assert ".Message" not in script and ".ToXml" not in script
+        assert ".Properties" not in script and "SSID" not in script
+        assert "TimeCreated" in script and "$n -le 200" in script
+        return current
+
+    monkeypatch.setattr(pw, "run_ps_json", fake)
+    for current in valid:
+        assert wh.read_wlan_history() == current
+    assert len(calls) == len(valid)
+
+
+def test_invalid_aggregate_is_unavailable():
+    invalid = [
+        None, [], {}, {"state": "bogus"}, {"state": "missing", "ssid": "private"},
+        _ok([_row(), _row()]), _ok([_row(), _row(), {"connected": 1}]),
+        _ok([_row(-1), _row(), _row()]), _ok([_row(True), _row(), _row()]),
+        _ok([_row("1"), _row(), _row()]), _ok([_row(201), _row(), _row()]),
+        _ok([_row(100), _row(101), _row()]), _ok([_row(199), _row(), _row()], True),
+        _ok([_row(), _row(), _row()], 1),
+        {"state": "ok", "limited": False, "buckets": [_row(), _row(), dict(_row(), SSID="private")]},
+    ]
+    for bad in invalid:
+        assert wh.validate_result(bad) == {"state": "unavailable"}
+
+
+def test_read_error_is_sanitized(monkeypatch):
+    def denied(*args, **kwargs):
+        raise pw.PowerShellJSONError("private output sentinel")
+    monkeypatch.setattr(pw, "run_ps_json", denied)
+    assert wh.read_wlan_history() == {"state": "unavailable"}
+
+
+@pytest.mark.skipif(not pw.IS_WINDOWS, reason="Windows PowerShell syntax validation")
+def test_windows_powershell_source_parse_and_synthetic_buckets(monkeypatch):
+    captured = []
+
+    def capture(script, *, timeout, merge_stderr):
+        assert timeout == 5.0 and merge_stderr is False
+        captured.append(pw._PS_PREFIX + script)
+        return 0, json.dumps(_ok())
+
+    monkeypatch.setattr(pw, "run_ps", capture)
+    assert wh.read_wlan_history() == _ok()
+    assert len(captured) == 1
+    payload = base64.b64encode(captured[0].encode("utf-8")).decode("ascii")
+    parser = (
+        "$src=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + payload + "'));"
+        "$tokens=$null;$errors=$null;"
+        "[void][System.Management.Automation.Language.Parser]::ParseInput($src,[ref]$tokens,[ref]$errors);"
+        "if($errors.Count -ne 0){exit 1};exit 0"
+    )
+    exe = pw._powershell_exe()
+    assert exe, "Windows PowerShell is required"
+    # ParseInput does not execute the collector or open any event logs.
+    result = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", parser],
+                            capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, "PowerShell parser rejected the production wrapper"
+    # Execute only the fixed pure numeric bucket helper with synthetic ages.
+    helper = re.search(r"(?ms)^    (function Get-WlanBucket\(\[double\]\$age\) \{.*?^    \})",
+                       wh._WLAN_HISTORY_PS).group(1)
+    assert helper == (
+        "function Get-WlanBucket([double]$age) {\n"
+        "        if ($age -lt 0 -or $age -gt 24) { throw 'Unexpected event time' }\n"
+        "        if ($age -lt 1) { 0 } elseif ($age -lt 6) { 1 } else { 2 }\n"
+        "    }"
+    )
+    test = (
+        "$ErrorActionPreference='Stop';" + helper + "\n"
+        "$values=@(0,0.999999,1,5.999999,6,24);"
+        "$actual=@($values|ForEach-Object{Get-WlanBucket $_});"
+        "if(($actual -join ',') -ne '0,0,1,1,2,2'){exit 1};"
+        "foreach($bad in @(-0.01,24.01)){$rejected=$false;"
+        "try{Get-WlanBucket $bad | Out-Null}catch{$rejected=$true};"
+        "if(-not $rejected){exit 1}};exit 0"
+    )
+    result = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", test],
+                            capture_output=True, text=True, timeout=15)
+    assert result.returncode == 0, "Synthetic time-band boundaries failed"
+
+
+def test_local_history_button_is_explicit_and_result_is_transient():
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QSignalSpy, QTest
+    from PySide6.QtWidgets import QApplication, QScrollArea
+    from app.ui.pages.scenario import ScenarioPage
+
+    app = QApplication.instance() or QApplication(["wlan-history", "-platform", "offscreen"])
+    i18n.register_all({"zh": i18n_zh.CATALOG, "en": i18n_en.CATALOG})
+    original = i18n.get_language()
+    page = None
+    try:
+        i18n.set_language("en")
+        sentinel = object()
+        state = SimpleNamespace(report=sentinel)
+        page = ScenarioPage(state)
+        page.resize(1100, 760)
+        page.show()
+        app.processEvents()
+        history = QSignalSpy(page.wlan_history_requested)
+        scenario = QSignalSpy(page.scenario_chosen)
+        assert history.count() == 0 and page.wlan_history_result.isHidden()
+        page.findChild(QScrollArea).ensureWidgetVisible(page.btn_wlan_history)
+        QTest.mouseClick(page.btn_wlan_history, Qt.MouseButton.LeftButton)
+        assert history.count() == 1 and scenario.count() == 0
+        page.begin_wlan_history()
+        assert not page.btn_wlan_history.isEnabled()
+        assert page.wlan_history_result.text() == i18n.t("wlan_history.reading")
+        QTest.mouseClick(page.btn_wlan_history, Qt.MouseButton.LeftButton)
+        assert history.count() == 1
+        result = _ok([_row(1, 2, 3), _row(4, 5, 6), _row(7, 8, 9)])
+        page.finish_wlan_history(result)
+        for lang in ("zh", "en"):
+            i18n.set_language(lang)
+            page.retranslate()
+            assert page.wlan_history_result.text() == "\n".join(wh.display_lines(result))
+            assert page.btn_wlan_history.text() == i18n.t("wlan_history.button")
+            assert page.btn_wlan_history.isEnabled()
+        for result in (_ok(), {"state": "disabled"}, {"state": "missing"}, {"state": "unavailable"},
+                       _ok([_row(200), _row(), _row()], True)):
+            page.begin_wlan_history()
+            assert page.wlan_history_result.text() == i18n.t("wlan_history.reading")
+            page.finish_wlan_history(result)
+            assert page.wlan_history_result.text() == "\n".join(wh.display_lines(result))
+        page.begin_wlan_history()
+        page.finish_wlan_history(None)
+        assert page.wlan_history_result.isHidden()
+        assert page.btn_wlan_history.isEnabled()
+        assert state.report is sentinel
+        assert history.count() == 1 and scenario.count() == 0
+    finally:
+        if page is not None:
+            page.close()
+            page.deleteLater()
+        i18n.set_language(original)
+        app.processEvents()
+
+
+def test_main_window_uses_shared_runner_without_touching_report():
+    from app.ui import main_window as mw
+
+    page = Mock()
+    runner = Mock(busy=False)
+    runner.run.return_value = True
+    sentinel = object()
+    window = SimpleNamespace(_closing=False, _runner=runner, _pending_kind="",
+                             scenario_page=page, state=SimpleNamespace(report=sentinel),
+                             toast=Mock(), pt=Mock(), _flush_pending_update_check=Mock())
+    runner.busy = True
+    window._pending_kind = "repair"
+    mw.MainWindow._on_wlan_history_requested(window)
+    assert window._pending_kind == "repair" and runner.run.call_count == 0
+    page.begin_wlan_history.assert_not_called()
+    window.toast.show_message.assert_called_once_with(i18n.t("wlan_history.busy"))
+    runner.busy = False
+    window._pending_kind = ""
+    mw.MainWindow._on_wlan_history_requested(window)
+    assert window._pending_kind == "wlan_history"
+    runner.run.assert_called_once_with(mw.read_wlan_history)
+    page.begin_wlan_history.assert_called_once_with()
+    runner.busy = True
+    mw.MainWindow._on_wlan_history_requested(window)
+    assert runner.run.call_count == 1 and window._pending_kind == "wlan_history"
+    mw.MainWindow._dispatch_task_done(window, _ok())
+    page.finish_wlan_history.assert_called_once_with(_ok())
+    assert window._pending_kind == ""
+    runner.busy = False
+    runner.run.return_value = False
+    mw.MainWindow._on_wlan_history_requested(window)
+    assert window._pending_kind == ""
+    page.finish_wlan_history.assert_called_with({"state": "unavailable"})
+    window._pending_kind = "wlan_history"
+    mw.MainWindow._dispatch_task_failed(window, "private output sentinel")
+    page.finish_wlan_history.assert_called_with({"state": "unavailable"})
+    window._pending_kind = "wlan_history"
+    mw.MainWindow._on_task_cancelled(window)
+    page.finish_wlan_history.assert_called_with(None)
+    assert window._pending_kind == ""
+    assert window.state.report is sentinel
+    window._pending_kind = "update"
+    window._on_update_found = Mock()
+    before = page.finish_wlan_history.call_count
+    mw.MainWindow._dispatch_task_done(window, _ok())
+    assert page.finish_wlan_history.call_count == before
+    window._on_update_found.assert_called_once_with(_ok())
+    window._closing = True
+    before = runner.run.call_count
+    mw.MainWindow._on_wlan_history_requested(window)
+    assert runner.run.call_count == before

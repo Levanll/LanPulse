@@ -21,6 +21,7 @@ from core import platform_win as pw
 from core import i18n
 from core import update as update_mod
 from core.context import DiagnosticContext
+from core.wlan_history import read_wlan_history
 from core.branding import NAME, NAME_ZH, VERSION
 from core.i18n import t
 from core.scenarios import checks_for, get_scenario
@@ -326,6 +327,7 @@ class MainWindow(QMainWindow):
         self.settings_page.request_open_data_dir.connect(self._open_data_dir)
 
         self.scenario_page.scenario_chosen.connect(self._on_scenario_chosen)
+        self.scenario_page.wlan_history_requested.connect(self._on_wlan_history_requested)
         self.scenario_page.diagnostics_requested.connect(
             lambda: self.switch_page(self.PAGE_DIAGNOSE)
         )
@@ -666,6 +668,16 @@ class MainWindow(QMainWindow):
             self.pt.stop()
             self._set_status("体检未启动")
 
+    def _on_wlan_history_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("wlan_history.busy"))
+            return
+        self._pending_kind = "wlan_history"
+        self.scenario_page.begin_wlan_history()
+        if not self._runner.run(read_wlan_history):
+            self._pending_kind = ""
+            self.scenario_page.finish_wlan_history({"state": "unavailable"})
+
     def _on_scenario_chosen(self, scenario_id: str) -> None:
         """已提交的体检和场景绑定，不接受运行中改写场景。"""
         if self._closing or self._runner.busy:
@@ -923,6 +935,9 @@ class MainWindow(QMainWindow):
 
     def _dispatch_task_done(self, value) -> None:
         kind, self._pending_kind = self._pending_kind, ""
+        if kind == "wlan_history":
+            self.scenario_page.finish_wlan_history(value)
+            return
 
         if kind == "scan":
             self.dashboard.set_busy(False)
@@ -982,6 +997,8 @@ class MainWindow(QMainWindow):
     def _on_task_cancelled(self) -> None:
         kind, self._pending_kind = self._pending_kind, ""
         self.pt.stop()
+        if kind == "wlan_history":
+            self.scenario_page.finish_wlan_history(None)
         if kind == "scan":
             self._scan_context = None
             self._scan_scenario = None
@@ -1003,6 +1020,9 @@ class MainWindow(QMainWindow):
 
     def _dispatch_task_failed(self, msg: str) -> None:
         kind, self._pending_kind = self._pending_kind, ""
+        if kind == "wlan_history":
+            self.scenario_page.finish_wlan_history({"state": "unavailable"})
+            return
         # 更新检查失败一律静默：诊断工具不该因为自己连不上更新服务器
         # 而给用户报错，那既无意义又制造焦虑。
         if kind == "update":
