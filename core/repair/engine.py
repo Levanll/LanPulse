@@ -168,6 +168,16 @@ class RollbackReport:
         }
 
 
+def _dhcp_only_receipt(report: RepairReport) -> bool:
+    ran = [result for result in report.results if result.state is not ActionState.SKIPPED]
+    return bool(ran) and all(result.action_id == "adapter.renew_dhcp" for result in ran)
+
+
+def _has_dhcp_receipt(report: RepairReport) -> bool:
+    return any(result.action_id == "adapter.renew_dhcp" and result.state is not ActionState.SKIPPED
+               for result in report.results)
+
+
 def repair_summary_lines(report: RepairReport) -> list[str]:
     """把修复结果组织成给人看的几行文字。
 
@@ -194,11 +204,20 @@ def repair_summary_lines(report: RepairReport) -> list[str]:
            for r in report.results):
         # A cache-only session contains no restorable cache entries. For a
         # mixed session the engine's hint describes only recorded items.
-        lines.extend(["", report.rollback_hint or t("msg.dns_flush.summary_fallback")])
+        hint = report.rollback_hint or t("msg.dns_flush.summary_fallback")
+        caveat = t("msg.renew.mixed_caveat")
+        lines.extend(["", hint])
+        if _has_dhcp_receipt(report) and caveat not in hint:
+            lines.append(caveat)
+        return lines
+    if _dhcp_only_receipt(report):
+        lines.extend(["", t("msg.renew.receipt", session=report.session_id)])
         return lines
     if report.partial:
         lines.append("")
         lines.append("⚠ 部分动作未成功，建议到「备份与回滚」回滚本次会话。")
+    if _has_dhcp_receipt(report):
+        lines.append(t("msg.renew.mixed_caveat"))
     lines.append("")
     lines.append(f"备份会话：{report.session_id}")
     return lines
@@ -562,6 +581,8 @@ class RepairEngine:
             key = ("msg.dns_flush.summary_with_items" if session.items
                    else "msg.dns_flush.summary_no_items")
             report.rollback_hint = t(key, session=session.session_id)
+        elif _dhcp_only_receipt(report):
+            report.rollback_hint = t("msg.renew.receipt", session=session.session_id)
         elif report.partial:
             report.rollback_hint = (
                 f"本轮有 {failures} 个动作未能完成或校验未通过，"
@@ -575,6 +596,8 @@ class RepairEngine:
                 f"全部动作已完成并通过校验。若需撤销，可回滚备份会话 "
                 f"{session.session_id}（路径：{session.path}）"
             )
+        if _has_dhcp_receipt(report) and not _dhcp_only_receipt(report):
+            report.rollback_hint += "\n" + t("msg.renew.mixed_caveat")
         return report
 
     @staticmethod

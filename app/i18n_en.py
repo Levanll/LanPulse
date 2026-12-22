@@ -1324,7 +1324,7 @@ CATALOG: dict[str, str] = {
     "action.proxy.restore_auto.description": "Disable only the WinINET manual proxy. Keep its address, "
                                              "WinHTTP, PAC and automatic detection settings.",
     "action.adapter.renew_dhcp.title": "Reacquire IP address (DHCP renewal)",
-    "action.adapter.renew_dhcp.description": "DHCP only. Renewal interrupts connectivity and cannot guarantee the original IP address.",
+    "action.adapter.renew_dhcp.description": "DHCP only. Renewal may interrupt connectivity and cannot guarantee the original IP; the backup records the old address and gateway, but rollback cannot automatically restore the DHCP lease. Address-layer verification does not test Internet reachability.",
     "action.adapter.reset_stack.title": "Reset Winsock and the TCP/IP stack",
     "action.adapter.reset_stack.description": "netsh winsock reset clears third-party network filter "
                                               "driver registrations (some security suites need "
@@ -1529,8 +1529,7 @@ CATALOG: dict[str, str] = {
     "preview.adapter_renew.source_static": "static or unknown",
     "preview.adapter_renew.after": "Requests an address from the DHCP server again; the resulting "
                                    "IP may differ from the current one",
-    "preview.adapter_renew.note": "The network drops for about 3-10 seconds, which is expected; the "
-                                  "old address and gateway are fully backed up",
+    "preview.adapter_renew.note": "The connection may temporarily drop; recovery time depends on your network. The backup records the original address and gateway, but cannot automatically restore a DHCP lease. Verification is limited to address state, not Internet reachability.",
     "label.ip_lease": "IP lease information of {adapter}",
     "detail.ipconfig_rc": "ipconfig /{command} \"{alias}\" -> exit code {rc}",
     "detail.release_warn": "Warning: release returned {rc}; continuing with renew (some adapters "
@@ -1541,20 +1540,24 @@ CATALOG: dict[str, str] = {
                         "DHCP service",
     "msg.renew_adapter_missing": "Cannot locate the adapter after reacquiring an address",
     "err.renew_adapter_missing": "No adapter found by GUID {guid} or alias {alias}",
-    "msg.renew_no_ip": "The network came back, but the adapter still has no IPv4 address",
-    "err.renew_no_ip": "renew succeeded but the adapter has no IPv4 address; check whether DHCP is "
-                       "enabled on the router",
-    "msg.renew_apipa": "Still a 169.254 invalid address after renewal; DHCP did not respond",
+    "msg.renew_no_ip": "Renewal command completed, but no IPv4 address was observed on the selected adapter.",
+    "err.renew_no_ip": "No IPv4 address observed after renewal; check the router's DHCP settings and connection.",
+    "msg.renew_apipa": "An address beginning with 169.254 was still observed after renewal; no usable non-link-local IPv4 was confirmed.",
     "err.renew_apipa": "Current address {ip}; check the router's DHCP service and the cable "
                        "connection",
-    "msg.renew_done": "The network is back and the IP changed from {old} to {new}; if you still "
-                      "cannot get online, check the router DHCP and gateway configuration",
+    "msg.renew_done": "Renewal command completed; observed IPv4: {old} → {new}. See address-layer verification; Internet reachability was not tested.",
     "detail.new_ip": "New address {ip}/{prefix}, gateway {gateway}",
     "detail.ip_changed": "The address changed; the old address {old} is recorded in the backup",
-    "msg.verify_no_adapter": "No connected adapter found",
+    "msg.verify_no_adapter": "Could not uniquely confirm the original adapter in the current readback.",
     "msg.verify_no_ip": "“{name}” currently has no IPv4 address",
-    "msg.verify_apipa": "“{name}” still has the APIPA address {ip}; DHCP assigned no valid address",
-    "msg.verify_ip_ok": "“{name}” obtained the valid address {ip}, gateway {gateway}",
+    "msg.verify_apipa": "“{name}” still has link-local IPv4 {ip}; no non-link-local IPv4 was confirmed.",
+    "msg.renew_verify_invalid_ipv4": "No canonical non-link-local unicast IPv4 address could be verified for the original adapter.",
+    "msg.renew_verify_state_unknown": "Windows address state could not be confirmed; address-layer verification did not pass. This does not establish an outage.",
+    "msg.renew_verify_tentative": "Windows is still checking the address's uniqueness. Address-layer verification is not yet established.",
+    "msg.renew_verify_nonpreferred": "Windows reports {state}; the address was not verified as Preferred for new connections.",
+    "msg.renew.mixed_caveat": "DHCP renewal verifies address state only; the backup records the old address, but rollback does not automatically restore a DHCP lease.",
+    "msg.renew.receipt": "DHCP renewal verification concerns address state only, not Internet reachability. The backup records the original address; rollback does not automatically restore a DHCP lease. Backup session {session}.",
+    "msg.verify_ip_ok": "Windows reports IPv4 {ip} on “{name}” as Preferred. Address-layer verification passed; Internet reachability was not tested.",
     "preview.adapter_reset.target": "Winsock catalog and IPv4 stack",
     "preview.adapter_reset.before": "Current Winsock LSP registrations and IP stack parameters",
     "preview.adapter_reset.after": "Winsock catalog rebuilt and IP stack parameters reset; "
