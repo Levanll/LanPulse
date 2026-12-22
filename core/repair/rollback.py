@@ -65,7 +65,7 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
         detail = _dispatch(store, session, ctx, item, result)
     except Exception as exc:  # noqa: BLE001 - 逐项容错是刻意设计，但必须记录
         result.state = ActionState.ROLLBACK_FAILED
-        if item.kind == KIND_HOSTS:
+        if item.kind in (KIND_HOSTS, KIND_DNS):
             result.verified = False
         result.message = f"恢复「{item.label}」失败"
         result.error = f"{type(exc).__name__}: {exc}"
@@ -257,36 +257,34 @@ def _rollback_hosts(store, session, item, result: ActionResult) -> str:
 
 
 def _rollback_dns(ctx: Any, item: BackupItem, result: ActionResult) -> str:
-    payload = item.payload or {}
-    alias = payload.get("alias") or ""
-    servers = [str(s) for s in payload.get("servers") or []]
+    from .dns_actions import _resolve_dns_backup_target, _verify_dns_target
+
+    payload = item.payload
+    if type(payload) is not dict:
+        raise ValueError(t("msg.dns_rollback.invalid_backup"))
+    servers = payload.get("servers")
     was_dhcp = payload.get("was_dhcp")
-    if type(was_dhcp) is not bool or any(not pw.is_valid_ipv4(ip) for ip in servers):
-        raise ValueError("DNS 备份模式或地址异常")
-    guid = payload.get("interface_guid") or ""
+    guid = payload.get("interface_guid")
+    if (type(guid) is not str or not guid.strip() or type(was_dhcp) is not bool
+            or type(servers) is not list
+            or any(type(ip) is not str or not pw.is_valid_ipv4(ip) for ip in servers)
+            or len(set(servers)) != len(servers) or (not was_dhcp and not servers)):
+        raise ValueError(t("msg.dns_rollback.invalid_backup"))
 
-    # 网卡可能已被用户改名：优先按 GUID 找到它当前的别名，
-    # 用备份里的旧别名去调 netsh 会因"接口不存在"直接失败。
-    resolved = _current_alias(guid, ctx)
-    if resolved is None:
-        raise RuntimeError(
-            f"未找到 GUID 为 {guid or '（备份中未记录）'} 的网卡，"
-            f"该网卡可能已被禁用或移除，无法恢复其 DNS 配置"
-        )
-    alias = resolved
-
+    # Current alias/index can differ from the historical snapshot. Use a unique
+    # current match of the saved GUID immediately before the existing setter.
+    target = _resolve_dns_backup_target(guid)
     if was_dhcp:
-        netsh_dns_dhcp(alias)
-        result.detail.append(f"原本为 DHCP 自动获取，已恢复：{alias}")
-        return f"「{alias}」的 DNS 已恢复为自动获取"
-    if not servers:
-        raise RuntimeError(
-            f"备份记录了静态 DNS 但服务器列表为空（{item.key}），"
-            f"无法据此恢复；请手工在网卡属性中设置"
-        )
-    netsh_dns_static(alias, servers)
-    result.detail.append(f"原本为静态列表，已恢复：{alias} -> {'、'.join(servers)}")
-    return f"「{alias}」的 DNS 已恢复为 {'、'.join(servers)}"
+        netsh_dns_dhcp(target.alias)
+        expected = None
+    else:
+        netsh_dns_static(target.alias, servers)
+        expected = servers
+    verified, message = _verify_dns_target(target, expected)
+    if not verified:
+        raise RuntimeError(message)
+    result.detail.append(message)
+    return t("msg.dns_rollback.verified")
 
 
 def _current_alias(guid: str, ctx: Any) -> str | None:

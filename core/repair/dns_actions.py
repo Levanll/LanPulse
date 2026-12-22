@@ -81,17 +81,38 @@ class _DnsTarget:
         return cls(adapter.interface_guid.casefold(), adapter.if_index, adapter.name)
 
 
+def _unique_target(target: _DnsTarget, adapters: list[pw.AdapterInfo]) -> bool:
+    matches = [ad for ad in adapters if
+               (type(ad.interface_guid) is str and ad.interface_guid.casefold() == target.guid)
+               or ad.if_index == target.index
+               or (type(ad.name) is str and ad.name.casefold() == target.alias.casefold())]
+    return len(matches) == 1 and _DnsTarget.from_adapter(matches[0]) == target
+
+
 def _confirm_current_target(target: _DnsTarget) -> bool:
     """Local point-in-time identity check, not an atomic compare-and-write."""
     try:
-        adapters = pw.collect_adapters()
-        matches = [ad for ad in adapters if
-                   (type(ad.interface_guid) is str and ad.interface_guid.casefold()==target.guid)
-                   or ad.if_index==target.index
-                   or (type(ad.name) is str and ad.name.casefold()==target.alias.casefold())]
-        return len(matches)==1 and _DnsTarget.from_adapter(matches[0])==target
+        return _unique_target(target, pw.collect_adapters())
     except Exception:
         return False
+
+
+def _resolve_dns_backup_target(guid: str) -> _DnsTarget:
+    """Resolve a historical GUID once to its current, unambiguous identifiers."""
+    try:
+        if type(guid) is not str or not guid.strip():
+            raise ValueError("missing backup GUID")
+        adapters = pw.collect_adapters()
+        matches = [ad for ad in adapters if type(ad.interface_guid) is str
+                   and ad.interface_guid.casefold() == guid.casefold()]
+        if len(matches) != 1:
+            raise ValueError("ambiguous or absent backup GUID")
+        target = _DnsTarget.from_adapter(matches[0])
+        if not _unique_target(target, adapters):
+            raise ValueError("ambiguous current identifiers")
+        return target
+    except Exception:
+        raise RuntimeError(t("msg.dns_config.target_unconfirmed")) from None
 
 
 class _TargetedDnsAction(BaseAction):
@@ -127,31 +148,36 @@ class _TargetedDnsAction(BaseAction):
         target = self._backup_target
         if target is None or not self._command_succeeded:
             return False, t("msg.dns_config.verify_unconfirmed")
-        # Preserve one short retry for an explicitly recognized static mismatch.
-        # Never retry a failed identity/read/parse or reassign to a different adapter.
-        for attempt in range(2 if expected is not None else 1):
+        return _verify_dns_target(target, expected)
+
+
+def _verify_dns_target(target: _DnsTarget, expected: list[str] | None) -> tuple[bool, str]:
+    """Strict readback after an existing DNS setter completes, not reachability."""
+    # Preserve one short retry for an explicitly recognized static mismatch.
+    # Never retry a failed identity/read/parse or reassign to a different adapter.
+    for attempt in range(2 if expected is not None else 1):
+        if not _confirm_current_target(target):
+            return False, t("msg.dns_config.target_unconfirmed")
+        try:
+            servers, dhcp = read_dns_config(target.alias, strict_source=True, reject_duplicates=True)
+        except Exception:
+            return False, t("msg.dns_config.verify_unconfirmed")
+        if (type(servers) is not list or any(type(v) is not str or not pw.is_valid_ipv4(v) for v in servers)
+                or len(set(servers)) != len(servers) or type(dhcp) is not bool):
+            return False, t("msg.dns_config.verify_unconfirmed")
+        matched = dhcp is True if expected is None else dhcp is False and servers == expected
+        if matched:
+            # Bracket a successful read with identity observations; non-atomic.
             if not _confirm_current_target(target):
                 return False, t("msg.dns_config.target_unconfirmed")
-            try:
-                servers, dhcp = read_dns_config(target.alias, strict_source=True, reject_duplicates=True)
-            except Exception:
-                return False, t("msg.dns_config.verify_unconfirmed")
-            if (type(servers) is not list or any(type(v) is not str or not pw.is_valid_ipv4(v) for v in servers)
-                    or len(set(servers)) != len(servers) or type(dhcp) is not bool):
-                return False, t("msg.dns_config.verify_unconfirmed")
-            matched = dhcp is True if expected is None else dhcp is False and servers == expected
-            if matched:
-                # Bracket a successful read with identity observations; non-atomic.
-                if not _confirm_current_target(target):
-                    return False, t("msg.dns_config.target_unconfirmed")
-                if expected is None:
-                    return True, t("msg.dns_config.auto_confirmed" if servers else "msg.dns_config.auto_empty")
-                return True, t("msg.dns_config.static_confirmed")
-            if expected is not None and attempt == 0:
-                import time
+            if expected is None:
+                return True, t("msg.dns_config.auto_confirmed" if servers else "msg.dns_config.auto_empty")
+            return True, t("msg.dns_config.static_confirmed")
+        if expected is not None and attempt == 0:
+            import time
 
-                time.sleep(1.0)
-        return False, t("msg.dns_config.mismatch")
+            time.sleep(1.0)
+    return False, t("msg.dns_config.mismatch")
 
 
 # --------------------------------------------------------------------------- #

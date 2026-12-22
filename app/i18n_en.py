@@ -2067,6 +2067,8 @@ CATALOG: dict[str, str] = {
     "msg.hosts_rollback.created_verified": "Removed the HOSTS file created by this session and checked the original path is absent and archive contents match.",
     "msg.hosts_rollback.bytes_verified": "Backup SHA256 verified and post-rollback bytes matched exactly.",
     "msg.hosts_rollback.restored": "Restored and verified original HOSTS contents ({n} bytes).",
+    "msg.dns_rollback.invalid_backup": "The DNS backup adapter identifier, mode or server list is invalid; refusing automatic rollback.",
+    "msg.dns_rollback.verified": "Restored and strictly checked IPv4 DNS configuration; reachability was not verified.",
     "msg.dns_config.target_unconfirmed": "Could not confirm the same adapter identifiers as the backup; this step was stopped. If a command already ran, configuration may have changed; keep the backup and run a new checkup.",
     "msg.dns_config.verify_unconfirmed": "Could not strictly confirm the IPv4 DNS configuration source and ordered addresses. Command success is not confirmation; configuration may have changed. Keep the backup.",
     "msg.dns_config.auto_confirmed": "Readback confirms automatic IPv4 DNS configuration mode only; this does not establish an assigned server, name resolution or Internet reachability.",

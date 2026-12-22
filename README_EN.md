@@ -170,6 +170,8 @@ When changing public IPv4 DNS or restoring automatic configuration, verify the l
 
 HOSTS rollback verifies actual bytes against the backup, and undoing a newly created file checks the original path is absent and the archived file matches. If verification is inconclusive, report failure, retain the backup and do not automatically write again. Path/readback checks are point-in-time, not atomic or a guarantee of subsequent file state or website reachability.
 
+DNS rollback also validates the recorded mode and address list, locates the current adapter by the saved GUID without relying on the old alias or index, and reads back the target configuration. If not confirmed, the backup is retained and the setter is not automatically repeated. This does not verify reachability or guarantee atomicity.
+
 ### Root cause analysis · several anomalies, one plain-language finding
 
 Seeing "gateway anomaly + slow DNS + MTU mismatch" leaves a user with no idea what to fix first, or whether these share a cause.
