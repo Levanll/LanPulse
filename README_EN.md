@@ -154,7 +154,7 @@ If public Wi-Fi connects but the sign-in page does not appear, explicitly read t
 
 If a single website fails, the scenario page can explicitly check Windows name resolution for one ASCII full hostname (punycode for international names) when network probes are enabled. It shows returned address families, non-global answers or a bounded lookup outcome without displaying addresses. The OS may use HOSTS, cache, or a system resolver; browser Secure DNS and proxy paths can differ. It does not connect to the site, change settings, save/upload the input, or affect the report or score. A timeout does not prove DNS failure; a previous native lookup may still be running.
 
-To isolate a possible local HOSTS mapping, the HOSTS page can find one exact ASCII hostname (including punycode and local single-label names) in the last successfully loaded saved snapshot. It shows matching line numbers, address categories and the total, without displaying other aliases or specific IPs, performing network requests, modifying the file/settings or changing the score. No match is not proof of successful resolution or connectivity; reload if the file may have changed. Unsaved edits are excluded.
+To isolate a possible local HOSTS mapping, the HOSTS page can find one exact ASCII hostname (including punycode and local single-label names) in the last successfully loaded saved snapshot. It shows matching line numbers, address categories and the total, without displaying other aliases or specific IPs, performing network requests, modifying the file/settings or changing the score. No match is not proof of successful resolution or connectivity; reload if the file may have changed. Unsaved edits are excluded. Bulk cleanup shares the table diagnostic classifier but permits only more conservatively eligible single-host lines. It refuses the entire operation if a candidate contains another alias, an inline comment or uncertain formatting, or if current bytes differ from the reviewed snapshot or verified backup. Cleanup is confirmed separately on the HOSTS page, never included in a one-click repair selection, and checks the expected output bytes afterward. These point-in-time checks are not atomic compare-and-replace and cannot rule out concurrent edits.
 
 ### Root cause analysis · several anomalies, one plain-language finding
 
@@ -202,7 +202,7 @@ Every unit is wrapped by `run_check()`, which handles timing and isolation. A cr
 | `dns.flush_cache` | Flush the DNS resolver cache | Low | ✅ |
 | `dns.set_public` | Switch to public DNS servers (preset selectable) | Medium | ✅ |
 | `dns.restore_dhcp` | Return DNS to automatic | Low | ✅ |
-| `hosts.clean_bad_lines` | Remove suspicious entries from HOSTS | Medium | ✅ |
+| `hosts.clean_bad_lines` | Remove only eligible single-host lines (explicit selection) | Medium | ⬜ |
 | `hosts.restore_default` | Replace HOSTS with the Windows default template | **High** | ⬜ |
 | `tcp.autotuning` | Restore TCP receive-window auto-tuning | Medium | ✅ |
 | `tcp.heuristics` | Disable heuristic window scaling (deprecated since Win10 1803 — skipped when run) | Medium | ⬜ |

@@ -167,10 +167,20 @@ def _verified_dhcp_renew_target(results: dict[str, CheckResult]) -> bool:
     return len(names) == 1 and len(guids) <= 1
 
 
+def _verified_hosts_cleanup(results: dict[str, CheckResult]) -> bool:
+    r = results.get("hosts")
+    return bool(r is not None and not r.failed and isinstance(r.evidence, dict)
+                and r.severity in (Severity.WARN, Severity.CRITICAL)
+                and r.evidence.get("cleanup_eligible") is True
+                and "hosts.clean_bad_lines" in r.action_ids)
+
+
 def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
     """Aggregate report suggestions, not manually selected repair actions."""
     results = {result.check_id: result for result in report.results}
     allow_dhcp_renew = _verified_dhcp_renew_target(results)
+    allow_hosts_cleanup = (sum(r.check_id == "hosts" for r in report.results) == 1
+                           and _verified_hosts_cleanup(results))
     allow_slow_dns_switch = (
         _dns_upstream_is_healthy(_dns_upstream_severities(results))
         and not _has_ambiguous_ipv4_default_routes(results)
@@ -185,6 +195,11 @@ def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
             # A path sample is not tied to the adapter that a persistent
             # MTU action would modify. Block legacy suggestions from any check.
             if action == "mtu.optimize":
+                continue
+            # A DNS answer alone and a legacy report cannot establish safe
+            # HOSTS line deletion; only the dedicated current snapshot can.
+            if action == "hosts.clean_bad_lines" and (
+                    result.check_id != "hosts" or not allow_hosts_cleanup):
                 continue
             if action == "adapter.renew_dhcp" and (
                     not allow_dhcp_renew or result.check_id not in ("ip", "adapter") or result.failed):
@@ -260,15 +275,16 @@ def _rule_hosts_hijack(results: dict[str, CheckResult]) -> RootCause | None:
     r = results.get("hosts")
     if r is None or r.severity is not Severity.CRITICAL or not r.evidence.get("hijacked"):
         return None
+    eligible = _verified_hosts_cleanup(results)
     return RootCause(
         rule_id="hosts_hijack",
         title_key="rootcause.hosts_hijack.title",
         impact_key="rootcause.hosts_hijack.impact",
-        advice_key="rootcause.hosts_hijack.advice",
+        advice_key="rootcause.hosts_hijack.advice" if eligible else "hosts.cleanup.review",
         confidence=Confidence.HIGH,
         evidence=[r.summary] + (r.advice[:2] if r.advice else []),
-        excluded=["该问题与 DNS 服务器配置无关，改 DNS 不能解决"],
-        action_ids=["hosts.clean_bad_lines"],
+        excluded=["HOSTS 映射可能优先于 DNS，单改 DNS 未必解决"],
+        action_ids=["hosts.clean_bad_lines"] if eligible else [],
         check_ids=["hosts"],
         weight=100,      # 安全问题优先级最高
     )
@@ -474,13 +490,16 @@ class Analysis:
     explained: set[str] = field(default_factory=set)
     #: 没有归入任何根因的异常检测项（仍要展示，但不臆测原因）
     unexplained: list[CheckResult] = field(default_factory=list)
+    hosts_cleanup_eligible: bool = False
 
     def actions(self) -> list[str]:
         """汇总所有根因建议的动作，去重保序。"""
         seen: list[str] = []
         for rc in self.root_causes:
             for a in rc.action_ids:
-                if a != "mtu.optimize" and a not in seen:
+                if (a != "mtu.optimize" and a not in seen
+                        and (a != "hosts.clean_bad_lines" or (self.hosts_cleanup_eligible is True
+                             and rc.rule_id == "hosts_hijack"))):
                     seen.append(a)
         return seen
 
@@ -503,6 +522,8 @@ def analyze(results: list[CheckResult]) -> Analysis:
     服务于 hosts_hijack 与 dns_hijack 的排除证据），但"已解释"只记一次。
     """
     idx = _by_id(results)
+    hosts_cleanup_eligible = (sum(r.check_id == "hosts" for r in results) == 1
+                              and _verified_hosts_cleanup(idx))
     causes: list[RootCause] = []
     explained: set[str] = set()
 
@@ -518,7 +539,9 @@ def analyze(results: list[CheckResult]) -> Analysis:
             continue
         # Legacy results can carry arbitrary stale action IDs even in other
         # rules. Do not offer this persistent setting change through analysis.
-        rc.action_ids = [aid for aid in rc.action_ids if aid != "mtu.optimize"]
+        rc.action_ids = [aid for aid in rc.action_ids if aid != "mtu.optimize"
+                         and (aid != "hosts.clean_bad_lines" or (hosts_cleanup_eligible
+                              and rc.rule_id == "hosts_hijack"))]
         causes.append(rc)
         explained.update(k for k in rc.check_ids if k in idx and
                          idx[k].severity in (Severity.WARN, Severity.CRITICAL))
@@ -532,7 +555,8 @@ def analyze(results: list[CheckResult]) -> Analysis:
         if r.severity in (Severity.WARN, Severity.CRITICAL)
         and r.check_id not in explained
     ]
-    return Analysis(root_causes=causes, explained=explained, unexplained=unexplained)
+    return Analysis(root_causes=causes, explained=explained, unexplained=unexplained,
+                    hosts_cleanup_eligible=hosts_cleanup_eligible)
 
 
 def health_score(results: list[CheckResult], *, exempt: set[str] | None = None) -> int:

@@ -638,7 +638,7 @@ class MainWindow(QMainWindow):
 
     def _suggested_with_params(self) -> tuple[list[str], dict]:
         """Use only report suggestions; never infer a persistent MTU change."""
-        return [aid for aid in self.state.suggested_actions() if aid != "mtu.optimize"], {}
+        return [aid for aid in self.state.suggested_actions() if aid not in ("mtu.optimize", "hosts.clean_bad_lines")], {}
 
     # ------------------------------------------------------------------ #
     # 体检
@@ -846,6 +846,17 @@ class MainWindow(QMainWindow):
         if not self.elevated and any(_needs_elevation(i) for i in ids):
             self.toast.show_message("该操作需要管理员权限，请先点「以管理员身份重启」")
             return
+        reviewed = None
+        if "hosts.clean_bad_lines" in ids:
+            reviewed = self.hosts_page.reviewed_cleanup()
+            if ids != ["hosts.clean_bad_lines"] or not confirm or reviewed is None:
+                self.switch_page(self.PAGE_HOSTS)
+                self.toast.show_message(t("hosts.cleanup.review_required"))
+                return
+            lines = ", ".join(str(n) for n in reviewed[1][:20])
+            if len(reviewed[1]) > 20:
+                lines += " …"
+            detail_note = t("hosts.cleanup.confirm_reviewed", n=len(reviewed[1]), lines=lines)
         if confirm and not confirm_repair_actions(
             self,
             ids,
@@ -854,7 +865,11 @@ class MainWindow(QMainWindow):
             detail_note=detail_note,
         ):
             return
-        self._do_execute(ids, dry_run=False, params=None, servers=servers)
+        if reviewed is not None and self.hosts_page.reviewed_cleanup() != reviewed:
+            self.toast.show_message(t("hosts.cleanup.changed"))
+            return
+        params = {"hosts.clean_bad_lines": {"reviewed_sha256": reviewed[0]}} if reviewed else None
+        self._do_execute(ids, dry_run=False, params=params, servers=servers)
 
     def _do_execute(
         self,
@@ -871,6 +886,13 @@ class MainWindow(QMainWindow):
         if not self.elevated and any(_needs_elevation(i) for i in ids):
             self.toast.show_message("该操作需要管理员权限，请先点「以管理员身份重启」")
             return False
+        if "hosts.clean_bad_lines" in ids:
+            reviewed = self.hosts_page.reviewed_cleanup()
+            supplied = (params or {}).get("hosts.clean_bad_lines", {}).get("reviewed_sha256")
+            if ids != ["hosts.clean_bad_lines"] or reviewed is None or supplied != reviewed[0]:
+                self.switch_page(self.PAGE_HOSTS)
+                self.toast.show_message(t("hosts.cleanup.review_required"))
+                return False
         ctx = self.state.create_context()
         self._pending_kind = "dryrun" if dry_run else "repair"
         self.repair_page.set_running(True, "正在创建备份…")

@@ -191,7 +191,7 @@ class DnsResolveCheck:
                 problems.append(t("check.dns_resolve.problem.hijacked",
                                   n=len(bad), names=names))
                 advice.append(t("check.dns_resolve.advice.check_hosts"))
-                actions.extend(["dns.flush_cache", "hosts.clean_bad_lines"])
+                actions.append("dns.flush_cache")
 
         metrics.append(Metric(
             "metric.resolve_via", probes[0].via if probes else t("status.not_run"),

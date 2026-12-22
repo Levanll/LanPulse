@@ -9,6 +9,8 @@ HOSTS 是本软件里“最容易改坏”的文件，所以此页采取**只读
 """
 from __future__ import annotations
 
+import hashlib
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
@@ -20,56 +22,19 @@ from core import platform_win as pw
 from core.models import DiagnosticReport
 from core.i18n import t
 from core.hosts_lookup import HostLookup, lookup_saved_hosts
+from core.checks.hosts_check import parse_hosts
+from core.hosts_cleanup import LEGACY_PAGE_CRITICAL_DOMAINS, CleanupPlan, plan_cleanup
 from app.ui.theme import T, mono_font, sev_color, ui_font
 from app.ui.widgets import Panel, SeverityBadge
 from app.ui.i18n_ui import tr_result_summary
 
-# 常见的系统关键域名。若 hosts 把它们指向非常规 IP，基本可判定为劫持。
-CRITICAL_DOMAINS = {
-    "www.baidu.com", "baidu.com", "www.qq.com", "qq.com", "www.taobao.com",
-    "taobao.com", "www.jd.com", "jd.com", "www.weixin.qq.com", "weixin.qq.com",
-    "www.bilibili.com", "bilibili.com", "www.zhihu.com", "zhihu.com",
-    "update.microsoft.com", "www.microsoft.com", "login.microsoftonline.com",
-    "www.apple.com", "www.icloud.com", "www.google.com", "github.com",
-    "www.12306.cn", "www.alipay.com", "www.douyin.com",
-}
+# Compatibility export; the table uses the canonical parser.
+CRITICAL_DOMAINS = LEGACY_PAGE_CRITICAL_DOMAINS
 
 
 def classify_hosts(text: str) -> list[dict]:
-    """把 hosts 文本解析成结构化记录，并标注风险等级。
-
-    纯函数、无副作用，便于测试与复用。风险分级：
-      normal      普通映射
-      blocked     指向 0.0.0.0 / 127.0.0.1 / ::1 的非 localhost 记录（屏蔽广告或破解补丁）
-      hijacked    关键域名被指向非常规地址（高危，可能是劫持）
-    """
-    records: list[dict] = []
-    for lineno, raw in enumerate(text.splitlines(), start=1):
-        stripped = raw.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        body = stripped.split("#", 1)[0].strip()
-        parts = body.split()
-        if len(parts) < 2:
-            continue
-        ip = parts[0]
-        domains = parts[1:]
-        sink = ip in ("0.0.0.0", "127.0.0.1", "::1", "::", "255.255.255.255")
-        risk = "normal"
-        note = ""
-        if sink and not all(d.lower() in ("localhost", "localhost.localdomain") for d in domains):
-            risk = "blocked"
-            note = "屏蔽该域名（广告过滤或破解补丁常见做法）"
-        hit = [d for d in domains if d.lower() in CRITICAL_DOMAINS]
-        if hit:
-            risk = "hijacked"
-            note = (f"关键域名（{', '.join(hit[:2])}）被指向 {ip}，"
-                    f"{'会被屏蔽' if sink else '可能被劫持'}")
-        records.append({
-            "line": lineno, "ip": ip, "domains": domains, "raw": raw,
-            "risk": risk, "note": note,
-        })
-    return records
+    return [dict(line=e.line_no, ip=e.ip, domains=e.hostnames.copy(), raw=e.raw,
+                 risk=e.kind, note=e.reason) for e in parse_hosts(text).entries]
 
 
 class HostsPage(QWidget):
@@ -81,6 +46,8 @@ class HostsPage(QWidget):
         super().__init__(parent)
         self.state = state
         self._records: list[dict] = []
+        self._cleanup_plan: CleanupPlan | None = None
+        self._cleanup_requires_reload = False
         self._raw = ""
         self._edit_mode = False
         self._lookup_snapshot_ok = False
@@ -157,7 +124,8 @@ class HostsPage(QWidget):
         self.splitter = QSplitter(Qt.Orientation.Vertical)
         self.splitter.setChildrenCollapsible(False)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["行", "IP 地址", "域名", "判定"])
+        self.table.setHorizontalHeaderLabels([t("hosts.col_line"), t("hosts.col_ip"),
+                                              t("hosts.col_domains"), t("hosts.col_verdict")])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -221,6 +189,9 @@ class HostsPage(QWidget):
         self.edit_warning.setText(t("hosts.warn"))
         self.action_warning.setText(t("hosts.tip"))
         self._retranslate_lookup()
+        self.table.setHorizontalHeaderLabels([t("hosts.col_line"), t("hosts.col_ip"),
+                                              t("hosts.col_domains"), t("hosts.col_verdict")])
+        self._render_cleanup_status()
 
     def _retranslate_lookup(self) -> None:
         self.lookup_heading.setText(t("hosts.lookup.title"))
@@ -246,15 +217,21 @@ class HostsPage(QWidget):
         self._render_lookup()
 
     def begin_lookup_mutation(self) -> None:
-        # Invalidate only this memory-only inspector, not the old table or draft.
+        # Invalidate saved-snapshot lookup and cleanup eligibility, not the old table or draft.
         self._lookup_mutating = True
+        self._cleanup_requires_reload = True
         self._lookup_snapshot_ok = False
+        self._cleanup_plan = None
+        self._render_cleanup_status()
         self._clear_lookup()
 
     def finish_lookup_mutation(self) -> None:
         if self._lookup_mutating:
             self._lookup_mutating = False
+            self._cleanup_requires_reload = True
             self._lookup_snapshot_ok = False
+            self._cleanup_plan = None
+            self._render_cleanup_status()
             self._clear_lookup()
 
     def _run_lookup(self) -> None:
@@ -292,6 +269,9 @@ class HostsPage(QWidget):
 
     def reload(self) -> None:
         self._lookup_snapshot_ok = False
+        self._cleanup_requires_reload = self._lookup_mutating
+        self._cleanup_plan = None
+        self._render_cleanup_status()
         self._clear_lookup()
         try:
             self._raw = pw.read_text_file(pw.HOSTS_PATH)
@@ -310,8 +290,58 @@ class HostsPage(QWidget):
         self._lookup_snapshot_ok = not self._lookup_mutating
         self._render_lookup()
 
+    def reviewed_cleanup(self) -> tuple[str, tuple[int, ...]] | None:
+        """Transient digest and line numbers of the visible saved snapshot only."""
+        plan = self._cleanup_plan
+        if not self._lookup_ready() or plan is None or plan.state != "ready":
+            return None
+        return hashlib.sha256(self._raw.encode("utf-8", errors="surrogateescape")).hexdigest(), plan.line_numbers
+
+    def _render_cleanup_status(self) -> None:
+        plan = self._cleanup_plan
+        ready = (plan is not None and plan.state == "ready"
+                 and not self._lookup_mutating and not self._edit_mode)
+        self.btn_clean.setEnabled(ready)
+        self.btn_clean.setText(t("hosts.cleanup.ready", n=len(plan.line_numbers))
+                               if ready else t("btn.clean_hosts"))
+        # All eligible lines are marked explicitly. Invalidation removes the
+        # markers without filtering or replacing the saved table.
+        eligible = set(plan.line_numbers) if ready else set()
+        for row, rec in enumerate(self._records):
+            number, verdict = self.table.item(row, 0), self.table.item(row, 3)
+            if number is not None and verdict is not None and number.text() == str(rec["line"]):
+                verdict.setText(self._verdict_text(rec, rec["line"] in eligible))
+        if plan is None:
+            # Keep the existing read error or table visible, but never offer a
+            # stale cleanup. A fresh explicit Reload is needed after mutation.
+            if self._cleanup_requires_reload:
+                self.status_label.setText(t("hosts.cleanup.reload"))
+                self.status_label.setStyleSheet(f"color:{T.WARN};")
+            return
+        n = len(self._records)
+        blocked = sum(r["risk"] == "blocked" for r in self._records)
+        watched = sum(r["risk"] == "hijacked" for r in self._records)
+        if watched or blocked:
+            msg = t("hosts.cleanup.status_review", n=n, blocked=blocked, watched=watched)
+            color = T.DANGER if watched else T.WARN
+        else:
+            msg = t("hosts.cleanup.status_normal", n=n)
+            color = T.ACCENT
+        if plan.state == "blocked":
+            msg += "\n" + t("hosts.cleanup.reason." + plan.reason)
+        self.status_label.setText(msg)
+        self.status_label.setStyleSheet(f"color:{color};")
+
+    @staticmethod
+    def _verdict_text(rec: dict, eligible: bool) -> str:
+        label = t("hosts.risk." + rec["risk"])
+        if eligible:
+            label += "｜" + t("hosts.cleanup.eligible_row")
+        return label + (f"｜{rec['note']}" if rec["note"] else "")
+
     def _render(self, text: str) -> None:
         self._records = classify_hosts(text)
+        self._cleanup_plan = None if self._lookup_mutating else plan_cleanup(text)
         blocked = [r for r in self._records if r["risk"] == "blocked"]
         hijacked = [r for r in self._records if r["risk"] == "hijacked"]
 
@@ -323,19 +353,7 @@ class HostsPage(QWidget):
             sev = "ok"
         self.sev_badge.set_severity(sev)
 
-        total = len(self._records)
-        if sev == "ok":
-            msg = f"文件正常：{total} 条有效映射，未发现可疑记录。"
-            self.status_label.setStyleSheet(f"color:{T.ACCENT};")
-        elif sev == "warn":
-            msg = (f"{total} 条有效映射，其中 {len(blocked)} 条为屏蔽记录"
-                   f"（常见于广告过滤 / 破解补丁），若对应网站打不开可清理。")
-            self.status_label.setStyleSheet(f"color:{T.WARN};")
-        else:
-            msg = (f"发现 {len(hijacked)} 条疑似劫持记录，{len(blocked)} 条屏蔽记录，"
-                   f"建议立即清理并全盘杀毒。")
-            self.status_label.setStyleSheet(f"color:{T.DANGER};")
-        self.status_label.setText(msg)
+        self._render_cleanup_status()
 
         self.table.clearSpans()
         self.table.setRowCount(len(self._records))
@@ -356,15 +374,10 @@ class HostsPage(QWidget):
             dom.setForeground(QColor(color if rec["risk"] != "normal" else T.TEXT))
             self.table.setItem(row, 2, dom)
 
-            label = {"normal": "正常", "blocked": "屏蔽", "hijacked": "疑似劫持"}[rec["risk"]]
-            judge = QTableWidgetItem(label + (f"｜{rec['note']}" if rec["note"] else ""))
+            judge = QTableWidgetItem(self._verdict_text(rec, False))
             judge.setForeground(QColor(color))
             self.table.setItem(row, 3, judge)
             self.table.setRowHeight(row, 32)
-
-        abnormal = len(blocked) + len(hijacked)
-        self.btn_clean.setEnabled(abnormal > 0)
-        self.btn_clean.setText(f"清理异常记录（{abnormal}）" if abnormal else "清理异常记录")
 
         # 空文件时表格区会是一大片空白，补一行说明，避免用户以为界面坏了
         if not self._records:
@@ -377,18 +390,24 @@ class HostsPage(QWidget):
             self.table.setItem(0, 0, hint)
             self.table.setSpan(0, 0, 1, 4)
             self.table.setRowHeight(0, 44)
+        self._render_cleanup_status()
 
     # ------------------------------------------------------------------ #
     def on_report(self, report: DiagnosticReport) -> None:
         # 体检结果可能比本地解析更权威（例如文件被外部占用），错误时优先展示它
         result = next((r for r in report.results if r.check_id == "hosts"), None)
-        if result is not None and result.error:
+        if result is not None and (result.error or (isinstance(result.evidence, dict)
+                                                   and result.evidence.get("error"))):
+            self._cleanup_requires_reload = False
+            self._cleanup_plan = None
+            self._render_cleanup_status()
             self.sev_badge.set_severity(result.severity.value)
             self.status_label.setText(tr_result_summary(result))
             self.status_label.setStyleSheet(f"color:{sev_color(result.severity.value)};")
 
     def _toggle_edit(self, on: bool) -> None:
         self._edit_mode = on
+        self._render_cleanup_status()
         self._clear_lookup()
         self.lookup_panel.setVisible(not on)
         self.editor_panel.setVisible(on)

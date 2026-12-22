@@ -1011,7 +1011,7 @@ def test_hosts_reload_clears_the_empty_placeholder_span(app, monkeypatch):
 
         # A read failure must not leave cleanup offered for old evidence.
         cleanup = QSignalSpy(page.request_clean)
-        read.return_value = "0.0.0.0 blocked.example"
+        read.return_value = "# keep\n0.0.0.0 blocked.example"
         QTest.mouseClick(page.btn_reload, Qt.MouseButton.LeftButton)
         assert grid.rowCount() == 1 and page.btn_clean.isEnabled()
         assert page.btn_clean.text() != t("btn.clean_hosts")
@@ -1028,7 +1028,7 @@ def test_hosts_reload_clears_the_empty_placeholder_span(app, monkeypatch):
         read.return_value = "192.0.2.42 normal.example"
         QTest.mouseClick(page.btn_reload, Qt.MouseButton.LeftButton)
         assert grid.rowCount() == 1 and not page.btn_clean.isEnabled()
-        read.return_value = "0.0.0.0 new-blocked.example"
+        read.return_value = "# keep\n0.0.0.0 new-blocked.example"
         QTest.mouseClick(page.btn_reload, Qt.MouseButton.LeftButton)
         assert grid.rowCount() == 1 and page.btn_clean.isEnabled()
         page.btn_clean.click()

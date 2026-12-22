@@ -293,6 +293,7 @@ def test_repair_confirmation_guards_direct_cancel_and_changed_page_plan(monkeypa
     monkeypatch.setattr(ui, "confirm_repair_actions", confirm)
     ui.MainWindow._apply_dns_plan(window, "dhcp", [])
     window._execute_ids(["hosts.restore_default"])
+    window.hosts_page.reviewed_cleanup.return_value = ("a" * 64, (2,))
     window._execute_ids(["hosts.clean_bad_lines"])
     assert confirm.call_count == 3
     window._do_execute.assert_not_called()

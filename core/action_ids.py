@@ -57,8 +57,9 @@ ACTIONS: dict[str, ActionMeta] = {
         action_id="hosts.clean_bad_lines",
         title="清理 HOSTS 中的异常记录",
         risk=RiskLevel.MEDIUM,
-        description="移除非本机写入的可疑映射（指向 0.0.0.0 / 回环地址的屏蔽项、"
-                    "与系统关键域名冲突的记录）。原文件整份备份后才会改写。",
+        description="完整备份后，仅移除符合条件的可疑单域名整行；混合域名、行内注释或不明确格式会阻止全部清理。"
+                    "请先核对是否为有意设置。",
+        default_selected=False,
     ),
     "hosts.restore_default": ActionMeta(
         action_id="hosts.restore_default",

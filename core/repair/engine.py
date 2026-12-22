@@ -56,7 +56,9 @@ class RepairPlan:
     def to_dict(self) -> dict[str, Any]:
         return {
             "action_ids": list(self.action_ids),
-            "params": {k: dict(v) for k, v in self.params.items()},
+            "params": {k: {name: val for name, val in v.items()
+                           if not (k == "hosts.clean_bad_lines" and name == "reviewed_sha256")}
+                       for k, v in self.params.items()},
             "notes": list(self.notes),
             "skipped_action_ids": list(self.skipped_action_ids),
         }
@@ -268,6 +270,8 @@ class RepairEngine:
         走这里），等价于给 dns.set_public 传 params={"servers": [...]}。
         """
         refs = self._normalize_refs(action_ids)
+        if {"hosts.clean_bad_lines", "hosts.restore_default"} <= {aid for aid, _ in refs}:
+            raise ValueError(t("hosts.cleanup.conflict"))
         if servers is not None and any(aid == "dns.set_public" for aid, _ in refs):
             if not isinstance(servers, (list, tuple)):
                 raise ValueError(f"servers 必须是列表，收到 {type(servers).__name__}")
@@ -416,6 +420,12 @@ class RepairEngine:
         actions = plan.action_ids
         total = len(actions)
         report.planned_action_count = total
+        if {"hosts.clean_bad_lines", "hosts.restore_default"} <= set(actions):
+            report.aborted = True
+            report.abort_reason = t("hosts.cleanup.conflict")
+            report.rollback_hint = t("hosts.cleanup.unchanged")
+            report.finished_at = pw.now()
+            return report
 
         # --- 1) 建会话 -------------------------------------------------
         note = "、".join(actions) if actions else "无动作"

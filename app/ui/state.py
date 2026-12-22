@@ -173,7 +173,9 @@ class AppState(QObject):
 
     def suggested_actions(self) -> list[str]:
         """按检测结果聚合经过条件检查的建议。"""
-        return suggested_repair_actions(self.report) if self.report and not self.report_historical else []
+        # HOSTS cleanup requires a separate explicit review of the saved file.
+        return [aid for aid in suggested_repair_actions(self.report)
+                if aid != "hosts.clean_bad_lines"] if self.report and not self.report_historical else []
 
 
 __all__ = ["AppState"]
