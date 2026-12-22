@@ -180,6 +180,8 @@ Proxy diagnostics distinguish matching, differing and non-comparable reported st
 
 If a browser works but a command-line tool or app fails, explicitly inspect the presence (not the values) of HTTP_PROXY, HTTPS_PROXY, ALL_PROXY and NO_PROXY in the LanPulse process, current account saved user settings and saved system settings. No values, credentials, other variables, network probes or changes. Saved settings can differ from an already running process; nonempty is not proof of validity or use. See [Microsoft PowerToys Environment Variables](https://learn.microsoft.com/en-us/windows/powertoys/environment-variables).
 
+For suspected IP conflicts, DHCP/APIPA or single-family problems, explicitly inspect Windows-reported active unicast IPv4/IPv6 address state counts and Duplicate interface indices. This covers returned ActiveStore records in the default network compartment, potentially including virtual or loopback interfaces. Zero records or Preferred do not establish no conflict or reachability; no IPs or device names shown, no DAD disabling or automatic repair. See [Microsoft Get-NetIPAddress](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netipaddress).
+
 ### Root cause analysis · several anomalies, one plain-language finding
 
 Seeing "gateway anomaly + slow DNS + MTU mismatch" leaves a user with no idea what to fix first, or whether these share a cause.

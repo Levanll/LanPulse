@@ -177,6 +177,8 @@ DNS 回滚时，若清单包含已保存状态副本的引用，先严格核对�
 
 浏览器能联网但部分应用或命令行不能时，可主动检查 HTTP_PROXY、HTTPS_PROXY、ALL_PROXY、NO_PROXY 在 LanPulse 当前进程、当前运行账户用户设置和系统设置的存在状态。不显示变量值、凭据或其他环境变量，不联网或修改配置；已保存设置可能与正在运行的进程不同，非空不代表有效或在用。参考[微软 PowerToys 环境变量](https://learn.microsoft.com/en-us/windows/powertoys/environment-variables)。
 
+遇到 IP 冲突、DHCP/APIPA 或单地址族异常时，可主动查看 Windows 报告的 IPv4/IPv6 当前单播地址状态计数及 Duplicate 记录接口索引。仅观察默认网络隔离区 ActiveStore，可能包含虚拟或环回接口；零记录或 Preferred 不代表无冲突或联网成功，不显示实际 IP 或设备名称、不自动禁用 DAD 或修复。参考[微软 Get-NetIPAddress](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netipaddress)。
+
 ### 根因分析 · 把多个异常合成一句人话
 
 看到"网关异常 + DNS 慢 + MTU 不对"，普通用户并不知道该先修哪个、它们是不是同一个原因。

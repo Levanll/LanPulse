@@ -22,6 +22,7 @@ from core.lan_route_hint import RouteHint, display_lines as lan_route_lines, val
 from core.portal_hint import PortalHint
 from core.connection_observation import Observation, display_lines as observation_lines, valid_observation
 from core.wlan_history import display_lines, validate_result
+from core.ip_address_states import AddressStates, display_lines as ip_states_lines, valid_result as valid_ip_states
 from core.proxy_environment import ProxyEnvironment, display_lines as proxy_env_lines, valid_result as valid_proxy_env
 from core.net_device_codes import NetDeviceCodes, display_lines as net_device_code_lines, valid_result as valid_net_device_codes
 from core.wifi_availability import WifiAvailability, display_lines as wifi_availability_lines, valid_result as valid_wifi_availability
@@ -106,6 +107,7 @@ class ScenarioPage(QWidget):
     wifi_availability_requested = Signal()
     net_device_codes_requested = Signal()
     proxy_env_requested = Signal()
+    ip_states_requested = Signal()
     destination_requested = Signal(str)
     lan_route_requested = Signal(str)
     lan_route_cancel_requested = Signal()
@@ -128,6 +130,8 @@ class ScenarioPage(QWidget):
         self._net_device_codes_loading = False
         self._proxy_env: ProxyEnvironment | None = None
         self._proxy_env_loading = False
+        self._ip_states: AddressStates | None = None
+        self._ip_states_loading = False
         self._destination_result = None
         self._destination_loading = False
         self._destination_owner = None
@@ -315,6 +319,21 @@ class ScenarioPage(QWidget):
         self.lan_route_result.setTextFormat(Qt.TextFormat.PlainText)
         destination.body.addWidget(self.lan_route_result)
         lay.addWidget(destination)
+        ip_states = Panel()
+        self.ip_states_hint = QLabel("")
+        self.ip_states_hint.setWordWrap(True)
+        self.ip_states_hint.setTextFormat(Qt.TextFormat.PlainText)
+        ip_states.body.addWidget(self.ip_states_hint)
+        self.btn_ip_states = QPushButton("")
+        self.btn_ip_states.setObjectName("Ghost")
+        self.btn_ip_states.setAutoDefault(False)
+        self.btn_ip_states.clicked.connect(self.ip_states_requested.emit)
+        ip_states.body.addWidget(self.btn_ip_states)
+        self.ip_states_result = QLabel("")
+        self.ip_states_result.setWordWrap(True)
+        self.ip_states_result.setTextFormat(Qt.TextFormat.PlainText)
+        ip_states.body.addWidget(self.ip_states_result)
+        lay.addWidget(ip_states)
 
         profiles = Panel()
         self.network_profiles_hint = QLabel("")
@@ -389,6 +408,27 @@ class ScenarioPage(QWidget):
             text = "\n".join(display_lines(self._wlan_history))
         self.wlan_history_result.setText(text)
         self.wlan_history_result.setVisible(bool(text))
+
+    def begin_ip_states(self) -> None:
+        self._ip_states = None
+        self._ip_states_loading = True
+        self._render_ip_states()
+
+    def finish_ip_states(self, result: AddressStates | None) -> None:
+        self._ip_states = (None if result is None else result if valid_ip_states(result) else AddressStates())
+        self._ip_states_loading = False
+        self._render_ip_states()
+
+    def _render_ip_states(self) -> None:
+        self.btn_ip_states.setEnabled(not self._ip_states_loading)
+        if self._ip_states_loading:
+            text=t("ip_states.reading")
+        elif self._ip_states is not None:
+            text="\n".join(ip_states_lines(self._ip_states))
+        else:
+            text=""
+        self.ip_states_result.setText(text)
+        self.ip_states_result.setVisible(bool(text))
 
     def begin_proxy_env(self) -> None:
         self._proxy_env = None
@@ -688,6 +728,9 @@ class ScenarioPage(QWidget):
         self.proxy_env_hint.setText(t("proxy_env.hint"))
         self.btn_proxy_env.setText(t("proxy_env.button"))
         self._render_proxy_env()
+        self.ip_states_hint.setText(t("ip_states.hint"))
+        self.btn_ip_states.setText(t("ip_states.button"))
+        self._render_ip_states()
         self.intro.setText(t("scenario.intro"))
         self.adv_label.setText(t("scenario.advanced_hint"))
         self.btn_diagnostics.setText(t("nav.diagnose"))
