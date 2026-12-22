@@ -91,6 +91,14 @@ SCENARIOS: tuple[Scenario, ...] = (
         icon="🛡",
     ),
     Scenario(
+        scenario_id="windows_offline",
+        name_key="scenario.windows_offline.name",
+        desc_key="scenario.windows_offline.desc",
+        checks=("adapter", "connectivity", "dns_resolve", "proxy", "gateway", "dns_server"),
+        focus=("connectivity", "proxy", "dns_resolve"),
+        icon="◉",
+    ),
+    Scenario(
         scenario_id="full",
         name_key="scenario.full.name",
         desc_key="scenario.full.desc",

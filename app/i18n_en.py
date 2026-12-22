@@ -572,6 +572,11 @@ CATALOG: dict[str, str] = {
     # Metric names
     # ------------------------------------------------------------------ #
     "metric.link_speed": "Link speed",
+    "metric.windows_connectivity": "Windows-reported connectivity",
+    "check.adapter.windows_connectivity.internet": "At least one profile reports Internet",
+    "check.adapter.windows_connectivity.not_reported": "No returned profile reports Internet",
+    "check.adapter.windows_connectivity.unknown": "Unavailable or uncertain",
+    "check.adapter.windows_connectivity.note": "Windows status only; not a direct connectivity measurement or identification of the active route.",
     "metric.adapter_count": "Adapters",
     "metric.primary_adapter": "Active adapter",
     "metric.ipv4": "IPv4 address",
@@ -1957,6 +1962,8 @@ CATALOG: dict[str, str] = {
     'scenario.gaming.desc': 'Bandwidth is fine but games lag and calls stutter',
     'scenario.security.name': 'Check for tampering',
     'scenario.security.desc': 'Sites look altered or redirect to ad pages',
+    'scenario.windows_offline.name': 'Windows says offline',
+    'scenario.windows_offline.desc': 'The network icon looks wrong or some apps report offline while websites work.',
     'scenario.full.name': 'Full checkup',
     'scenario.full.desc': 'Run all 14 checks (about 10-15 seconds)',
     "rootcause.dhcp_failed.title": "The adapter has an IPv4 link-local address",

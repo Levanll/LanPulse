@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.6.58-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.6.58-win64-portable.zip` | You want the portable build — unzip and run, no registry writes |
+| `LanPulse-1.7.0-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.0-win64-portable.zip` | You want the portable build — unzip and run, no registry writes |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -103,7 +103,7 @@ Click **Restart as administrator** in the bottom-left, accept the UAC prompt, op
 
 ## At a glance
 
-**14 checks · 6 scenarios · 10 root-cause rules · 15 repair actions**
+**14 checks · 7 scenarios · 10 root-cause rules · 15 repair actions**
 
 - **Symptom-first entry**: pick “slow internet”, not “check DNS” — only relevant checks run
 - **Root cause analysis**: collapses several anomalies into 1-3 findings with confidence, evidence chain, and what was already ruled out
@@ -141,6 +141,7 @@ Users do not know which technical check they need. So the entry point is the sym
 | 🌐 Sites won't open | Some or all sites fail while chat apps work | Layered web / HOSTS / proxy / gateway — 7 checks |
 | 🎮 Gaming lag | Bandwidth fine, latency not | Bufferbloat / MTU / gateway — 5 checks |
 | 🛡 Check for tampering | Sites look altered or redirect to ads | HOSTS / DNS tampering / firewall — 6 checks |
+| ◉ Windows says offline | Network icon looks wrong or apps report offline while websites work | Windows profile state (adapter) / connectivity / DNS / proxy / gateway — 6 checks |
 | ◎ Full checkup | Everything | 14 checks |
 
 A scenario **only selects which checks run — it never changes how any check decides**. The same check produces identical data in every scenario.
@@ -167,7 +168,7 @@ Anomalies not covered by any rule are listed separately, never force-fitted to a
 
 | Check | What it inspects |
 |---|---|
-| Adapter & link state | Enabled/connected state, link speed, virtual adapter detection |
+| Adapter & link state | Enabled/connected state, link speed, virtual adapter detection; Windows-reported connectivity (separate from measurements) |
 | IP configuration | APIPA (`169.254.*`), subnet vs. gateway consistency, static vs. DHCP |
 | Default gateway & routes | Whether a default route exists, whether it points at this adapter, multi-gateway priority |
 | DNS server config | Current server list, manual vs. automatic, vendor identification |

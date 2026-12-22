@@ -4,7 +4,7 @@
 这一页把症状翻译成检测计划，是参考项目里最有价值的一个设计。
 
 交互：
-  * 6 张卡片，每张一个场景（图标 + 场景名 + 一句话描述 + 检测项数）
+  * 7 张卡片，每张一个场景（图标 + 场景名 + 一句话描述 + 检测项数）
   * 点击卡片立即开始对应体检
   * 底部保留"完整体检"作为兜底
 """
@@ -124,7 +124,7 @@ class ScenarioPage(QWidget):
         )
         lay.addWidget(self.intro)
 
-        # 场景网格（前 5 个，最后一个是"完整体检"单独放底部）
+        # 场景网格（前 6 个，最后一个是"完整体检"单独放底部）
         grid = QGridLayout()
         grid.setSpacing(11)
         regular = [s for s in all_scenarios() if s.scenario_id != "full"]

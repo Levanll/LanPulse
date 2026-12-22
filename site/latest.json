@@ -1,7 +1,7 @@
 {
-  "version": "1.6.58",
+  "version": "1.7.0",
   "url": "https://github.com/Levanll/LanPulse/releases/latest",
-  "notes_zh": "当应用把体检标记为历史记录时，导出的 HTML 和 TXT 报告也会注明，不应据此判断当前设置。导出历史 JSON 前，确认框会说明文件不包含该历史标记。JSON 内容和格式不变。",
-  "notes_en": "When LanPulse marks a checkup as historical, its HTML and TXT exports carry a warning not to use it to assess current settings. Before exporting historical JSON, the confirmation explains that the file does not carry the historical marker. JSON contents and format are unchanged.",
+  "notes_zh": "新增「Windows 显示未联网」场景，面向网络图标异常、网页可用但部分应用提示离线的问题。网卡检测读取 Windows 已报告的 IPv4/IPv6 配置文件连通状态，与独立实测分开；读取失败或状态不明确就显示不确定，不额外发起联网探测，不据此扣分或自动修复。修复页说明备份失败不会执行修复；回滚仅尝试恢复已记录且支持的设置，协议栈重置重启后不能完全撤销。",
+  "notes_en": "Added a Windows says offline scenario for incorrect network icons and apps reporting offline while websites still work. Adapter checks show Windows-reported IPv4/IPv6 profile connectivity separately from independent measurements. Missing or ambiguous status is shown as uncertain; no additional network probes, score deductions or automatic repairs are triggered by this observation. The repair page explains that failed backup prevents fixes, rollback can only attempt supported recorded settings, and protocol stack resets cannot be fully undone after restart.",
   "mandatory": false
 }

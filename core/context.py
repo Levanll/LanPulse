@@ -120,6 +120,33 @@ class DiagnosticContext:
         scaled = max(1.0, timeout * self.timeout_scale)
         return self.cached("ps:" + key, lambda: pw.run_ps_json(script, timeout=scaled))
 
+    def windows_connectivity_status(self) -> str:
+        """Read Windows' reported profile state, not a new connectivity probe."""
+        def read() -> str:
+            try:
+                raw = pw.run_ps_json(
+                    "$ErrorActionPreference='Stop'; "
+                    "Get-NetConnectionProfile -ErrorAction Stop | ForEach-Object { "
+                    "[pscustomobject]@{ IPv4=[string]$_.IPv4Connectivity; "
+                    "IPv6=[string]$_.IPv6Connectivity } }",
+                    timeout=5.0, require_output=True,
+                )
+            except pw.PowerShellJSONError:
+                return "unknown"
+            rows = [raw] if isinstance(raw, dict) else raw
+            allowed = {"Disconnected", "NoTraffic", "Subnet", "LocalNetwork", "Internet"}
+            if not isinstance(rows, list) or not rows:
+                return "unknown"
+            if any(not isinstance(row, dict)
+                   or any(not isinstance(row.get(key), str) or row[key] not in allowed
+                          for key in ("IPv4", "IPv6")) for row in rows):
+                return "unknown"
+            return ("internet" if any(row[key] == "Internet" for row in rows
+                                      for key in ("IPv4", "IPv6"))
+                    else "not_reported")
+
+        return self.cached("windows:connectivity-status", read)
+
     # ---- 区域剖面 ----
     @property
     def region_key(self) -> str:

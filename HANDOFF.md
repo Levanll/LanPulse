@@ -1,6 +1,9 @@
 # 交接文档（HANDOFF）
 
 > 面向：接手继续开发的新会话
+> 2026-12-22 新路线（当前开发候选）：从实际用户网络故障和同类工具出发。微软 NCSI 文档说明系统报告的连接状态可能与实际连通性不同；新增 Windows 显示未联网场景，将本地系统状态与独立探测分开显示，不据此改变评分或自动修复。后续优先评估间歇断网时间线及用户指定目标的分层诊断。当前实际发布状态始终以 GitHub 最新正式版为准。
+> 参考：[微软 NCSI 指南](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-overview)、[Windows 无线网络报告](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/analyze-the-wireless-network-report)、[WinMTR](https://github.com/WinMTR/WinMTR-Official)、[PingPlotter](https://www.pingplotter.com/desktop/)。
+>
 > 2026-12-13 复核。v1.4.0 是诊断准确度专项发布，包含报告/根因统一评分、区域感知负载源与安全加固。发布基线已从 v1.3.3 推进到 v1.4.0。
 >
 > 新备份记录动作归属。旧会话无法区分同类动作时不自动单条恢复，缺少 SHA-256 的旧注册表快照拒绝自动导入。NetBIOS 只恢复已明确记录的原值。WinHTTP 保持原样，历史动作 ID `proxy.restore_auto` 只关闭 WinINET 静态代理。DHCP 续租无法保证取回原租约。缺失 HOSTS 仅支持同卷重建与撤销，撤销时保留模板副本，文件有变化则拒绝。
@@ -32,7 +35,7 @@
 
 技术栈：Python 3.12 + PySide6 6.8 + PyInstaller 6.22（onedir）+ Inno Setup 6.7.3。
 
-**规模**：14 项检测 / 6 个场景 / 10 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1439 条双语文案 / 366 项测试。
+**规模**：14 项检测 / 7 个场景 / 10 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1555 条双语文案 / 378 项测试。
 
 ---
 
@@ -46,7 +49,7 @@ cd D:\Documents\deepseek-harness\default-workspace\lanpulse
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（366 项）
+# 全量测试（378 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -101,7 +104,7 @@ lanpulse/
 │   ├── backup.py              BackupStore，所有写操作的唯一入口
 │   ├── context.py             单次体检的只读快照（含区域识别缓存）
 │   ├── registry.py            检测项注册与执行（run_check 统一包裹）
-│   ├── scenarios.py           6 个场景定义
+│   ├── scenarios.py           7 个场景定义
 │   ├── rootcause.py           根因分析引擎（10 条规则）+ 健康分
 │   ├── region.py              12 套区域探测剖面
 │   ├── i18n.py / i18n_args.py 文案与占位符解析
@@ -115,7 +118,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     366 项
+├── tests/                     378 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -222,7 +225,7 @@ checks（测量） → rootcause（解释） → repair（动作） → backup�
 | 项 | 状态 |
 |---|---|
 | 14 项检测 | 全部实现并实测 |
-| 6 个场景 | 已接入 UI，场景过滤生效 |
+| 7 个场景 | 已接入 UI，场景过滤生效 |
 | 根因引擎（10 规则） | 已实现，单元测试覆盖 |
 | 15 个修复动作 | 已实现，**8 个**做过真实闭环 |
 | 备份回滚 | 已实现，含 ADS 路径修复 |
@@ -326,7 +329,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 366 项 |
+| 单元 | `pytest tests -q` | 378 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
