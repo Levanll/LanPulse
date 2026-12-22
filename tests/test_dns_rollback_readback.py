@@ -147,3 +147,67 @@ def test_setter_failure_does_not_readback_and_verified_success_marks_restored(sy
     assert report.results[0].state is ActionState.ROLLED_BACK and report.results[0].verified is True
     assert store.load(session.session_id).restored_at is not None
     static.assert_called_once_with("EXAMPLE-NEW",[A,B]);auto.assert_not_called()
+
+
+def test_referenced_state_copy_typed_match_and_legacy_inline_only(synth):
+    from pathlib import Path
+    from core.i18n import t
+    store,inv,runner,static,auto=synth
+    session=store.begin(kind="synthetic")
+    item=store.capture_state(session,key="dns:test-guid",kind="dns",label="DNS",
+                             payload=_item(interface_index=17).payload)
+    path=Path(store.snapshot_path(session,item.file_name,"state"))
+    original=path.read_bytes()
+    result=rb.rollback_item(store,session,None,item,elevated=True)
+    assert result.state is ActionState.ROLLED_BACK and result.verified is True
+    assert t("msg.dns_rollback.copy_confirmed") in result.detail
+    import json
+    # Equivalent JSON object order/whitespace is not a mismatch.
+    path.write_text(json.dumps(dict(reversed(list(item.payload.items())))),encoding="utf-8")
+    result=rb.rollback_item(store,session,None,item,elevated=True)
+    assert result.state is ActionState.ROLLED_BACK and t("msg.dns_rollback.copy_confirmed") in result.detail
+    for raw in (b'{}',b'not json',b'{"was_dhcp":true,"was_dhcp":false}',
+                original.replace(b'"interface_index": 17',b'"interface_index": 17.0'),
+                original.replace(b'"was_dhcp": false',b'"was_dhcp": 0'),
+                original.replace(b'"interface_index": 17',b'"interface_index": NaN')):
+        path.write_bytes(raw)
+        before=(inv.call_count,runner.call_count,static.call_count)
+        result=rb.rollback_item(store,session,None,item,elevated=True)
+        assert result.state is ActionState.ROLLBACK_FAILED and result.verified is False
+        assert (inv.call_count,runner.call_count,static.call_count)==before
+        assert path.read_bytes()==raw
+    path.unlink()
+    before=static.call_count
+    result=rb.rollback_item(store,session,None,item,elevated=True)
+    assert result.state is ActionState.ROLLBACK_FAILED and static.call_count==before
+    result=rb.rollback_item(store,None,None,_item(),elevated=True)
+    assert result.state is ActionState.ROLLED_BACK and t("msg.dns_rollback.copy_legacy") in result.detail
+    static.assert_called_with("EXAMPLE-NEW",[A,B])
+
+
+def test_bad_copy_fails_engine_without_modifying_backup(synth):
+    from pathlib import Path
+    store,inv,runner,static,auto=synth
+    session=store.begin(kind="synthetic")
+    item=store.capture_state(session,key="dns:test-guid",kind="dns",label="DNS",payload=_item().payload)
+    item.action_id="dns.set_public";store.save(session)
+    copy=Path(store.snapshot_path(session,item.file_name,"state"))
+    copy.write_bytes(b'{"was_dhcp":false}')
+    report=RepairEngine(store=store).rollback(session.session_id,None)
+    assert report.results[0].state is ActionState.ROLLBACK_FAILED and report.results[0].verified is False
+    assert store.load(session.session_id).restored_at is None and copy.read_bytes()==b'{"was_dhcp":false}'
+    inv.assert_not_called();runner.assert_not_called();static.assert_not_called();auto.assert_not_called()
+
+def test_copy_failure_does_not_stop_other_item_in_session(synth,monkeypatch):
+    from pathlib import Path
+    store,inv,runner,static,auto=synth
+    session=store.begin(kind="synthetic")
+    other=store.capture_state(session,key="tcp:autotuning",kind="tcp",label="TCP",payload={"level":"normal"})
+    item=store.capture_state(session,key="dns:test-guid",kind="dns",label="DNS",payload=_item().payload)
+    copy=Path(store.snapshot_path(session,item.file_name,"state"));copy.write_bytes(b'{}')
+    tcp=Mock();monkeypatch.setattr(rb,"netsh_tcp_set",tcp)
+    report=RepairEngine(store=store).rollback(session.session_id,None)
+    assert [r.state for r in report.results]==[ActionState.ROLLBACK_FAILED,ActionState.ROLLED_BACK]
+    assert not report.marked_restored and store.load(session.session_id).restored_at is None
+    tcp.assert_called_once_with("autotuninglevel","normal")
+    static.assert_not_called();auto.assert_not_called();inv.assert_not_called()
