@@ -1,11 +1,10 @@
 """MTU 修正动作。
 
 为什么这条动作必须"带参构造"而不能有默认值：
-    MTU 是链路层握手参数。写一个错误的值（比如把 1500 的以太网链路改成 1400）
-    会造成 PMTU 黑洞——大包被丢弃且不返回 ICMP，表现为"能解析、能 ping 小包、
-    但网页打不开 / 大文件下载卡死"。这比不改更糟，且极难排查。
-    所以 target_mtu 只能来自实测（检测项的 evidence.best_mtu），绝不允许引擎
-    自己猜一个值。
+    IP 层 MTU 是接口配置，不应从未绑定接口的单目标路径测试推导。错误修改
+    可能导致连接异常；不同隧道和路由的正确配置也可能不同。
+    此动作仅保留高级调用及备份回滚兼容；target_mtu 必须由调用方独立确认，
+    不应由单目标路径样本推导，诊断界面不自动推荐此动作。
 
 校验口径（全部硬失败，不做钳位）：
     必须 int（bool 显式排除，因为 isinstance(True, int) 为 True）、
@@ -34,7 +33,7 @@ MTU_COMMON = (1500, 1492, 1480, 1472, 1460, 1400)
 
 @register_action("mtu.optimize")
 class MtuOptimizeAction(BaseAction):
-    """把主网卡 MTU 改为实测出的最优值。"""
+    """Persist an explicitly supplied adapter MTU; no optimization guarantee."""
 
     action_id = "mtu.optimize"
 
@@ -45,7 +44,7 @@ class MtuOptimizeAction(BaseAction):
         if target_mtu is None:
             raise ValueError(
                 "mtu.optimize 需要 target_mtu 参数（1280-1500），当前为 None；"
-                "该参数应由 mtu 检测项的实测结果提供"
+                "调用方必须独立确认适用的网卡配置，不能从单个路径样本推断"
             )
         if isinstance(target_mtu, bool) or not isinstance(target_mtu, int):
             raise ValueError(
@@ -72,7 +71,7 @@ class MtuOptimizeAction(BaseAction):
         else:
             after = f"{self.target_mtu}"
             if self.target_mtu not in MTU_COMMON:
-                after += "（非典型值，请确认实测过程可靠）"
+                after += "（非典型值，请独立确认该接口的配置需求）"
         return ChangePreview(
             target=f"{primary.name} / MTU",
             before=f"{current}（ifIndex={primary.if_index}）" if current else "读取失败",

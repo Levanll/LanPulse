@@ -120,7 +120,7 @@ CATALOG: dict[str, str] = {
     "value.not_from_adapter": "未从网卡读取到",
     "value.not_read": "未读取到",
     "value.netsh_subifaces": "netsh 子接口表",
-    "value.mtu_source_adapter": "{name}（Get-NetAdapter）",
+    "value.mtu_source_adapter": "{name}（IPv4 接口配置快照）",
 
     "grade.excellent": "优秀",
     "grade.normal": "正常",
@@ -582,11 +582,11 @@ CATALOG: dict[str, str] = {
     "metric.address_type": "地址类型",
     "metric.gateway_same_subnet": "网关同网段",
     "metric.ipv4_dns_count": "IPv4 DNS 服务器",
-    "metric.configured_mtu": "当前配置 MTU",
-    "metric.measured_mtu": "实测路径 MTU",
+    "metric.configured_mtu": "所选网卡的配置 MTU",
+    "metric.measured_mtu": "目标的最大成功 IPv4 测试包大小",
     "metric.probe_target": "测试目标地址",
     "metric.probe_attempts": "探测次数",
-    "metric.mtu_gap": "配置与实测差值",
+    "metric.mtu_gap": "所选网卡配置减去测试包大小",
     "metric.registry_path": "注册表路径",
     "metric.proxy_enable": "代理开关",
     "metric.proxy_server": "代理服务器",
@@ -1039,35 +1039,26 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "check.mtu.title": "MTU 与分片",
     "check.mtu.category": "协议栈",
-    "check.mtu.summary_not_measured": "路径 MTU 未实测（{reason}），当前配置 MTU {value}",
-    "check.mtu.detail_not_measured": "未能完成路径 MTU 实测：{reason}\n"
-                                     "当前配置值：{value}。\n"
-                                     "实测依赖目标回显 ICMP，很多公网地址与防火墙会丢弃 echo 包，"
-                                     "这属于正常现象，不代表网络异常。",
-    "check.mtu.problem.cfg_gt_pmtu": "配置 MTU {cfg} 大于实测路径 MTU {pmtu}（差 {gap} 字节），"
-                                     "大包会被静默丢弃，存在 PMTU 黑洞风险",
-    "check.mtu.problem.cfg_lt_pmtu": "配置 MTU {cfg} 小于实测路径 MTU {pmtu}，"
-                                     "链路利用率略低但不影响可用性",
-    "check.mtu.problem.no_cfg": "未读到网卡配置 MTU，实测路径 MTU 为 {pmtu}",
-    "check.mtu.summary_ok": "MTU 正常：配置 {cfg}，实测路径 {pmtu}"
-                            "（差 {gap:+d} 字节，在 {tol} 字节容差内）",
-    "check.mtu.advice.probe": "如需精确结果，可对局域网网关或自己的服务器做 ping -f -l 探测",
-    "check.mtu.advice.optimize": "把网卡 MTU 调整为实测值；"
-                                 "PPPoE 拨号常见 1492，VPN 常见 1420 以下",
-    "check.mtu.advice.raise": "可选：把 MTU 调回实测值以获得更好的大文件吞吐",
-    "check.mtu.note.probe_target": "探测目标 {target}",
+    "check.mtu.summary_not_measured": "本次目标测试未得到完整样本（{reason}）；所选网卡配置 MTU {value}",
+    "check.mtu.detail_not_measured": "未能获得完整的目标包大小样本：{reason}。\n所选网卡配置值：{value}。\nICMP 可能被过滤或没有足够响应，无法确定路径或网卡故障。",
+    "check.mtu.problem.cfg_gt_pmtu": "所选网卡配置 MTU {cfg} 大于本次目标最大成功测试包 {pmtu}（差 {gap} 字节）；未确认该目标经过所选网卡，不代表网卡故障。",
+    "check.mtu.problem.cfg_lt_pmtu": "所选网卡配置 MTU {cfg} 小于本次目标最大成功测试包 {pmtu}；两者可能来自不同路径，不能据此调高 MTU。",
+    "check.mtu.problem.no_cfg": "未读到所选网卡配置 MTU；本次目标最大成功测试包为 {pmtu} 字节。",
+    "check.mtu.summary_ok": "所选网卡配置 {cfg}，本次目标最大成功测试包 {pmtu}（配置减测试包 {gap:+d} 字节，小于 {tol} 字节差异分界）。仅为本次观察。",
+    "check.mtu.advice.probe": "若仅特定 VPN、网站或应用有异常，请向网络运营方或 IT 提供本次目标和测试结果；不应仅据此修改网卡 MTU。",
+    "check.mtu.advice.optimize": "中间链路或隧道可能具有不同的包大小限制。若仅特定 VPN、网站或应用异常，请联系运营方或 IT；不要按单目标结果修改所选网卡。",
+    "check.mtu.advice.raise": "本次测试无法确认目标使用哪块网卡。不要据此调高配置值；若有实际故障，请向运营方或 IT 核对链路。",
+    "check.mtu.note.probe_target": "目标 {target}；测试上限 1500 字节，不确认出站网卡",
     "check.mtu.note.attempts": "预算 {n} 次 / {sec} 秒",
-    "check.mtu.note.gap": "阈值 {n} 字节",
-    "check.mtu.note.target_unused": "ICMP 被禁或无法到达时不做实测",
-    "check.mtu.detail.ok": "• 探测目标：{target}\n"
-                           "• 共 {n} 次 DF 探测，最大不分片 payload {payload} 字节\n"
-                           "• 路径 MTU = payload + {overhead}（IP 头 20 + ICMP 头 8）= {mtu}",
-    "check.mtu.skip.ceiling": "已达到探测上限，无法确定巨帧链路的实际 MTU",
+    "check.mtu.note.gap": "{n} 字节仅为差异展示分界，不是故障阈值",
+    "check.mtu.note.target_unused": "仅记录本次目标，路由与所选网卡未绑定",
+    "check.mtu.detail.ok": "• 探测目标：{target}\n• 共 {n} 次 DF 探测；最大成功载荷 {payload} 字节\n• 样本 IPv4 包大小 = payload + {overhead}（IP 头 20 + ICMP 头 8）= {mtu} 字节。测试上限 1500；不确认所选网卡实际承载该路径，也不代表所有目标。",
+    "check.mtu.skip.ceiling": "达到 1500 字节测试上限，无法界定更大包或巨帧路径的上限",
     "check.mtu.skip.budget": "已用满探测时间预算",
-    "check.mtu.skip.large_timeout": "大包探测超时，链路可能静默丢弃分片或大包",
-    "check.mtu.skip.no_icmp": "{ip} 无 ICMP 响应",
-    "check.mtu.skip.no_target": "所有探测目标均无响应",
-    "check.mtu.skip.too_small": "载荷 {n} 字节仍需分片（路径 MTU 小于 1280）",
+    "check.mtu.skip.large_timeout": "较大包测试没有取得成功或明确分片响应，原因不确定",
+    "check.mtu.skip.no_icmp": "{ip} 未返回可用于界定样本的响应",
+    "check.mtu.skip.no_target": "没有探测目标返回可用的小包响应",
+    "check.mtu.skip.too_small": "本次目标测试的下界载荷 {n} 字节仍收到需分片响应，未得到范围内的成功样本",
 
     # ------------------------------------------------------------------ #
     # 检测单元：firewall
@@ -1183,9 +1174,8 @@ CATALOG: dict[str, str] = {
     "action.adapter.reset_stack.title": "重置 Winsock 目录与 TCP/IP 协议栈",
     "action.adapter.reset_stack.description": "netsh winsock reset 会清空第三方网络过滤驱动注册"
                                               "（部分安全软件需重装组件），并需要重启。默认不勾选。",
-    "action.mtu.optimize.title": "按实测结果修正 MTU",
-    "action.mtu.optimize.description": "仅当实测出更优 MTU 且与当前值不同时才会写入，"
-                                       "不会盲目改成固定值。",
+    "action.mtu.optimize.title": "持久修改网卡 MTU（不自动推荐）",
+    "action.mtu.optimize.description": "仅用于已有明确目标参数的高级调用兼容。成功读回不代表连接改善；单目标探测不足以推荐此动作。",
     "action.firewall.ensure_enabled.title": "重新启用 Windows 防火墙",
     "action.firewall.ensure_enabled.description": "当检测到防火墙域配置被意外关闭时，恢复为开启状态。",
     "action.netbios.disable_public.title": "在公网网卡上禁用 NetBIOS over TCP/IP",
@@ -1417,13 +1407,12 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     # 修复动作：mtu
     # ------------------------------------------------------------------ #
-    "err.mtu_required": "mtu.optimize 需要 target_mtu 参数（1280-1500），当前为 None；"
-                        "该参数应由 mtu 检测项的实测结果提供",
+    "err.mtu_required": "mtu.optimize 需要 target_mtu 参数（1280-1500），当前为 None；调用方必须独立确认适用的网卡配置。",
     "err.mtu_type": "mtu.optimize 的 target_mtu 必须是整数，收到 {type}: {value}",
     "err.mtu_range": "mtu.optimize 的 target_mtu 必须在 {min}-{max} 之间，收到 {value}；"
                      "超出该范围会破坏链路，拒绝执行（不做钳位）",
     "preview.mtu.after_same": "{value}（与当前相同，执行时该动作会被跳过）",
-    "preview.mtu.after_atypical": "{value}（非典型值，请确认实测过程可靠）",
+    "preview.mtu.after_atypical": "{value}（非典型值，请独立确认该接口的配置需求）",
     "preview.mtu.target": "{adapter} / MTU",
     "preview.mtu.before": "{value}（ifIndex={index}）",
     "preview.mtu.before_fail": "读取失败",
@@ -1733,7 +1722,7 @@ CATALOG: dict[str, str] = {
     'check.web_timing.summary_skipped': '已关闭联网探测',
     'check.connectivity.summary_skipped': '已关闭联网探测',
     'check.dns_resolve.summary_skipped': '已关闭联网探测',
-    'check.mtu.summary_skipped': '已关闭联网探测，仅显示本机配置 MTU',
+    "check.mtu.summary_skipped": "已关闭联网探测，仅显示所选网卡的配置 MTU",
     'check.proxy.note.pac_probe_disabled': '已关闭联网探测，未验证 PAC',
     'check.proxy.note.pac_file_unverified': '未验证此 PAC 文件地址；仅检查明确位于本机固定盘的文件路径',
     'check.dns_hijack.title': 'DNS 解析是否被篡改',
@@ -1879,9 +1868,9 @@ CATALOG: dict[str, str] = {
     'rootcause.web_break.title': '网页访问在某一层中断',
     'rootcause.web_break.impact': '分层计时已定位到具体环节，不必逐项排查',
     'rootcause.web_break.advice': '按下方分层数据对应处理',
-    'rootcause.mtu_mismatch.title': 'MTU 不匹配（大包被丢弃）',
-    'rootcause.mtu_mismatch.impact': '小包能通、大包被丢，表现为“能开首页但视频和下载卡死”',
-    'rootcause.mtu_mismatch.advice': '按实测值修正 MTU',
+    "rootcause.mtu_mismatch.title": "MTU 样本存在差异（未确认根因）",
+    "rootcause.mtu_mismatch.impact": "目标路径可能包含中间链路或隧道，差异不证明所选网卡故障。",
+    "rootcause.mtu_mismatch.advice": "仅依据单目标样本不建议修改网卡 MTU。",
     'rootcause.bufferbloat.title': '下载时延迟明显升高',
     'rootcause.bufferbloat.impact': '带宽没跑满但延迟飙升，游戏与视频会议最容易感知',
     'rootcause.bufferbloat.advice': '在路由器启用 SQM / QoS，或限制后台大流量任务',

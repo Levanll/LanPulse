@@ -24,7 +24,7 @@
 >
 > **v1.4.0 已发布**：诊断准确度专项 + 缓冲膨胀多 CA 区域感知负载源与预算保护（见第七节）。
 > 缓冲膨胀负载源按区域剖面选择（`core/checks/bufferbloat_check.py` 的 `_load_urls(profile)`）：`cn` 剖面用 `CN_LOAD_URLS`（华为云 / 清华 TUNA / 腾讯 dldir1 / Cloudflare），其它剖面用 `LOAD_URLS`（Cloudflare 优先）。全部候选必须是 `https://`，证书校验保持标准验证、不得关闭。单源起速等待 `READY_TIMEOUT = 3.5s`，整个负载阶段总预算 `TOTAL_LOAD_BUDGET = 14.0s`，跨源合计读取上限 24 MiB；全部源失败时返回 `Severity.SKIP`，`evidence` 同时带 `tried_urls` 与 `load_errors`。
-> 工作目录：`D:\Documents\deepseek-harness\default-workspace\lanpulse`
+> 工作目录：本地 LanPulse 仓库根目录（各开发环境自行选择路径）。
 
 ---
 
@@ -40,7 +40,7 @@
 
 技术栈：Python 3.12 + PySide6 6.8 + PyInstaller 6.22（onedir）+ Inno Setup 6.7.3。
 
-**规模**：14 项检测 / 7 个场景 / 10 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1656 条双语文案 / 560 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1656 条双语文案 / 573 项测试。
 
 ---
 
@@ -48,13 +48,13 @@
 
 ```powershell
 # 工作目录
-cd D:\Documents\deepseek-harness\default-workspace\lanpulse
+# 请先切换到 LanPulse 仓库根目录
 
 # 运行（开发模式）
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（560 项）
+# 全量测试（573 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -74,21 +74,17 @@ powershell -ExecutionPolicy Bypass -File scripts\build_installer.ps1 -Fresh
 导致体检结果丢失）与 `a3ff50b`（更新检查延后补做）。两者都不在 1.3.0
 安装包里，1.3.1 起才真正消除——**v1.3.1 已于 2026-11-13 发布**。
 
-**发版流程（v1.2.2 起按这个顺序）**：
+**正式发版流程**：
 
-1. 改版本号 → **同步 `site/latest.json`** → 构建 → 跑四道门禁
-   （版本号改了必须过 [2]、[8]、[11] 节；[11] 专查清单同步）
-2. commit + **push main**；再打 tag 并 push
-3. **用本地产物手工建 Release**：`python tools\create_release.py <tag>`
-   它会读 `docs/release-notes/<tag>.merged.md` 作为 body、上传 `release\`
-   下的三个文件，并校验中英对照结构（`release.yml` 已是手动触发，见第七节）
-4. Pages 会在部署前核查对应标签的安装包、绿色包及校验文件均已上传。若推送触发的部署早于资产上传而失败，待 Release 就绪后从 Actions 手动运行 Pages 工作流，选择 `main`。
-5. 部署成功后核对部署提交、中英文下载链接及线上 `site/latest.json`。
+1. 同步版本号、双语发布说明、官网链接与 `site/latest.json`，通过全量测试和门禁。
+2. 确认审阅后的提交已合并至 main，并验证该提交的正式 CI 结果。
+3. 使用仓库正式标签准备及 Release 工作流，核对标签与提交对应关系、三个公开产物及校验值。
+4. Pages 会在部署前核查对应版本产物；若尚未发布，等待正式发布完成后再核验部署。
+5. 部署成功后核对部署提交、双语下载链接及线上更新清单。
 
 **环境事实**：
 
-- Inno Setup 装在 `D:\Tools\InnoSetup6`（不占 C 盘）
-- 构建脚本会自动探测 `D:/E:/F:\Tools\InnoSetup6`，必要时设 `$env:INNO_SETUP_HOME`
+- 构建脚本会查找 Inno Setup，必要时将 `$env:INNO_SETUP_HOME` 设为本机安装位置。
 - 任何打印非 ASCII 的脚本必须先调 `tools/_console.py` 的 `setup_console()`（CI runner 是 cp1252）
 - `.ps1` 文件必须带 UTF-8 BOM，否则 PowerShell 5.1 按 GBK 解析中文而报错
 - 本机是 Windows PowerShell **5.1**，没有 `pwsh`。`Get-Content -NoNewline`、`Join-String`、
@@ -110,7 +106,7 @@ lanpulse/
 │   ├── context.py             单次体检的只读快照（含区域识别缓存）
 │   ├── registry.py            检测项注册与执行（run_check 统一包裹）
 │   ├── scenarios.py           7 个场景定义
-│   ├── rootcause.py           根因分析引擎（10 条规则）+ 健康分
+│   ├── rootcause.py           根因分析引擎（9 条规则）+ 健康分
 │   ├── region.py              12 套区域探测剖面
 │   ├── i18n.py / i18n_args.py 文案与占位符解析
 │   ├── settings.py            设置持久化
@@ -123,7 +119,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     560 项
+├── tests/                     573 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -334,7 +330,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 560 项 |
+| 单元 | `pytest tests -q` | 573 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -679,50 +675,11 @@ p.write_bytes(p.read_bytes().replace(b"\r\n", b"\n"))
 
 GitHub Actions Windows runner 默认 cp1252。打印中文的脚本必须 `setup_console()`。
 
-### git push 会把凭据写进 `branch.main.remote`
+### 发布认证安全边界
 
-不是常见的 `remote.origin.url`。推送后必须：
-
-```powershell
-git remote set-url origin https://github.com/Levanll/LanPulse.git
-git config --local branch.main.remote origin
-git config --local branch.main.merge refs/heads/main
-```
-
-并清理 Windows 凭据管理器中的 `git:https://github.com`。
-
-**发布用的 token 放在 `.gh_token`**（已被 `.gitignore` 覆盖），格式为下划线
-细粒度 PAT（`github_pat_`，93 字符）。
-
-#### `.gh_token` 的保留策略（2026-11-10 修订）
-
-旧约定是「用完即删」。实测下来这条容易被理解成「每次会话都删」，导致每次
-部署前都要重新签发，反而增加 token 在剪贴板、日志、shell 历史里暴露的机会。
-现在的策略分两半：
-
-| 位置 | 约定 |
-|---|---|
-| **本地 `D:\...\lanpulse\.gh_token`** | **允许长期保留**。它已被 `.gitignore` 覆盖、从未进入过 git 历史，本地留存不构成泄露面 |
-| **GitHub 侧对应 token** | **每次部署完成后必须撤销**。部署结束 = 改动已推送 / Release 已上传 / 站点已更新 |
-
-也就是说：文件留在本地，**凭据在远端作废**。下次部署重新签发一个新 token
-写进同一个文件即可，不需要动任何其它环节。
-
-**部署后必须执行（不要跳过）**：
-
-1. 打开 https://github.com/settings/tokens?type=beta （细粒度 PAT 页）
-2. 找到本次用的 token → **Delete**（不是 "Regenerate"；重新生成等于续命）
-3. 本地 `.gh_token` 保持不动，但把它视为**已失效**，直到下次部署覆盖
-4. `git remote set-url origin https://github.com/Levanll/LanPulse.git` 复原
-   （推送时用的是 `https://x-access-token:<token>@github.com/...` 一次性 URL）
-5. 清理 Windows 凭据管理器中的 `git:https://github.com`
-
-**判据**：部署收尾时 `git ls-remote origin refs/heads/main` 仍能通（走的是
-系统凭据或匿名读），而用旧 token 调 `GET /user` 返回 401 —— 说明远端已作废、
-本地文件残留无害。
-
-**不要把 token 写进任何会被提交的文件**（CHANGELOG、发布说明、脚本常量）。
-`tools/privacy_audit.py` 会拦 `github_pat_` 前缀，但那是最后一道闸，不是第一道。
+通过已授权的 GitHub 会话及仓库正式工作流操作。公开文档不记录任何个人开发目录、
+认证文件位置或认证操作细节。凭据不得保存到项目、远程 URL、命令历史、日志或公开材料；
+发现可能的泄露应及时在服务端撤销，经授权的管理员按官方安全流程处理。
 
 ### Release 说明改双语时，中文稿的结构不统一
 
@@ -905,11 +862,6 @@ document.elementFromPoint(cx, b.top + 15)   // 必须命中 IMG，不是 DIV.wra
 - `tools/update_release_bodies.py` —— 发布说明中英合并与推送（`merge` 子命令只生成不推送）
 - `tools/publish_github.py` / `tools/final_publish.py` —— 版本号均从 branding 读（切勿改回硬编码）
 
-**账号与凭据**：
-
-- 组织/账号：`Levanll`
-- 发布 token 走 `.gh_token`：**本地可长期保留，每次部署后必须在 GitHub 撤销**
-  （细粒度 PAT 页 → Delete）。完整清单见第七节「`.gh_token` 的保留策略」
-- 撤销入口：https://github.com/settings/tokens?type=beta
+**发布认证**：使用受授权的服务会话及正式工作流；不在公开文档列出个人环境或认证方式细节。
 
 参考项目（借鉴设计思路，未复制代码）：https://github.com/silentcrow09/netpulse
