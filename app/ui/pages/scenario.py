@@ -22,6 +22,7 @@ from core.lan_route_hint import RouteHint, display_lines as lan_route_lines, val
 from core.portal_hint import PortalHint
 from core.connection_observation import Observation, display_lines as observation_lines, valid_observation
 from core.wlan_history import display_lines, validate_result
+from core.proxy_environment import ProxyEnvironment, display_lines as proxy_env_lines, valid_result as valid_proxy_env
 from core.net_device_codes import NetDeviceCodes, display_lines as net_device_code_lines, valid_result as valid_net_device_codes
 from core.wifi_availability import WifiAvailability, display_lines as wifi_availability_lines, valid_result as valid_wifi_availability
 from core.scenarios import all_scenarios, get_scenario
@@ -104,6 +105,7 @@ class ScenarioPage(QWidget):
     wlan_history_requested = Signal()
     wifi_availability_requested = Signal()
     net_device_codes_requested = Signal()
+    proxy_env_requested = Signal()
     destination_requested = Signal(str)
     lan_route_requested = Signal(str)
     lan_route_cancel_requested = Signal()
@@ -124,6 +126,8 @@ class ScenarioPage(QWidget):
         self._wifi_availability_loading = False
         self._net_device_codes: NetDeviceCodes | None = None
         self._net_device_codes_loading = False
+        self._proxy_env: ProxyEnvironment | None = None
+        self._proxy_env_loading = False
         self._destination_result = None
         self._destination_loading = False
         self._destination_owner = None
@@ -255,6 +259,21 @@ class ScenarioPage(QWidget):
         self.portal_hint_result.setTextFormat(Qt.TextFormat.PlainText)
         portal.body.addWidget(self.portal_hint_result)
         lay.addWidget(portal)
+        proxy_env = Panel()
+        self.proxy_env_hint = QLabel("")
+        self.proxy_env_hint.setWordWrap(True)
+        self.proxy_env_hint.setTextFormat(Qt.TextFormat.PlainText)
+        proxy_env.body.addWidget(self.proxy_env_hint)
+        self.btn_proxy_env = QPushButton("")
+        self.btn_proxy_env.setObjectName("Ghost")
+        self.btn_proxy_env.setAutoDefault(False)
+        self.btn_proxy_env.clicked.connect(self.proxy_env_requested.emit)
+        proxy_env.body.addWidget(self.btn_proxy_env)
+        self.proxy_env_result = QLabel("")
+        self.proxy_env_result.setWordWrap(True)
+        self.proxy_env_result.setTextFormat(Qt.TextFormat.PlainText)
+        proxy_env.body.addWidget(self.proxy_env_result)
+        lay.addWidget(proxy_env)
 
         destination = Panel()
         self.destination_hint = QLabel("")
@@ -370,6 +389,27 @@ class ScenarioPage(QWidget):
             text = "\n".join(display_lines(self._wlan_history))
         self.wlan_history_result.setText(text)
         self.wlan_history_result.setVisible(bool(text))
+
+    def begin_proxy_env(self) -> None:
+        self._proxy_env = None
+        self._proxy_env_loading = True
+        self._render_proxy_env()
+
+    def finish_proxy_env(self, result: ProxyEnvironment | None) -> None:
+        self._proxy_env = (None if result is None else result if valid_proxy_env(result) else ProxyEnvironment())
+        self._proxy_env_loading = False
+        self._render_proxy_env()
+
+    def _render_proxy_env(self) -> None:
+        self.btn_proxy_env.setEnabled(not self._proxy_env_loading)
+        if self._proxy_env_loading:
+            text=t("proxy_env.reading")
+        elif self._proxy_env is not None:
+            text="\n".join(proxy_env_lines(self._proxy_env))
+        else:
+            text=""
+        self.proxy_env_result.setText(text)
+        self.proxy_env_result.setVisible(bool(text))
 
     def begin_net_device_codes(self) -> None:
         self._net_device_codes = None
@@ -645,6 +685,9 @@ class ScenarioPage(QWidget):
         self.net_device_codes_hint.setText(t("net_device_codes.hint"))
         self.btn_net_device_codes.setText(t("net_device_codes.button"))
         self._render_net_device_codes()
+        self.proxy_env_hint.setText(t("proxy_env.hint"))
+        self.btn_proxy_env.setText(t("proxy_env.button"))
+        self._render_proxy_env()
         self.intro.setText(t("scenario.intro"))
         self.adv_label.setText(t("scenario.advanced_hint"))
         self.btn_diagnostics.setText(t("nav.diagnose"))
