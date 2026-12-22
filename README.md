@@ -147,6 +147,8 @@ Windows 自带的「网络疑难解答」只会做通用步骤：重启网卡、
 
 Wi-Fi 选项消失时，可在场景页主动读取 WLAN 自动配置服务、直接依赖服务状态汇总及可见物理 WLAN 类型网卡的管理状态计数，并按观察结果获得人工排查提示。只读本机状态，不发起 Wi-Fi 扫描或联网探测，不启动服务、不修改设置、不保存结果；未识别到网卡不代表硬件不存在，管理状态 Up 不等于已连接。可参考[微软 Windows Wi-Fi 故障排查指南](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/fix-wi-fi-connection-issues-in-windows)。
 
+若能上网却找不到 NAS、打印机或共享文件夹，可在场景页主动读取 Windows 报告的本地网络配置文件类别。仅显示接口序号及公用、专用、域已验证或未知类别，保留多条记录并标明未显示或无法验证的数量；不扫描设备、不测试 SMB 或端口、不修改网络类别或安全设置。请先确认所需网络与设备权限；专用类别不是共享可用的证明，不受信任的网络不应为共享而降低防护。参考[微软 Windows 文件共享指南](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/file-sharing-over-a-network-in-windows)。
+
 也可在场景页主动开始约一分钟的本地状态观察，每约 10 秒读取一次接口类型状态计数及 Windows 报告的连通状态，最多六次，可随时停止。观察不发起联网探测、不改变设置、不保存历史或影响评分；未观察到变化不代表网络稳定，Windows 报告状态也不是实测互联网可达性。
 
 公共 Wi-Fi 已连接但登录页未出现时，可手动读取 Windows 的总体连通提示（Windows 10 2004 或更高版本）。仅显示系统报告的连通级别；受限访问可能需要网络登录，其他级别也不能排除登录门户。不新增联网探测、不打开网址、不修改设置或评分；确认官方网络后使用 Windows 提供的登录操作，或咨询运营方/IT。等待最多约 2 秒，停止或超时后底层本机读取可能仍在进行，期间不可重复发起。

@@ -23,6 +23,7 @@ from core.connection_observation import Observation, display_lines as observatio
 from core.wlan_history import display_lines, validate_result
 from core.wifi_availability import WifiAvailability, display_lines as wifi_availability_lines, valid_result as valid_wifi_availability
 from core.scenarios import all_scenarios, get_scenario
+from core.network_profile_hint import ProfileSnapshot, ProfileCategory, validate_profile_snapshot
 from app.ui.theme import T, ui_font
 from app.ui.widgets import Panel
 
@@ -105,6 +106,8 @@ class ScenarioPage(QWidget):
     observation_stop_requested = Signal()
     portal_hint_requested = Signal()
     portal_hint_stop_requested = Signal()
+    network_profiles_requested = Signal()
+    network_profiles_stop_requested = Signal()
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -122,6 +125,8 @@ class ScenarioPage(QWidget):
         self._observation_state = 'idle'
         self._portal_hint_result = None
         self._portal_hint_state = 'idle'
+        self._network_profiles: ProfileSnapshot | None = None
+        self._network_profiles_state = 'idle'
         self._build()
 
     def _build(self) -> None:
@@ -247,6 +252,33 @@ class ScenarioPage(QWidget):
         self.destination_result.setTextFormat(Qt.TextFormat.PlainText)
         destination.body.addWidget(self.destination_result)
         lay.addWidget(destination)
+
+        profiles = Panel()
+        self.network_profiles_hint = QLabel("")
+        self.network_profiles_hint.setWordWrap(True)
+        self.network_profiles_hint.setTextFormat(Qt.TextFormat.PlainText)
+        profiles.body.addWidget(self.network_profiles_hint)
+        buttons = QHBoxLayout()
+        self.btn_network_profiles = QPushButton("")
+        self.btn_network_profiles_stop = QPushButton("")
+        self.btn_network_profiles_clear = QPushButton("")
+        for button in (self.btn_network_profiles, self.btn_network_profiles_stop, self.btn_network_profiles_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            buttons.addWidget(button)
+        self.btn_network_profiles.clicked.connect(self.network_profiles_requested.emit)
+        self.btn_network_profiles_stop.clicked.connect(self.network_profiles_stop_requested.emit)
+        self.btn_network_profiles_clear.clicked.connect(self.clear_network_profiles)
+        profiles.body.addLayout(buttons)
+        self.network_profiles_result = QLabel("")
+        self.network_profiles_result.setTextFormat(Qt.TextFormat.PlainText)
+        self.network_profiles_result.setWordWrap(True)
+        profiles.body.addWidget(self.network_profiles_result)
+        self.network_profiles_advice = QLabel("")
+        self.network_profiles_advice.setTextFormat(Qt.TextFormat.PlainText)
+        self.network_profiles_advice.setWordWrap(True)
+        profiles.body.addWidget(self.network_profiles_advice)
+        lay.addWidget(profiles)
 
         # 完整体检单独一条，视觉上区分
         full = get_scenario("full")
@@ -414,7 +446,73 @@ class ScenarioPage(QWidget):
         self.destination_result.setText(text)
         self.destination_result.setVisible(bool(text))
 
+    def begin_network_profiles(self) -> None:
+        self._network_profiles = None
+        self._network_profiles_state = "reading"
+        self._render_network_profiles()
+
+    def stop_network_profiles(self) -> None:
+        if self._network_profiles_state == "reading":
+            self._network_profiles_state = "stopping"
+            self._render_network_profiles()
+
+    def finish_network_profiles(self, result: ProfileSnapshot | None) -> None:
+        # A late result cannot reopen a cleared/cancelled state.
+        if self._network_profiles_state not in ("reading", "stopping"):
+            return
+        if result is None or self._network_profiles_state == "stopping":
+            self._network_profiles = None
+            self._network_profiles_state = "cancelled"
+        else:
+            self._network_profiles = validate_profile_snapshot(result)
+            self._network_profiles_state = "result"
+        self._render_network_profiles()
+
+    def clear_network_profiles(self) -> None:
+        if self._network_profiles_state in ("reading", "stopping"):
+            return
+        self._network_profiles = None
+        self._network_profiles_state = "idle"
+        self._render_network_profiles()
+
+    def _render_network_profiles(self) -> None:
+        state = self._network_profiles_state
+        busy = state in ("reading", "stopping")
+        self.btn_network_profiles.setEnabled(not busy)
+        self.btn_network_profiles_stop.setEnabled(state == "reading")
+        self.btn_network_profiles_clear.setEnabled(not busy and state != "idle")
+        result = self._network_profiles
+        lines = []
+        if state in ("reading", "stopping", "cancelled"):
+            lines.append(t("network_profiles." + state))
+        elif state == "result" and result is not None:
+            lines.append(t("network_profiles.status." + result.status.value, n=len(result.rows)))
+            for row in result.rows:
+                lines.append(t("network_profiles.row", index=row.index,
+                               category=t("network_profiles.category." + row.category.value)))
+            if result.invalid:
+                lines.append(t("network_profiles.invalid_rows", n=result.invalid))
+            if result.omitted:
+                lines.append(t("network_profiles.omitted_rows", n=result.omitted))
+            if result.unknown:
+                lines.append(t("network_profiles.unknown_rows", n=result.unknown))
+            categories = {row.category for row in result.rows}
+            if ProfileCategory.PUBLIC in categories:
+                lines.append(t("network_profiles.public_help"))
+            if ProfileCategory.PRIVATE in categories:
+                lines.append(t("network_profiles.private_help"))
+            if ProfileCategory.DOMAIN in categories:
+                lines.append(t("network_profiles.domain_help"))
+        self.network_profiles_result.setText("\n".join(lines))
+        self.network_profiles_result.setVisible(bool(lines))
+
     def retranslate(self) -> None:
+        self.network_profiles_hint.setText(t("network_profiles.hint"))
+        self.network_profiles_advice.setText(t("network_profiles.advice"))
+        self.btn_network_profiles.setText(t("network_profiles.start"))
+        self.btn_network_profiles_stop.setText(t("network_profiles.stop"))
+        self.btn_network_profiles_clear.setText(t("network_profiles.clear"))
+        self._render_network_profiles()
         self.observation_hint.setText(t("observation.hint"))
         self.btn_observation.setText(t("observation.start"))
         self.btn_observation_stop.setText(t("observation.stop"))

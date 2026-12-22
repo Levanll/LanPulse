@@ -27,6 +27,7 @@ from core.wifi_availability import WifiAvailability, read_wifi_availability, val
 from core.connection_observation import observe, valid_observation
 from core.destination_lookup import LookupResult, lookup_hostname, normalize_hostname
 from core.portal_hint import PortalHint, read_hint
+from core.network_profile_hint import ProfileSnapshot, ProfileStatus, read_profiles
 from core.branding import NAME, NAME_ZH, VERSION
 from core.i18n import t
 from core.scenarios import checks_for, get_scenario
@@ -339,6 +340,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.scenario_chosen.connect(self._on_scenario_chosen)
         self.scenario_page.wlan_history_requested.connect(self._on_wlan_history_requested)
         self.scenario_page.wifi_availability_requested.connect(self._on_wifi_availability_requested)
+        self.scenario_page.network_profiles_requested.connect(self._on_network_profiles_requested)
+        self.scenario_page.network_profiles_stop_requested.connect(self._on_network_profiles_stop_requested)
         self.scenario_page.observation_requested.connect(self._on_observation_requested)
         self.scenario_page.observation_stop_requested.connect(self._on_observation_stop_requested)
         self.scenario_page.destination_requested.connect(self._on_destination_requested)
@@ -729,6 +732,20 @@ class MainWindow(QMainWindow):
             self._observation_stop.set()
             self.scenario_page.stop_observation()
 
+    def _on_network_profiles_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("network_profiles.busy"))
+            return
+        self._pending_kind = "network_profiles"
+        self.scenario_page.begin_network_profiles()
+        if not self._runner.run(read_profiles):
+            self._pending_kind = ""
+            self.scenario_page.finish_network_profiles(ProfileSnapshot(ProfileStatus.UNAVAILABLE))
+
+    def _on_network_profiles_stop_requested(self) -> None:
+        if self._pending_kind == "network_profiles" and self._runner.cancel():
+            self.scenario_page.stop_network_profiles()
+
     def _on_wifi_availability_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("wifi_availability.busy"))
@@ -1071,6 +1088,9 @@ class MainWindow(QMainWindow):
 
     def _dispatch_task_done(self, value) -> None:
         kind, self._pending_kind = self._pending_kind, ""
+        if kind == "network_profiles":
+            self.scenario_page.finish_network_profiles(None if self._closing else value)
+            return
         if kind in ("repair", "rollback", "hosts_save"):
             self.hosts_page.finish_lookup_mutation()
         if kind == "portal_hint":
@@ -1180,6 +1200,8 @@ class MainWindow(QMainWindow):
         if kind == "observation":
             self._observation_stop = None
             self.scenario_page.finish_observation(None)
+        if kind == "network_profiles":
+            self.scenario_page.finish_network_profiles(None)
         if kind == "wifi_availability":
             self.scenario_page.finish_wifi_availability(None)
         if kind == "wlan_history":
@@ -1205,6 +1227,9 @@ class MainWindow(QMainWindow):
 
     def _dispatch_task_failed(self, msg: str) -> None:
         kind, self._pending_kind = self._pending_kind, ""
+        if kind == "network_profiles":
+            self.scenario_page.finish_network_profiles(None if self._closing else ProfileSnapshot(ProfileStatus.UNAVAILABLE))
+            return
         if kind in ("repair", "rollback", "hosts_save"):
             self.hosts_page.finish_lookup_mutation()
         if kind == "portal_hint":
