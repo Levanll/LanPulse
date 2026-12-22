@@ -21,6 +21,7 @@ from core.destination_lookup import LookupResult
 from core.portal_hint import PortalHint
 from core.connection_observation import Observation, display_lines as observation_lines, valid_observation
 from core.wlan_history import display_lines, validate_result
+from core.wifi_availability import WifiAvailability, display_lines as wifi_availability_lines, valid_result as valid_wifi_availability
 from core.scenarios import all_scenarios, get_scenario
 from app.ui.theme import T, ui_font
 from app.ui.widgets import Panel
@@ -98,6 +99,7 @@ class ScenarioPage(QWidget):
     scenario_chosen = Signal(str)
     diagnostics_requested = Signal()
     wlan_history_requested = Signal()
+    wifi_availability_requested = Signal()
     destination_requested = Signal(str)
     observation_requested = Signal()
     observation_stop_requested = Signal()
@@ -110,6 +112,8 @@ class ScenarioPage(QWidget):
         self._cards: list[ScenarioCard] = []
         self._wlan_history = None
         self._wlan_history_loading = False
+        self._wifi_availability: WifiAvailability | None = None
+        self._wifi_availability_loading = False
         self._destination_result = None
         self._destination_loading = False
         self._destination_owner = None
@@ -167,6 +171,18 @@ class ScenarioPage(QWidget):
         self.wlan_history_result.setWordWrap(True)
         self.wlan_history_result.setTextFormat(Qt.TextFormat.PlainText)
         history.body.addWidget(self.wlan_history_result)
+        self.wifi_availability_hint = QLabel("")
+        self.wifi_availability_hint.setWordWrap(True)
+        history.body.addWidget(self.wifi_availability_hint)
+        self.btn_wifi_availability = QPushButton("")
+        self.btn_wifi_availability.setObjectName("Ghost")
+        self.btn_wifi_availability.setAutoDefault(False)
+        self.btn_wifi_availability.clicked.connect(self.wifi_availability_requested.emit)
+        history.body.addWidget(self.btn_wifi_availability)
+        self.wifi_availability_result = QLabel("")
+        self.wifi_availability_result.setWordWrap(True)
+        self.wifi_availability_result.setTextFormat(Qt.TextFormat.PlainText)
+        history.body.addWidget(self.wifi_availability_result)
         lay.addWidget(history)
 
         observation = Panel()
@@ -278,6 +294,28 @@ class ScenarioPage(QWidget):
             text = "\n".join(display_lines(self._wlan_history))
         self.wlan_history_result.setText(text)
         self.wlan_history_result.setVisible(bool(text))
+
+    def begin_wifi_availability(self) -> None:
+        self._wifi_availability = None
+        self._wifi_availability_loading = True
+        self._render_wifi_availability()
+
+    def finish_wifi_availability(self, result: WifiAvailability | None) -> None:
+        self._wifi_availability = (None if result is None else
+                                   result if valid_wifi_availability(result) else WifiAvailability())
+        self._wifi_availability_loading = False
+        self._render_wifi_availability()
+
+    def _render_wifi_availability(self) -> None:
+        self.btn_wifi_availability.setEnabled(not self._wifi_availability_loading)
+        if self._wifi_availability_loading:
+            text = t("wifi_availability.reading")
+        elif self._wifi_availability is not None:
+            text = "\n".join(wifi_availability_lines(self._wifi_availability))
+        else:
+            text = ""
+        self.wifi_availability_result.setText(text)
+        self.wifi_availability_result.setVisible(bool(text))
 
     def begin_observation(self) -> None:
         self._observation_result = None
@@ -393,6 +431,9 @@ class ScenarioPage(QWidget):
         self.wlan_history_hint.setText(t("wlan_history.hint"))
         self.btn_wlan_history.setText(t("wlan_history.button"))
         self._render_wlan_history()
+        self.wifi_availability_hint.setText(t("wifi_availability.hint"))
+        self.btn_wifi_availability.setText(t("wifi_availability.button"))
+        self._render_wifi_availability()
         self.intro.setText(t("scenario.intro"))
         self.adv_label.setText(t("scenario.advanced_hint"))
         self.btn_diagnostics.setText(t("nav.diagnose"))
