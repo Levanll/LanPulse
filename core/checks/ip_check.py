@@ -18,6 +18,7 @@ from ..dhcp_suggestions import can_suggest_ipv4_renew
 from ..i18n_args import resolve_args as _resolve_args
 from ..models import CheckResult, Metric, Severity
 from ._secondary_ipv4 import secondary_ipv4_metrics
+from ._primary_ipv4_state import nonpreferred, state_metric
 
 # 手工静态 IP 且与网关不同网段时，能否上网完全取决于是否有额外路由；
 # 这不是「一定坏」，因此是 WARN 而不是 CRITICAL。
@@ -108,7 +109,7 @@ class IpConfigCheck:
             metrics.append(Metric(
                 "metric.ipv4", f"{ip}/{prefix}",
                 t("check.ip.note.network", net=net) if net else t("check.ip.note.prefix_invalid"),
-                ok=net is not None))
+                ok=(None if net is not None and nonpreferred(primary) else net is not None)))
             metrics.append(Metric(
                 "metric.address_type",
                 t("value.private") if is_private(ip) else t("value.public"),
@@ -139,6 +140,10 @@ class IpConfigCheck:
         elif not primary.gateway and ip and not ip.startswith(APIPA_PREFIX):
             metrics.append(Metric("metric.gateway", t("common.none"), ok=False))
 
+        observed_state=state_metric(primary)
+        if observed_state is not None:
+            metrics.append(observed_state)
+
         # ---- IPv6 只做信息展示 ----
         dns_count = len(primary.dns_v4)
         metrics.append(Metric("metric.ipv4_dns_count", str(dns_count), ok=dns_count > 0))
@@ -156,7 +161,9 @@ class IpConfigCheck:
         secondary_rows, secondary_count = secondary_ipv4_metrics(adapters, primary)
         metrics.extend(secondary_rows)
         ok_key, ok_args = _ok_summary(primary.ipv4_dhcp_enabled, ip, prefix)
-        if not problems and secondary_count:
+        if not problems and nonpreferred(primary) and ip:
+            ok_key, ok_args = "check.ip.summary_address_state", {}
+        elif not problems and secondary_count:
             ok_key, ok_args = "check.secondary_ipv4.summary", {"n": secondary_count}
         summary_text = (t("sep.summary").join(problems) if problems
                         else t(ok_key, **_resolve_args(ok_args)))

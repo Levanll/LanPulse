@@ -182,6 +182,8 @@ If a browser works but a command-line tool or app fails, explicitly inspect the 
 
 For suspected IP conflicts, DHCP/APIPA or single-family problems, explicitly inspect Windows-reported active unicast IPv4/IPv6 address state counts and Duplicate interface indices. This covers returned ActiveStore records in the default network compartment, potentially including virtual or loopback interfaces. Zero records or Preferred do not establish no conflict or reachability; no IPs or device names shown, no DAD disabling or automatic repair. See [Microsoft Get-NetIPAddress](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netipaddress).
 
+Adapter and IP checks show the Windows-reported state of the first selected IPv4 address only when its record and interface index can be strictly bound. Known non-Preferred states no longer receive a positive address-format indicator alone; primary adapter selection, scoring and repair suggestions remain unchanged. This state does not establish the actual source address or network reachability.
+
 ### Root cause analysis · several anomalies, one plain-language finding
 
 Seeing "gateway anomaly + slow DNS + MTU mismatch" leaves a user with no idea what to fix first, or whether these share a cause.

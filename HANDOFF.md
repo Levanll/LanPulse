@@ -68,7 +68,9 @@
 
 > IP 地址状态专项候选：显式本机 ActiveStore/default compartment 单播记录读取，严格 CIM family/index/store/type/state 类型，仅统计 IPv4/IPv6 Invalid/Tentative/Duplicate/Deprecated/Preferred/unknown；重复记录仅显示最多16个已验证数字接口索引并注明省略，超过256条拒绝部分计数。非设备数量，不显示实际 IP/MAC/名称，不据此判断第二台设备或可达性；无新探测、配置修改、禁用 DAD、评分或修复推荐改动。验证只解析生产 PowerShell 并使用客户端合成 CIM，不调用真实提供程序。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1836 条双语文案 / 732 项测试。
+> 现有网卡/IP 检测地址状态事实候选：沿用原 IPv4 网卡快照，额外选取 AddressState 并仅绑定原首个规范 IPv4 的唯一原始地址/接口序号记录；缺失、歧义、非规范或无效类型不猜测，仅展示未核实。Windows 明确非 Preferred 时，原先仅因地址格式而为正的指标改为中性，IP 摘要不声称配置健康；原地址列表、主网卡选择、路由、评分、建议、修复全部不变。合成数据无真实调用。
+
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 1845 条双语文案 / 752 项测试。
 
 ---
 
@@ -82,7 +84,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（732 项）
+# 全量测试（752 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -143,11 +145,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 1836 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 1845 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     732 项
+├── tests/                     752 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -259,7 +261,7 @@ checks（测量） → rootcause（解释） → repair（动作） → backup�
 | 15 个修复动作 | 已实现，**8 个**做过真实闭环 |
 | 备份回滚 | 已实现，含 ADS 路径修复 |
 | 跨区域自适应 | 12 套剖面，设置页显示识别依据 |
-| 中英双语 | 1836 条，key 集合完全一致 |
+| 中英双语 | 1845 条，key 集合完全一致 |
 | 报告导出 | HTML / JSON / TXT |
 | CI + Release 工作流 | 四道门禁已强制，失败即阻断发布 |
 | GitHub 发布 | v1.1.0 / v1.2.0 / v1.2.1 / v1.2.2 / v1.3.0 / v1.3.1 / v1.3.2 均已发布 |
@@ -358,7 +360,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 732 项 |
+| 单元 | `pytest tests -q` | 752 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |

@@ -179,6 +179,8 @@ DNS 回滚时，若清单包含已保存状态副本的引用，先严格核对�
 
 遇到 IP 冲突、DHCP/APIPA 或单地址族异常时，可主动查看 Windows 报告的 IPv4/IPv6 当前单播地址状态计数及 Duplicate 记录接口索引。仅观察默认网络隔离区 ActiveStore，可能包含虚拟或环回接口；零记录或 Preferred 不代表无冲突或联网成功，不显示实际 IP 或设备名称、不自动禁用 DAD 或修复。参考[微软 Get-NetIPAddress](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netipaddress)。
 
+网卡与 IP 检测同时展示当前所选首个 IPv4 地址的 Windows 状态事实；仅在地址与接口索引严格匹配时采用报告状态。已知非 Preferred 不再仅依据地址格式显示正向判断，不改变主网卡选择、评分或修复建议。此状态不证明实际出站地址或网络可达。
+
 ### 根因分析 · 把多个异常合成一句人话
 
 看到"网关异常 + DNS 慢 + MTU 不对"，普通用户并不知道该先修哪个、它们是不是同一个原因。

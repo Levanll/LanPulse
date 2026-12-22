@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import ctypes
+import ipaddress
 import json
 import os
 import re
@@ -257,6 +258,8 @@ class AdapterInfo:
     # A typed empty provider row is evidence; no/ambiguous provider row is not.
     dns_v4_confirmed_empty: bool = False
     dns_v6_confirmed_empty: bool = False
+    # Strict state of first legacy-selected IPv4, not proof of actual egress.
+    ipv4_primary_address_state: str | None = None
 
     @property
     def up(self) -> bool:
@@ -267,6 +270,7 @@ class AdapterInfo:
         return self.ipv4[0] if self.ipv4 else ""
 
     def to_dict(self) -> dict[str, Any]:
+        state = self.ipv4_primary_address_state
         return {
             "name": self.name,
             "description": self.description,
@@ -285,6 +289,7 @@ class AdapterInfo:
             "dns_v6_confirmed_empty": self.dns_v6_confirmed_empty,
             "dhcp": self.dhcp,
             "ipv4_dhcp_enabled": self.ipv4_dhcp_enabled,
+            "ipv4_primary_address_state": state if type(state) is str and state in _ADDRESS_STATES else None,
             "mtu": self.mtu,
             "link_mtu": self.link_mtu,
             "is_virtual": self.is_virtual,
@@ -309,7 +314,7 @@ try {
     exit 1
 }
 $addrs = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-    Select-Object InterfaceIndex, IPAddress, PrefixLength, PrefixOrigin, SuffixOrigin
+    Select-Object InterfaceIndex, IPAddress, PrefixLength, PrefixOrigin, SuffixOrigin, AddressState
 $addrs6 = Get-NetIPAddress -AddressFamily IPv6 -ErrorAction SilentlyContinue |
     Select-Object InterfaceIndex, IPAddress, PrefixOrigin, AddressState
 $gws = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
@@ -353,6 +358,32 @@ def _parse_ipv4_dhcp_enabled(value: object) -> bool | None:
     if not isinstance(value, str):
         return None
     return {"enabled": True, "disabled": False}.get(value.strip().casefold())
+
+_ADDRESS_STATES = ("invalid", "tentative", "duplicate", "deprecated", "preferred")
+
+
+def _bound_first_ipv4_state(rows: list[Any], adapter_index: object, selected: object) -> str | None:
+    """Bind only to the same single canonical address record for the legacy selection."""
+    if (type(adapter_index) is not int or not 1 <= adapter_index <= 0xFFFFFFFF
+            or type(selected) is not str):
+        return None
+    try:
+        if str(ipaddress.IPv4Address(selected)) != selected:
+            return None
+    except ValueError:
+        return None
+    matches = [row for row in rows if type(row) is dict and type(row.get("IPAddress")) is str
+               and row["IPAddress"] == selected]
+    if (len(matches) != 1 or type(matches[0].get("InterfaceIndex")) is not int
+            or matches[0]["InterfaceIndex"] != adapter_index):
+        return None
+    raw = matches[0].get("AddressState")
+    if type(raw) is int and 0 <= raw < len(_ADDRESS_STATES):
+        return _ADDRESS_STATES[raw]
+    if type(raw) is str and raw.casefold() in _ADDRESS_STATES:
+        return raw.casefold()
+    return None
+
 
 def collect_adapters() -> list[AdapterInfo]:
     """通过 CIM 一次性采集全部适配器信息（含 IP / 网关 / DNS）。"""
@@ -442,6 +473,7 @@ def collect_adapters() -> list[AdapterInfo]:
                 and str(link_mtu).isdigit() else 0,
                 is_virtual=any(h in blob for h in _VIRTUAL_HINTS),
                 route_metric=route_metric,
+                ipv4_primary_address_state=_bound_first_ipv4_state(ips,it.get("ifIndex"),ipv4[0] if ipv4 else None),
             )
         )
     # 低代价的默认路由优先，物理网卡仅在同代价下优先。

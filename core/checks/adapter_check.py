@@ -16,6 +16,7 @@ from ..i18n import t
 from ..dhcp_suggestions import can_suggest_ipv4_renew
 from ..models import CheckResult, Metric, Severity
 from ._secondary_ipv4 import secondary_ipv4_metrics
+from ._primary_ipv4_state import nonpreferred, state_metric
 
 
 class AdapterCheck:
@@ -81,7 +82,10 @@ class AdapterCheck:
             metrics.append(Metric("metric.ipv4",
                                   f"{primary.primary_ipv4}/{primary.prefix_len}"
                                   if primary.ipv4 else t("common.none"),
-                                  ok=bool(primary.ipv4)))
+                                  ok=(None if primary.ipv4 and nonpreferred(primary) else bool(primary.ipv4))))
+            observed_state=state_metric(primary)
+            if observed_state is not None:
+                metrics.append(observed_state)
             metrics.append(Metric("metric.gateway", primary.gateway or t("common.none"),
                                   ok=bool(primary.gateway)))
             if primary.primary_ipv4.startswith("169.254."):
