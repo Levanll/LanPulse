@@ -35,6 +35,7 @@ from core.scenarios import all_scenarios, get_scenario
 from core.network_profile_hint import ProfileSnapshot, ProfileCategory, validate_profile_snapshot
 from core.smb_client_policy import SmbClientPolicy, valid_result as valid_smb_policy, display_lines as smb_policy_lines
 from core.protocol_bindings import BindingSnapshot, valid_result as valid_binding_snapshot, display_lines as binding_lines, status_key as binding_status_key
+from core.wired_link_rates import WiredSnapshot, valid_result as valid_wired_snapshot, display_lines as wired_lines, status_key as wired_status_key
 from core.firewall_profile_hint import FirewallPolicySnapshot, valid_result as valid_firewall_snapshot, display_lines as firewall_lines, status_key as firewall_status_key
 from app.ui.theme import T, ui_font
 from app.ui.widgets import Panel
@@ -147,6 +148,8 @@ class ScenarioPage(QWidget):
     protocol_bindings_stop_requested = Signal()
     firewall_policy_requested = Signal()
     firewall_policy_stop_requested = Signal()
+    wired_rates_requested = Signal()
+    wired_rates_stop_requested = Signal()
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -201,6 +204,10 @@ class ScenarioPage(QWidget):
         self._firewall_owner = None
         self._firewall_state = "idle"
         self._firewall_dialog: QDialog | None = None
+        self._wired_rates = None
+        self._wired_owner = None
+        self._wired_state = "idle"
+        self._wired_dialog: QDialog | None = None
         self._build()
 
     def _build(self) -> None:
@@ -541,6 +548,31 @@ class ScenarioPage(QWidget):
         bindings.body.addWidget(self.protocol_bindings_status)
         self._binding_panel = bindings
         lay.addWidget(bindings, 0, Qt.AlignmentFlag.AlignLeft)
+        self._fit_bounded_panels()
+
+        wired = Panel()
+        self.wired_rates_hint = QLabel("")
+        self.wired_rates_hint.setWordWrap(True)
+        self.wired_rates_hint.setTextFormat(Qt.TextFormat.PlainText)
+        wired.body.addWidget(self.wired_rates_hint)
+        self.btn_wired_rates = QPushButton("")
+        self.btn_wired_stop = QPushButton("")
+        self.btn_wired_details = QPushButton("")
+        self.btn_wired_clear = QPushButton("")
+        for button in (self.btn_wired_rates, self.btn_wired_stop, self.btn_wired_details, self.btn_wired_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            wired.body.addWidget(button)
+        self.btn_wired_rates.clicked.connect(self.wired_rates_requested.emit)
+        self.btn_wired_stop.clicked.connect(self.wired_rates_stop_requested.emit)
+        self.btn_wired_details.clicked.connect(self._view_wired_rates)
+        self.btn_wired_clear.clicked.connect(self.clear_wired_rates)
+        self.wired_rates_status = QLabel("")
+        self.wired_rates_status.setWordWrap(True)
+        self.wired_rates_status.setTextFormat(Qt.TextFormat.PlainText)
+        wired.body.addWidget(self.wired_rates_status)
+        self._wired_panel = wired
+        lay.addWidget(wired, 0, Qt.AlignmentFlag.AlignLeft)
         self._fit_bounded_panels()
 
         profiles = Panel()
@@ -939,6 +971,8 @@ class ScenarioPage(QWidget):
             self._binding_panel.setMaximumWidth(width)
         if hasattr(self, "_firewall_panel"):
             self._firewall_panel.setMaximumWidth(width)
+        if hasattr(self, "_wired_panel"):
+            self._wired_panel.setMaximumWidth(width)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if (hasattr(self, "_resume_panel") and watched is self._scenario_scroll.viewport()
@@ -1327,6 +1361,81 @@ class ScenarioPage(QWidget):
         self.firewall_policy_status.setText(text)
         self.firewall_policy_status.setVisible(bool(text))
 
+    def begin_wired_rates(self, owner: object) -> bool:
+        if owner is None or self._wired_owner is not None:
+            return False
+        self._wired_owner = owner
+        self._wired_rates = None
+        self._wired_state = "reading"
+        self._render_wired_rates()
+        return True
+
+    def stop_wired_rates(self, owner: object) -> None:
+        if owner is self._wired_owner and owner is not None:
+            self._wired_state = "stopping"
+            self._render_wired_rates()
+
+    def finish_wired_rates(self, owner: object, result: WiredSnapshot | None) -> None:
+        if owner is not self._wired_owner or owner is None:
+            return
+        self._wired_owner = None
+        if self._wired_state == "stopping" or result is None:
+            self._wired_rates = None
+            self._wired_state = "cancelled"
+        else:
+            self._wired_rates = result if valid_wired_snapshot(result) else WiredSnapshot("malformed")
+            self._wired_state = "result"
+        self._render_wired_rates()
+
+    def clear_wired_rates(self) -> None:
+        if self._wired_owner is not None:
+            return
+        self._wired_rates = None
+        self._wired_state = "idle"
+        self._render_wired_rates()
+
+    def _view_wired_rates(self) -> None:
+        if self._wired_dialog is not None or self._wired_owner is not None or self._wired_rates is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("wired_rates.details"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("wired_rates.details"))
+        details.setPlainText("\n".join(wired_lines(self._wired_rates)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._wired_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._wired_dialog is dialog:
+                self._wired_dialog = None
+            dialog.deleteLater()
+
+    def _render_wired_rates(self) -> None:
+        if self._wired_dialog is not None:
+            self._wired_dialog.reject()
+        self._fit_bounded_panels()
+        busy = self._wired_owner is not None
+        self.btn_wired_rates.setEnabled(not busy)
+        self.btn_wired_stop.setEnabled(self._wired_state == "reading")
+        self.btn_wired_details.setEnabled(not busy and self._wired_rates is not None)
+        self.btn_wired_clear.setEnabled(not busy and self._wired_state != "idle")
+        key = self._wired_state
+        if key == "result":
+            key = wired_status_key(self._wired_rates)
+        text = "" if key == "idle" else t("wired_rates." + key)
+        self.wired_rates_status.setText(text)
+        self.wired_rates_status.setVisible(bool(text))
+
     def begin_network_profiles(self) -> None:
         self._network_profiles = None
         self._network_profiles_state = "reading"
@@ -1412,6 +1521,12 @@ class ScenarioPage(QWidget):
         self.btn_firewall_details.setText(t("firewall_profile.details"))
         self.btn_firewall_clear.setText(t("firewall_profile.clear"))
         self._render_firewall_policy()
+        self.wired_rates_hint.setText(t("wired_rates.hint"))
+        self.btn_wired_rates.setText(t("wired_rates.read"))
+        self.btn_wired_stop.setText(t("wired_rates.stop"))
+        self.btn_wired_details.setText(t("wired_rates.details"))
+        self.btn_wired_clear.setText(t("wired_rates.clear"))
+        self._render_wired_rates()
         self.adapter_counter_hint.setText(t("adapter_counter.hint"))
         self.btn_adapter_counter.setText(t("adapter_counter.start"))
         self.btn_adapter_counter_stop.setText(t("adapter_counter.stop"))
