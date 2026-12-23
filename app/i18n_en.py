@@ -383,6 +383,7 @@ CATALOG: dict[str, str] = {
     "backup.dir": "Folder: {path}",
     "backup.confirm_summary": "Attempt to restore the following {n} configuration items to the state recorded at {time}.",
     "backup.confirm_items_accessible": "Complete list of configuration items to restore",
+    "backup.confirm_warning_accessible": "Rollback warnings",
     "backup.confirm_changed": "The selected backup or manifest content changed or could not be confirmed. No restoration was started; refresh and confirm again.",
     "backup.confirm_title": "Confirm rollback",
     "backup.confirm_body": "{n} configuration item(s) will be restored to the state of {time}:\n\n"

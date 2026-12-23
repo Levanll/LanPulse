@@ -73,21 +73,37 @@ def test_gui_full_scrollable_modal_and_no_default_accept(monkeypatch):
         for key in (Qt.Key.Key_Return,Qt.Key.Key_Escape,None):
             a.items[0].kind="tcp" if key==Qt.Key.Key_Return else "dns"
             a.items[0].payload.pop("registration_mode",None)
-            if key is None:a.items[0].payload["registration_mode"]="both"
+            a.items[1].payload.pop("created_file", None)
+            if key is None:
+                a.items[0].payload["registration_mode"]="both"
+                a.items[1].payload["created_file"]=True
             errors=[]
             def inspect():
                 dialog=app.activeModalWidget()
                 try:
                     assert isinstance(dialog,QDialog)
                     dialog.setStyleSheet(QSS);dialog.resize(620,420);app.processEvents()
-                    detail=dialog.findChild(QPlainTextEdit)
+                    panes={w.accessibleName():w for w in dialog.findChildren(QPlainTextEdit)}
+                    assert len(dialog.findChildren(QPlainTextEdit))==2
+                    assert set(panes)=={i18n.t("backup.confirm_items_accessible"),i18n.t("backup.confirm_warning_accessible")}
+                    detail=panes[i18n.t("backup.confirm_items_accessible")]
                     assert detail.isReadOnly() and detail.verticalScrollBar().maximum()>0
+                    assert detail.tabChangesFocus()
                     assert detail.toPlainText().splitlines()[-1]=="100. Item 99"
                     assert detail.accessibleName()==i18n.t("backup.confirm_items_accessible")
                     assert len(detail.toPlainText().splitlines())==100
-                    warnings="\n".join(label.text() for label in dialog.findChildren(QLabel) if label.isVisible())
-                    assert (i18n.t("backup.confirm_dns_registration") in warnings) is (a.items[0].kind=="dns")
-                    assert i18n.t("backup.confirm_tail") in warnings
+                    heading=i18n.t("backup.confirm_warning_accessible")
+                    assert any(label.isVisible() and label.text()==heading for label in dialog.findChildren(QLabel))
+                    warnings=panes[heading]
+                    expected=[i18n.t("backup.confirm_tail")]
+                    if a.items[0].kind=="dns":expected.insert(0,i18n.t("backup.confirm_dns_registration"))
+                    if key is None:expected.insert(0,i18n.t("backup.confirm_hosts_created"))
+                    assert warnings.isReadOnly() and warnings.isVisible() and warnings.tabChangesFocus()
+                    assert warnings.toPlainText()=="\n".join(expected)
+                    assert warnings.horizontalScrollBar().maximum()==0
+                    warnings.moveCursor(QTextCursor.MoveOperation.End);app.processEvents()
+                    warnings.verticalScrollBar().setValue(warnings.verticalScrollBar().maximum());app.processEvents()
+                    assert warnings.viewport().rect().intersects(warnings.cursorRect())
                     detail.moveCursor(QTextCursor.MoveOperation.End);app.processEvents()
                     detail.verticalScrollBar().setValue(detail.verticalScrollBar().maximum());app.processEvents()
                     assert detail.verticalScrollBar().value()==detail.verticalScrollBar().maximum()

@@ -370,6 +370,7 @@ CATALOG: dict[str, str] = {
     "backup.dir": "目录：{path}",
     "backup.confirm_summary": "将尝试把以下 {n} 项配置恢复到 {time} 记录的状态。",
     "backup.confirm_items_accessible": "待回滚配置项完整列表",
+    "backup.confirm_warning_accessible": "回滚风险提示",
     "backup.confirm_changed": "已选备份或清单内容改变，或无法核对；本次未开始恢复，请刷新后重新确认。",
     "backup.confirm_title": "确认回滚",
     "backup.confirm_body": "将把以下 {n} 项配置恢复到 {time} 的状态：\n\n{items}",

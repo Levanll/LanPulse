@@ -120,7 +120,8 @@ def _check_keyboard_plan_choice(page, app):
 def test_dns_encryption_scope_in_actual_confirmations_and_readback_copy():
     """Only existing DNS address changes/rollback show the new scope; no setters."""
     from PySide6.QtCore import QPoint, QTimer
-    from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QWidget
+    from PySide6.QtGui import QTextCursor
+    from PySide6.QtWidgets import QDialog, QLabel, QPlainTextEdit, QPushButton, QWidget
     from app.ui.pages.backup import _confirm_session_rollback
     from app.ui.pages.repair import RepairConfirmationDialog, confirm_repair_actions
     from core.backup import BackupItem, BackupSession
@@ -197,20 +198,37 @@ def test_dns_encryption_scope_in_actual_confirmations_and_readback_copy():
 
             observed_fonts = []
             def check_backup(dialog, address_change):
-                labels = [w for w in dialog.findChildren(QLabel) if w.isVisible()]
-                warning = [w for w in labels if t("backup.confirm_tail") in w.text()]
-                assert len(warning) == 1
-                tail = warning[0]
+                panes = {w.accessibleName(): w for w in dialog.findChildren(QPlainTextEdit)}
+                assert len(dialog.findChildren(QPlainTextEdit)) == 2
+                assert set(panes) == {t("backup.confirm_items_accessible"), t("backup.confirm_warning_accessible")}
+                detail = panes[t("backup.confirm_items_accessible")]
+                tail = panes[t("backup.confirm_warning_accessible")]
+                assert detail.toPlainText() == "1. Synthetic item" and detail.isReadOnly()
+                assert tail.isReadOnly() and tail.isVisible() and tail.tabChangesFocus()
+                assert tail.lineWrapMode() == QPlainTextEdit.LineWrapMode.WidgetWidth
+                assert any(w.isVisible() and w.text() == t("backup.confirm_warning_accessible")
+                           for w in dialog.findChildren(QLabel))
+                expected = ([t("backup.confirm_dns_registration")] if address_change else []) + [t("backup.confirm_tail")]
+                assert tail.toPlainText() == "\n".join(expected)
                 for fragment in (scope, cancel_advice, rollback_limit):
-                    assert (fragment in tail.text()) == address_change
-                if address_change:
-                    assert t("backup.confirm_dns_registration") in tail.text()
-                assert tail.wordWrap()
-                required = tail.heightForWidth(tail.width())
-                assert required > 0 and tail.height() >= required - 2
+                    assert (fragment in tail.toPlainText()) == address_change
                 assert dialog.height() <= parent.height() and dialog.width() <= 620
+                assert detail.viewport().height() > 0 and tail.viewport().height() > 0
+                assert tail.horizontalScrollBar().maximum() == 0
                 assert dialog.rect().contains(tail.mapTo(dialog, QPoint(0, 0)))
                 assert dialog.rect().contains(tail.mapTo(dialog, QPoint(tail.width()-1, tail.height()-1)))
+                assert dialog.rect().contains(detail.mapTo(dialog, QPoint(0, 0)))
+                assert dialog.rect().contains(detail.mapTo(dialog, QPoint(detail.width()-1, detail.height()-1)))
+                assert detail.mapTo(dialog, QPoint(0, detail.height()-1)).y() < tail.mapTo(dialog, QPoint(0, 0)).y()
+                # The warning starts at its top and is actually reachable, not just retained in text.
+                assert tail.verticalScrollBar().value() == 0
+                tail.moveCursor(QTextCursor.MoveOperation.Start); app.processEvents()
+                tail.verticalScrollBar().setValue(0); app.processEvents()
+                assert tail.verticalScrollBar().value() == 0 and tail.viewport().rect().intersects(tail.cursorRect())
+                tail.moveCursor(QTextCursor.MoveOperation.End); app.processEvents()
+                tail.verticalScrollBar().setValue(tail.verticalScrollBar().maximum()); app.processEvents()
+                assert tail.verticalScrollBar().value() == tail.verticalScrollBar().maximum()
+                assert tail.viewport().rect().intersects(tail.cursorRect())
                 no = [w for w in dialog.findChildren(QPushButton) if w.text() == t("backup.confirm_cancel")]
                 assert len(no) == 1 and no[0].isVisible() and no[0].isDefault()
                 button = no[0]
@@ -218,7 +236,8 @@ def test_dns_encryption_scope_in_actual_confirmations_and_readback_copy():
                 assert tail.mapTo(dialog, QPoint(0, tail.height()-1)).y() < button.mapTo(dialog, QPoint(0, 0)).y()
                 if address_change:
                     font = tail.font()
-                    observed_fonts.append((font.pointSizeF(), font.pixelSize(), tail.fontMetrics().height()))
+                    observed_fonts.append((font.pointSizeF(), font.pixelSize(), tail.fontMetrics().height(),
+                                           tail.verticalScrollBar().maximum()))
 
             for kind, address_change in (("dns", True), ("registry", False)):
                 session = BackupSession("synthetic", 0, "repair", "synthetic",
@@ -228,19 +247,20 @@ def test_dns_encryption_scope_in_actual_confirmations_and_readback_copy():
 
             # Stress the actual backup modal at its nominal narrow width with a
             # measured 25% larger label/button font, preserving the default Cancel.
-            point, pixel, baseline_height = observed_fonts[0]
+            point, pixel, baseline_height, _ = observed_fonts[0]
             if point > 0:
                 size = f"{point * 1.25:.2f}pt"
             else:
                 assert pixel > 0
                 size = f"{max(pixel + 1, round(pixel * 1.25))}px"
-            parent.setStyleSheet(f"QLabel, QPushButton {{ font-size: {size}; }}")
+            parent.setStyleSheet(f"QLabel, QPlainTextEdit, QPushButton {{ font-size: {size}; }}")
             try:
                 session = BackupSession("synthetic", 0, "repair", "synthetic",
                     items=[BackupItem("synthetic", "dns", "Synthetic item", {})])
                 inspect_modal(lambda: _confirm_session_rollback(parent, session),
                               lambda dialog: check_backup(dialog, True))
                 assert len(observed_fonts) == 2 and observed_fonts[-1][2] > baseline_height
+                assert observed_fonts[-1][3] > 0  # Stress really needs warning scrolling.
             finally:
                 parent.setStyleSheet("")
 
