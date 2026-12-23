@@ -1335,10 +1335,8 @@ CATALOG: dict[str, str] = {
     "action.firewall.ensure_enabled.title": "Re-enable Windows Firewall",
     "action.firewall.ensure_enabled.description": "Turns the firewall back on when a profile is "
                                                   "found unexpectedly disabled.",
-    "action.netbios.disable_public.title": "Disable NetBIOS over TCP/IP on public adapters",
-    "action.netbios.disable_public.description": "Reduces the exposure created by LAN name "
-                                                 "broadcasting without affecting normal DHCP / "
-                                                 "DNS internet access.",
+    "action.netbios.disable_public.title": "Persistently disable NetBIOS over TCP/IP (advanced compatibility)",
+    "action.netbios.disable_public.description": "Writes NetbiosOptions=2 for deliberate advanced callers only; not recommended automatically. May disrupt legacy name resolution, file sharing or printer access. Consult IT on managed networks. Registry readback does not establish operational activation or restored connectivity.",
 
     # ------------------------------------------------------------------ #
     # Repair actions: shared / base
@@ -1625,32 +1623,28 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     # Repair action: netbios
     # ------------------------------------------------------------------ #
-    "err.netbios_guid_empty": "The adapter GUID is empty; cannot locate the NetBIOS registry key",
+    "err.netbios_guid_empty": "The adapter GUID is missing or malformed; cannot locate the NetBIOS registry key",
+    "err.netbios_target_changed": "The prepared backup GUID is missing or differs from the repair context's primary adapter GUID; no NetBIOS setting was written.",
     "err.netbios_read": "Failed to read the NetBIOS configuration ({path}): {err}",
-    "preview.netbios.before_unset": "Not configured (equivalent to DHCP-controlled, usually "
-                                    "enabled)",
-    "preview.netbios.value_dhcp": "0 (DHCP-controlled)",
-    "preview.netbios.value_on": "1 (enabled)",
-    "preview.netbios.value_off": "2 (disabled)",
-    "preview.netbios.after": "{value} (disabled)",
-    "preview.netbios.note_public": "Affects LAN name broadcasting only — not internet access, DNS "
-                                   "or modern SMB file sharing; the current address looks public",
-    "preview.netbios.note_private": "Affects LAN name broadcasting only — not internet access, DNS "
-                                    "or modern SMB file sharing; the current address is private, "
-                                    "so be careful if you reach shares by name in Network "
-                                    "Neighborhood",
+    "preview.netbios.before_unset": "Registry value missing; effective mode unknown",
+    "preview.netbios.value_dhcp": "0 (DHCP-controlled setting)",
+    "preview.netbios.value_on": "1 (configured enabled)",
+    "preview.netbios.value_off": "2 (configured disabled)",
+    "preview.netbios.after": "{value} (configured disabled)",
+    "preview.netbios.note": "Changes a persistent adapter setting. IP address scope does not determine the Windows network category. Disabling NetBIOS may disrupt legacy names, shares or printers; consult IT on managed networks. The repair context's primary adapter may differ from the last checkup or preview. A prepared backup GUID must match the context's primary GUID before writing; verification requires a matching applied GUID. Adapter inventory may be cached; these checks do not refresh it or make the operation atomic. No runtime or reachability verification.",
+    "preview.netbios.note_public": "Changes a persistent adapter setting. IP address scope does not determine the Windows network category. Disabling NetBIOS may disrupt legacy names, shares or printers; consult IT on managed networks. The repair context's primary adapter may differ from the last checkup or preview. A prepared backup GUID must match the context's primary GUID before writing; verification requires a matching applied GUID. Adapter inventory may be cached; these checks do not refresh it or make the operation atomic. No runtime or reachability verification.",
+    "preview.netbios.note_private": "Changes a persistent adapter setting. IP address scope does not determine the Windows network category. Disabling NetBIOS may disrupt legacy names, shares or printers; consult IT on managed networks. The repair context's primary adapter may differ from the last checkup or preview. A prepared backup GUID must match the context's primary GUID before writing; verification requires a matching applied GUID. Adapter inventory may be cached; these checks do not refresh it or make the operation atomic. No runtime or reachability verification.",
     "label.netbios": "NetBIOS adapter configuration",
     "label.netbios_snapshot": "NetBIOS adapter configuration (the registry key did not exist)",
-    "msg.netbios_already": "NetBIOS is already disabled on this adapter; nothing to change",
-    "msg.netbios_done": "NetBIOS over TCP/IP disabled on “{adapter}”",
+    "msg.netbios_already": "The registry value is already 2 on the current adapter; no setting change. Runtime state not verified.",
+    "msg.netbios_done": "Wrote NetbiosOptions=2 for “{adapter}”; operational effect not verified",
     "detail.netbios_value": "NetbiosOptions: {before} -> {after}",
     "detail.netbios_path": "Registry key: HKLM\\{path}",
-    "detail.netbios_takes_effect": "This takes effect on the current connection immediately; no "
-                                   "reboot needed",
-    "msg.netbios_verify_ok": "Read back NetbiosOptions={value} (disabled)",
-    "msg.netbios_verify_missing": "The registry value does not exist on read-back; security "
-                                  "software may have blocked the write",
-    "msg.netbios_verify_fail": "Read back NetbiosOptions={value}, expected {expected}",
+    "detail.netbios_takes_effect": "Persistent registry configuration only; runtime state, restart requirements and connectivity have not been verified.",
+    "msg.netbios_verify_target": "No successful applied adapter GUID, or the repair context's primary GUID is missing, invalid or different; NetBIOS registry readback not attempted.",
+    "msg.netbios_verify_ok": "Registry readback NetbiosOptions={value} for the repair context's matching applied GUID; runtime effect not verified",
+    "msg.netbios_verify_missing": "The registry value is missing on read-back; configuration could not be confirmed",
+    "msg.netbios_verify_fail": "Registry readback NetbiosOptions={value} for the repair context's matching applied GUID, expected {expected}",
 
     # ------------------------------------------------------------------ #
     # Repair action: proxy

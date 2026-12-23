@@ -197,6 +197,9 @@ def confirm_repair_actions(
         lines.append(t("backup.confirm_dns_registration"))
     if "adapter.renew_dhcp" in ids:
         lines.append(localized_meta(action_meta_safe("adapter.renew_dhcp")).description)
+    if "netbios.disable_public" in ids:
+        lines.append(t("action.netbios.disable_public.description"))
+        lines.append(t("preview.netbios.note"))
     if not _STACK_RESET_IDS.isdisjoint(ids):
         lines.append(t("page.repair.confirm_stack_reset"))
     if recovery:
@@ -467,7 +470,9 @@ class RepairPage(QWidget):
         if self._receipt_only:
             return
         for row in self._rows.values():
-            row.set_selected(on)
+            # Even an aggregate selection must not opt into this persistent
+            # compatibility action; only an individual deliberate check can.
+            row.set_selected(on and row.meta.action_id != "netbios.disable_public")
         self._refresh_info()
 
     def _select_safe(self) -> None:
@@ -475,7 +480,7 @@ class RepairPage(QWidget):
             return
         for row in self._rows.values():
             row.set_selected(row.meta.risk is not RiskLevel.HIGH
-                             and row.meta.action_id not in ("hosts.clean_bad_lines", "dns.set_public"))
+                             and row.meta.action_id not in ("hosts.clean_bad_lines", "dns.set_public", "netbios.disable_public"))
         self._refresh_info()
 
     def selected_ids(self) -> list[str]:
@@ -566,8 +571,8 @@ class RepairPage(QWidget):
     # ------------------------------------------------------------------ #
     def on_report(self, report) -> None:
         """体检后重建动作列表，默认勾选检测结果建议的动作。"""
-        # Report-derived plans must never offer a persistent MTU change.
-        self._rebuild([aid for aid in self.state.suggested_actions() if aid not in ("mtu.optimize", "hosts.clean_bad_lines")])
+        # Report-derived plans must not offer advanced persistent changes.
+        self._rebuild([aid for aid in self.state.suggested_actions() if aid not in ("mtu.optimize", "hosts.clean_bad_lines", "netbios.disable_public")])
 
     def _rebuild(self, action_ids: list[str], params: dict[str, dict] | None = None,
                  *, receipt_only: bool = False) -> None:

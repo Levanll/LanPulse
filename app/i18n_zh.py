@@ -1238,9 +1238,8 @@ CATALOG: dict[str, str] = {
     "action.mtu.optimize.description": "仅用于已有明确目标参数的高级调用兼容。成功读回不代表连接改善；单目标探测不足以推荐此动作。",
     "action.firewall.ensure_enabled.title": "重新启用 Windows 防火墙",
     "action.firewall.ensure_enabled.description": "当检测到防火墙域配置被意外关闭时，恢复为开启状态。",
-    "action.netbios.disable_public.title": "在公网网卡上禁用 NetBIOS over TCP/IP",
-    "action.netbios.disable_public.description": "降低局域网名称广播带来的暴露面，"
-                                                 "不影响正常的 DHCP / DNS 上网。",
+    "action.netbios.disable_public.title": "持久禁用 NetBIOS over TCP/IP（高级兼容动作）",
+    "action.netbios.disable_public.description": "仅供明确确认适用性的高级调用，写入 NetbiosOptions=2，不自动推荐。可能影响旧式名称解析、文件共享或打印机访问；受管理网络请咨询 IT。注册表读回不证明实际生效或联网恢复。",
 
     # ------------------------------------------------------------------ #
     # 修复动作：通用 / base
@@ -1496,27 +1495,28 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     # 修复动作：netbios
     # ------------------------------------------------------------------ #
-    "err.netbios_guid_empty": "网卡 GUID 为空，无法定位 NetBIOS 注册表项",
+    "err.netbios_guid_empty": "网卡 GUID 缺失或格式无效，无法定位 NetBIOS 注册表项",
+    "err.netbios_target_changed": "已准备的备份 GUID 缺失或与修复上下文主网卡的 GUID 不同，未写入 NetBIOS 设置。",
     "err.netbios_read": "读取 NetBIOS 配置失败（{path}）：{err}",
-    "preview.netbios.before_unset": "未配置（等同由 DHCP 决定，通常为启用）",
-    "preview.netbios.value_dhcp": "0（由 DHCP 决定）",
-    "preview.netbios.value_on": "1（启用）",
-    "preview.netbios.value_off": "2（已禁用）",
-    "preview.netbios.after": "{value}（禁用）",
-    "preview.netbios.note_public": "仅影响局域网名字广播，不影响上网、DNS 与现代 SMB 文件共享；"
-                                   "当前地址看起来是公网地址",
-    "preview.netbios.note_private": "仅影响局域网名字广播，不影响上网、DNS 与现代 SMB 文件共享；"
-                                    "当前是内网地址，若依赖「网上邻居」按名字访问共享请谨慎",
+    "preview.netbios.before_unset": "注册表值不存在，实际模式未知",
+    "preview.netbios.value_dhcp": "0（由 DHCP 决定的配置）",
+    "preview.netbios.value_on": "1（配置为启用）",
+    "preview.netbios.value_off": "2（配置为禁用）",
+    "preview.netbios.after": "{value}（配置为禁用）",
+    "preview.netbios.note": "持久修改网卡配置。IP 地址范围不能判断 Windows 网络类别；禁用 NetBIOS 可能影响旧式名称解析、共享或打印机访问，受管理网络请咨询 IT。修复上下文中的主网卡可能不同于上次体检或预览；若已准备备份，写入前要求其 GUID 与上下文的主网卡 GUID 一致，读回要求匹配成功写入的 GUID。网卡清单可能来自缓存，这些核对不刷新清单，也并非原子操作；不验证实际生效或可达性。",
+    "preview.netbios.note_public": "持久修改网卡配置。IP 地址范围不能判断 Windows 网络类别；禁用 NetBIOS 可能影响旧式名称解析、共享或打印机访问，受管理网络请咨询 IT。修复上下文中的主网卡可能不同于上次体检或预览；若已准备备份，写入前要求其 GUID 与上下文的主网卡 GUID 一致，读回要求匹配成功写入的 GUID。网卡清单可能来自缓存，这些核对不刷新清单，也并非原子操作；不验证实际生效或可达性。",
+    "preview.netbios.note_private": "持久修改网卡配置。IP 地址范围不能判断 Windows 网络类别；禁用 NetBIOS 可能影响旧式名称解析、共享或打印机访问，受管理网络请咨询 IT。修复上下文中的主网卡可能不同于上次体检或预览；若已准备备份，写入前要求其 GUID 与上下文的主网卡 GUID 一致，读回要求匹配成功写入的 GUID。网卡清单可能来自缓存，这些核对不刷新清单，也并非原子操作；不验证实际生效或可达性。",
     "label.netbios": "NetBIOS 网卡配置",
     "label.netbios_snapshot": "NetBIOS 网卡配置（原注册表项不存在）",
-    "msg.netbios_already": "该网卡的 NetBIOS 已是禁用状态，无需修改",
-    "msg.netbios_done": "已在「{adapter}」上禁用 NetBIOS over TCP/IP",
+    "msg.netbios_already": "当前网卡的注册表值已为 2，无配置修改；未验证实际状态。",
+    "msg.netbios_done": "已为「{adapter}」写入 NetbiosOptions=2；未验证实际生效",
     "detail.netbios_value": "NetbiosOptions: {before} -> {after}",
     "detail.netbios_path": "注册表项：HKLM\\{path}",
-    "detail.netbios_takes_effect": "该改动对当前连接即时生效，无需重启",
-    "msg.netbios_verify_ok": "读回 NetbiosOptions={value}（已禁用）",
-    "msg.netbios_verify_missing": "读回时注册表值不存在，写入可能被安全软件拦截",
-    "msg.netbios_verify_fail": "读回 NetbiosOptions={value}，期望 {expected}",
+    "detail.netbios_takes_effect": "仅持久修改注册表配置，未验证实际状态、是否需要重启或网络可达性。",
+    "msg.netbios_verify_target": "无成功写入的网卡 GUID，或修复上下文主网卡的 GUID 缺失、无效或不同，未尝试读回 NetBIOS 注册表值。",
+    "msg.netbios_verify_ok": "修复上下文的主网卡 GUID 与成功写入时一致，注册表读回 NetbiosOptions={value}；未验证实际生效",
+    "msg.netbios_verify_missing": "注册表读回时值不存在，无法确认配置",
+    "msg.netbios_verify_fail": "修复上下文匹配成功写入的网卡 GUID，注册表读回 NetbiosOptions={value}，期望 {expected}",
 
     # ------------------------------------------------------------------ #
     # 修复动作：proxy

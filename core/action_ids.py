@@ -145,9 +145,10 @@ ACTIONS: dict[str, ActionMeta] = {
     ),
     "netbios.disable_public": ActionMeta(
         action_id="netbios.disable_public",
-        title="在公网网卡上禁用 NetBIOS over TCP/IP",
-        risk=RiskLevel.LOW,
-        description="降低局域网名称广播带来的暴露面，不影响正常的 DHCP / DNS 上网。",
+        title="持久禁用 NetBIOS over TCP/IP（高级兼容动作）",
+        risk=RiskLevel.MEDIUM,
+        description="仅供明确确认适用性的高级调用，写入 NetbiosOptions=2，不自动推荐。可能影响旧式名称解析、共享与打印机访问；受管理网络请咨询 IT。注册表读回不证明实际生效或联网恢复。",
+        default_selected=False,
     ),
 }
 

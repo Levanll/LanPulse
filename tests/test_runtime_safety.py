@@ -1686,7 +1686,7 @@ def _assert_dashboard_reopen_keeps_running_repair_plan_locked(app, tmp_path, mon
     state = state_mod.AppState(settings=prefs)
     window = MainWindow(state, settings=prefs)
     state.report = object()
-    suggested = Mock(return_value=(["firewall.ensure_enabled", "netbios.disable_public"], {}))
+    suggested = Mock(return_value=(["firewall.ensure_enabled", "tcp.autotuning"], {}))
     monkeypatch.setattr(window, "_suggested_with_params", suggested)
     runner = SimpleNamespace(busy=False, run=Mock())
     window._runner = runner
@@ -1703,7 +1703,7 @@ def _assert_dashboard_reopen_keeps_running_repair_plan_locked(app, tmp_path, mon
         rows = tuple(page._rows.values())
         assert len(rows) == 2
         rows[0].check.setChecked(False)
-        assert page.selected_ids() == ["netbios.disable_public"]
+        assert page.selected_ids() == ["tcp.autotuning"]
 
         runner.busy = True
         window._pending_kind = kind
@@ -1715,7 +1715,7 @@ def _assert_dashboard_reopen_keeps_running_repair_plan_locked(app, tmp_path, mon
 
         assert window.stack.currentWidget() is page
         assert tuple(page._rows.values()) == rows
-        assert page.selected_ids() == ["netbios.disable_public"]
+        assert page.selected_ids() == ["tcp.autotuning"]
         assert page.progress.value() == 50 and page.phase_label.text() == "synthetic halfway"
         assert not page.btn_run.isEnabled() and not page.btn_dry.isEnabled()
         assert all(not row.check.isEnabled() for row in rows)

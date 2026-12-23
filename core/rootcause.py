@@ -209,6 +209,11 @@ def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
             # including for a suggestion from another check or an older report.
             if action == "dns.set_public":
                 continue
+            # IP scope or an unrelated observation cannot establish whether
+            # legacy LAN name resolution is needed. Retain the old action
+            # only for deliberate compatibility callers, never suggestions.
+            if action == "netbios.disable_public":
+                continue
             seen.setdefault(action, None)
     return list(seen)
 
@@ -500,7 +505,7 @@ class Analysis:
             if rc.rule_id == "web_break":
                 continue
             for a in rc.action_ids:
-                if (a not in ("mtu.optimize", "dns.set_public") and a not in seen
+                if (a not in ("mtu.optimize", "dns.set_public", "netbios.disable_public") and a not in seen
                         and (a != "hosts.clean_bad_lines" or (self.hosts_cleanup_eligible is True
                              and rc.rule_id == "hosts_hijack"))):
                     seen.append(a)
@@ -508,7 +513,11 @@ class Analysis:
 
     def to_dict(self) -> dict:
         return {
-            "root_causes": [rc.to_dict() for rc in self.root_causes],
+            "root_causes": [
+                {**rc.to_dict(), "action_ids": [aid for aid in rc.action_ids
+                                                if aid != "netbios.disable_public"]}
+                for rc in self.root_causes
+            ],
             "explained": sorted(self.explained),
             "unexplained": [
                 {"check_id": r.check_id, "severity": r.severity.value,
@@ -543,7 +552,7 @@ def analyze(results: list[CheckResult]) -> Analysis:
         # Legacy results can carry arbitrary stale action IDs even in other
         # rules. Do not offer this persistent setting change through analysis.
         rc.action_ids = [aid for aid in rc.action_ids
-                         if aid not in ("mtu.optimize", "dns.set_public")
+                         if aid not in ("mtu.optimize", "dns.set_public", "netbios.disable_public")
                          and (aid != "hosts.clean_bad_lines" or (hosts_cleanup_eligible
                               and rc.rule_id == "hosts_hijack"))]
         causes.append(rc)
