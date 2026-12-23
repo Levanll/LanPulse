@@ -29,6 +29,7 @@ from core.ip_address_states import AddressStates, read_address_states, valid_res
 from core.proxy_environment import ProxyEnvironment, read_proxy_environment, valid_result as valid_proxy_env
 from core.net_device_codes import NetDeviceCodes, read_net_device_codes, valid_result as valid_net_device_codes
 from core.wifi_availability import WifiAvailability, read_wifi_availability, valid_result as valid_wifi_availability
+from core.adapter_counter_hint import AdapterCounterHint, read_adapter_counter_hint, valid_result as valid_adapter_counter
 from core.connection_observation import observe, valid_observation
 from core.destination_lookup import LookupResult, lookup_hostname, normalize_hostname
 from core.lan_route_hint import RouteHint, normalize_private_ipv4, read_lan_route, valid_hint as valid_lan_route
@@ -354,6 +355,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.ip_states_requested.connect(self._on_ip_states_requested)
         self.scenario_page.network_profiles_requested.connect(self._on_network_profiles_requested)
         self.scenario_page.network_profiles_stop_requested.connect(self._on_network_profiles_stop_requested)
+        self.scenario_page.adapter_counter_requested.connect(self._on_adapter_counter_requested)
+        self.scenario_page.adapter_counter_stop_requested.connect(self._on_adapter_counter_stop_requested)
         self.scenario_page.observation_requested.connect(self._on_observation_requested)
         self.scenario_page.observation_stop_requested.connect(self._on_observation_stop_requested)
         self.scenario_page.destination_requested.connect(self._on_destination_requested)
@@ -746,6 +749,20 @@ class MainWindow(QMainWindow):
             self._pending_kind = ""
             self._destination_cancel = None
             self.scenario_page.finish_destination(LookupResult.UNAVAILABLE)
+
+    def _on_adapter_counter_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("adapter_counter.busy"))
+            return
+        self._pending_kind = "adapter_counter"
+        self.scenario_page.begin_adapter_counter()
+        if not self._runner.run(read_adapter_counter_hint):
+            self._pending_kind = ""
+            self.scenario_page.finish_adapter_counter(AdapterCounterHint())
+
+    def _on_adapter_counter_stop_requested(self) -> None:
+        if self._pending_kind == "adapter_counter" and self._runner.cancel():
+            self.scenario_page.stop_adapter_counter()
 
     def _on_observation_requested(self) -> None:
         if self._closing or self._runner.busy:
@@ -1207,6 +1224,9 @@ class MainWindow(QMainWindow):
                 valid = valid_observation(value)
                 self.scenario_page.finish_observation(value if valid else None, failed=not valid)
             return
+        if kind == "adapter_counter":
+            self.scenario_page.finish_adapter_counter(None if self._closing else value if valid_adapter_counter(value) else AdapterCounterHint())
+            return
         if kind == "dns_suffix":
             self.scenario_page.finish_dns_suffix(None if self._closing else value if valid_dns_suffix(value) else DnsSuffixHint())
             return
@@ -1308,6 +1328,8 @@ class MainWindow(QMainWindow):
             self.scenario_page.finish_observation(None)
         if kind == "network_profiles":
             self.scenario_page.finish_network_profiles(None)
+        if kind == "adapter_counter":
+            self.scenario_page.finish_adapter_counter(None)
         if kind == "dns_suffix":
             self.scenario_page.finish_dns_suffix(None)
         if kind == "dns_policy":
@@ -1366,6 +1388,9 @@ class MainWindow(QMainWindow):
         if kind == "observation":
             self._observation_stop = None
             self.scenario_page.finish_observation(None, failed=not self._closing)
+            return
+        if kind == "adapter_counter":
+            self.scenario_page.finish_adapter_counter(None if self._closing else AdapterCounterHint())
             return
         if kind == "dns_suffix":
             self.scenario_page.finish_dns_suffix(None if self._closing else DnsSuffixHint())
