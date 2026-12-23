@@ -847,7 +847,7 @@ HKLM SYSTEM CurrentControlSet Services Tcpip6 Parameters 下固定 DisabledCompo
 [WOW64 共享注册表](https://learn.microsoft.com/en-us/windows/win32/winprog64/shared-registry-keys)；
 合成 256 掩码、类型/异常/关闭、单槽迟到结果与双语 Qt 所有权/窄窗回归；未读取实际 Windows 注册表。正式 Windows PR CI（51421991185）通过 1102 passed + 192 subtests、双语各 2250 个键；发布前仍须通过合并主分支与版本发布门禁。
 
-### HKCU 代理修复的本机范围保护候选
+### HKCU 代理修复的本机范围保护（#293）
 
 仅针对现有 `proxy.reset` 和 `proxy.restore_auto`。按计算机范围的代理与当前用户 HKCU 配置不同；
 固定本机 HKLM Software Policies Microsoft Windows CurrentVersion Internet Settings 之
@@ -864,7 +864,7 @@ ProxySettingsPerUser，KEY_QUERY_VALUE 单值读取，仅严格 REG_DWORD/int �
 依据：[Teams Rooms](https://learn.microsoft.com/en-us/microsoftteams/rooms/rooms-prep)、
 [NetworkProxy CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/networkproxy-csp)、
 [Delivery Optimization](https://learn.microsoft.com/en-us/windows/deployment/do/delivery-optimization-proxy)。
-仅合成范围读取、时限/异常、规划/预览/写入边界、回执/混合汇总及双语回归；未执行真实注册表查询或修改。
+仅合成范围读取、时限/异常、规划/预览/写入边界、回执/混合汇总及双语回归；未执行真实注册表查询或修改。#293 正式 Windows PR CI（51428813915）通过 1112 passed + 192 subtests、双语各 2259 个键；发布前仍须通过合并主分支及版本发布门禁。
 
 ### 新增区域剖面
 
