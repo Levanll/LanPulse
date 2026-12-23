@@ -346,6 +346,7 @@ _CERT_VERIFICATION_NOTES = {
     "ip_mismatch": "check.web_timing.cert_ip_mismatch",
     "unknown": "check.web_timing.cert_unknown",
 }
+WEB_CERT_VERIFICATION_NOTE_KEYS = frozenset(_CERT_VERIFICATION_NOTES.values())
 
 
 def _verification_category(code: object) -> str:

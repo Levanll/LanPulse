@@ -13,7 +13,7 @@ import pytest
 from app import i18n_en, i18n_zh
 from core import i18n
 from core.checks import web_timing_check as web
-from core.models import DiagnosticReport, Severity
+from core.models import DiagnosticReport, Metric, Severity
 from core.region import get_profile
 
 
@@ -164,5 +164,29 @@ def test_localized_neutral_metric_exports_and_original_result_unchanged(monkeypa
         assert escape(note) in _metrics_html(metric)
         assert note in _build_text(DiagnosticReport(results=[result]))
         assert "192.0.2.7" not in _metrics_html(metric)
+
+        # Every closed category is localizable in both export formats. Unknown
+        # here means a caught verification failure, not a generic raw note.
+        from app.report import _metric_note
+        all_notes = [web._certificate_verification_note(replace(sample, cert_verification_category=category))
+                     for category in ("not_yet_valid", "expired", "self_signed", "issuer_path",
+                                      "hostname_mismatch", "ip_mismatch", "unknown")]
+        assert set(all_notes) == web.WEB_CERT_VERIFICATION_NOTE_KEYS
+        assert len(all_notes) == 7
+        closed = [Metric("metric.web_tls_verification", "sample", key, ok=None) for key in all_notes]
+        raw_notes = [Metric("metric.web_tls_verification", "sample", raw_note, ok=None)
+                     for raw_note in ("check.web_timing.cert_advice", "check.web_timing.cert_PRIVATE", "PRIVATE <literal>")]
+        assert i18n.t(raw_notes[0].note) != raw_notes[0].note
+        both = closed + raw_notes
+        export_result = replace(result, metrics=both)
+        report_html = _metrics_html(both)
+        report_text = _build_text(DiagnosticReport(results=[export_result]))
+        for m in closed:
+            value = i18n.t(m.note)
+            assert value != m.note and _metric_note(m) == value
+            assert escape(value) in report_html and value in report_text
+        for m in raw_notes:
+            assert _metric_note(m) == m.note
+            assert escape(m.note) in report_html and m.note in report_text
     finally:
         i18n.set_language(old)
