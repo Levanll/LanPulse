@@ -197,18 +197,21 @@ def test_dns_encryption_scope_in_actual_confirmations_and_readback_copy():
                               lambda dialog: check_repair(dialog, address_change))
 
             observed_fonts = []
-            def check_backup(dialog, address_change):
+            def check_backup(dialog, address_change, created_hosts=False):
                 panes = {w.accessibleName(): w for w in dialog.findChildren(QPlainTextEdit)}
                 assert len(dialog.findChildren(QPlainTextEdit)) == 2
                 assert set(panes) == {t("backup.confirm_items_accessible"), t("backup.confirm_warning_accessible")}
                 detail = panes[t("backup.confirm_items_accessible")]
                 tail = panes[t("backup.confirm_warning_accessible")]
-                assert detail.toPlainText() == "1. Synthetic item" and detail.isReadOnly()
+                item_text = "1. Synthetic item" + ("\n2. Synthetic HOSTS item" if created_hosts else "")
+                assert detail.toPlainText() == item_text and detail.isReadOnly()
                 assert tail.isReadOnly() and tail.isVisible() and tail.tabChangesFocus()
                 assert tail.lineWrapMode() == QPlainTextEdit.LineWrapMode.WidgetWidth
                 assert any(w.isVisible() and w.text() == t("backup.confirm_warning_accessible")
                            for w in dialog.findChildren(QLabel))
                 expected = ([t("backup.confirm_dns_registration")] if address_change else []) + [t("backup.confirm_tail")]
+                if created_hosts:
+                    expected.insert(0, t("backup.confirm_hosts_created"))
                 assert tail.toPlainText() == "\n".join(expected)
                 for fragment in (scope, cancel_advice, rollback_limit):
                     assert (fragment in tail.toPlainText()) == address_change
@@ -229,6 +232,25 @@ def test_dns_encryption_scope_in_actual_confirmations_and_readback_copy():
                 tail.verticalScrollBar().setValue(tail.verticalScrollBar().maximum()); app.processEvents()
                 assert tail.verticalScrollBar().value() == tail.verticalScrollBar().maximum()
                 assert tail.viewport().rect().intersects(tail.cursorRect())
+                if tail.verticalScrollBar().maximum() == 0:
+                    # Qt scrollbars count text lines, not pixels. For a fitting
+                    # document, independently check every laid-out visual line
+                    # using its interior cursor rectangle in viewport coordinates.
+                    block = tail.document().firstBlock()
+                    checked_lines = 0
+                    while block.isValid():
+                        layout = block.layout()
+                        assert layout is not None and layout.lineCount() > 0
+                        for index in range(layout.lineCount()):
+                            line = layout.lineAt(index)
+                            assert line.isValid()
+                            cursor = QTextCursor(tail.document())
+                            cursor.setPosition(block.position() + line.textStart() + max(0, line.textLength() // 2))
+                            rect = tail.cursorRect(cursor)
+                            assert rect.height() > 0 and tail.viewport().rect().contains(rect)
+                            checked_lines += 1
+                        block = block.next()
+                    assert checked_lines >= len(expected)
                 no = [w for w in dialog.findChildren(QPushButton) if w.text() == t("backup.confirm_cancel")]
                 assert len(no) == 1 and no[0].isVisible() and no[0].isDefault()
                 button = no[0]
@@ -260,7 +282,29 @@ def test_dns_encryption_scope_in_actual_confirmations_and_readback_copy():
                 inspect_modal(lambda: _confirm_session_rollback(parent, session),
                               lambda dialog: check_backup(dialog, True))
                 assert len(observed_fonts) == 2 and observed_fonts[-1][2] > baseline_height
-                assert observed_fonts[-1][3] > 0  # Stress really needs warning scrolling.
+            finally:
+                parent.setStyleSheet("")
+
+            # Separate finite overflow fixture: real combined DNS + recreated
+            # HOSTS warnings at reduced dialog height and 175% original font.
+            # A fitting 125% case above is not required to invent a scrollbar.
+            if point > 0:
+                size = f"{point * 1.75:.2f}pt"
+            else:
+                size = f"{max(pixel + 1, round(pixel * 1.75))}px"
+            parent.setStyleSheet(f"QLabel, QPlainTextEdit, QPushButton {{ font-size: {size}; }}")
+            try:
+                mixed = BackupSession("synthetic", 0, "repair", "synthetic", items=[
+                    BackupItem("synthetic-dns", "dns", "Synthetic item", {}),
+                    BackupItem("synthetic-hosts", "hosts", "Synthetic HOSTS item", {"created_file": True}),
+                ])
+                def check_overflow(dialog):
+                    dialog.resize(620, 320)
+                    app.processEvents()
+                    check_backup(dialog, True, created_hosts=True)
+                inspect_modal(lambda: _confirm_session_rollback(parent, mixed), check_overflow)
+                assert len(observed_fonts) == 3 and observed_fonts[-1][2] > observed_fonts[-2][2]
+                assert observed_fonts[-1][3] > 0  # This fixture must exercise actual warning scrolling.
             finally:
                 parent.setStyleSheet("")
 
