@@ -2081,6 +2081,7 @@ CATALOG: dict[str, str] = {
     "resume.capture_after": "Capture after wake",
     "resume.stop": "Stop and discard capture",
     "resume.clear": "Clear both snapshots",
+    "resume.details": "View baseline / comparison details",
     "resume.result_name": "Before/after local state comparison",
     "resume.reading": "Reading local state…",
     "resume.stopping": "Discarding this capture; a bounded read already started may still finish.",

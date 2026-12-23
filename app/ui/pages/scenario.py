@@ -10,10 +10,10 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QFont
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtGui import QFont, QTextOption
 from PySide6.QtWidgets import (
-    QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+    QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from core.i18n import t
@@ -175,6 +175,7 @@ class ScenarioPage(QWidget):
         self._resume_owner = None
         self._resume_kind = None
         self._resume_state = 'idle'
+        self._resume_dialog: QDialog | None = None
         self._portal_hint_result = None
         self._portal_hint_state = 'idle'
         self._network_profiles: ProfileSnapshot | None = None
@@ -364,12 +365,18 @@ class ScenarioPage(QWidget):
         self.resume_status.setWordWrap(True)
         self.resume_status.setTextFormat(Qt.TextFormat.PlainText)
         resume.body.addWidget(self.resume_status)
-        self.resume_result = QPlainTextEdit()
-        self.resume_result.setReadOnly(True)
-        self.resume_result.setMinimumHeight(120)
-        self.resume_result.setMaximumHeight(230)
-        resume.body.addWidget(self.resume_result)
-        lay.addWidget(resume)
+        self.btn_resume_details = QPushButton("")
+        self.btn_resume_details.setObjectName("Ghost")
+        self.btn_resume_details.setAutoDefault(False)
+        self.btn_resume_details.clicked.connect(self._view_resume)
+        resume.body.addWidget(self.btn_resume_details)
+        self._resume_panel = resume
+        # The scenario scroll container can be wider than its viewport on
+        # some styles. Keep these controls and wrapped instructions inside
+        # the actual viewport, with the details in a bounded modal.
+        lay.addWidget(resume, 0, Qt.AlignmentFlag.AlignLeft)
+        scroll.viewport().installEventFilter(self)
+        self._fit_resume_panel()
 
         portal = Panel()
         self.portal_hint = QLabel("")
@@ -826,19 +833,62 @@ class ScenarioPage(QWidget):
         self._resume_state = "idle"
         self._render_resume()
 
+    def _fit_resume_panel(self) -> None:
+        # Inner scenario layout's horizontal margins are 2+10.
+        self._resume_panel.setMaximumWidth(max(160, self._scenario_scroll.viewport().width() - 12))
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if (hasattr(self, "_resume_panel") and watched is self._scenario_scroll.viewport()
+                and event.type() == QEvent.Type.Resize):
+            self._fit_resume_panel()
+        return super().eventFilter(watched, event)
+
+    def _close_resume_dialog(self) -> None:
+        if self._resume_dialog is not None:
+            self._resume_dialog.reject()
+
+    def _view_resume(self) -> None:
+        if (self._resume_dialog is not None or self._resume_owner is not None
+                or not resume_has_evidence(self._resume_before)):
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("resume.result_name"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("resume.result_name"))
+        details.setPlainText("\n".join(resume_lines(self._resume_before, self._resume_after)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._resume_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._resume_dialog is dialog:
+                self._resume_dialog = None
+            dialog.deleteLater()
+
     def _render_resume(self) -> None:
+        self._close_resume_dialog()
+        self._fit_resume_panel()
         busy = self._resume_owner is not None
         baseline = resume_has_evidence(self._resume_before)
         self.btn_resume_baseline.setEnabled(not busy)
         self.btn_resume_after.setEnabled(not busy and baseline)
         self.btn_resume_stop.setEnabled(self._resume_state == "reading")
         self.btn_resume_clear.setEnabled(not busy and (baseline or self._resume_state != "idle"))
-        status = "" if self._resume_state == "idle" else t("resume." + self._resume_state)
+        self.btn_resume_details.setEnabled(not busy and baseline)
+        status = (t("resume.compared") if self._resume_after is not None else t("resume.baseline_ready")
+                  ) if self._resume_state == "idle" and baseline else (
+                      "" if self._resume_state == "idle" else t("resume." + self._resume_state))
         self.resume_status.setText(status)
         self.resume_status.setVisible(bool(status))
-        text = "\n".join(resume_lines(self._resume_before, self._resume_after)) if baseline else ""
-        self.resume_result.setPlainText(text)
-        self.resume_result.setVisible(bool(text))
 
     def _clear_lan_route(self) -> None:
         self._lan_route_owner = None
@@ -1027,7 +1077,7 @@ class ScenarioPage(QWidget):
         self.btn_resume_after.setText(t("resume.capture_after"))
         self.btn_resume_stop.setText(t("resume.stop"))
         self.btn_resume_clear.setText(t("resume.clear"))
-        self.resume_result.setAccessibleName(t("resume.result_name"))
+        self.btn_resume_details.setText(t("resume.details"))
         self._render_resume()
         self.portal_hint.setText(t("portal_hint.hint") + "\n" + t("portal_hint.caution"))
         self.btn_portal_hint.setText(t("portal_hint.start"))

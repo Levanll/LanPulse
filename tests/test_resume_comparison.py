@@ -124,6 +124,45 @@ def test_neutral_comparison_coverage_and_invalid_payloads():
         i18n.set_language(old)
 
 
+
+def _assert_resume_dialog(page, expected, *, clear=False):
+    from PySide6.QtCore import QPoint,QTimer
+    from PySide6.QtGui import QTextCursor
+    from PySide6.QtWidgets import QApplication,QPlainTextEdit
+    app=QApplication.instance()
+    errors=[];inspected=[]
+    assert page.btn_resume_details.isEnabled()
+    def inspect():
+        inspected.append(True)
+        try:
+            dialog=app.activeModalWidget()
+            assert dialog is page._resume_dialog
+            details=dialog.findChild(QPlainTextEdit)
+            assert details is not None and details.isReadOnly()
+            assert details.toPlainText()==expected
+            assert details.accessibleName()==i18n.t("resume.result_name")
+            assert details.isVisible()
+            assert dialog.width()<=max(570,page.window().width())
+            assert dialog.height()<=max(400,page.window().height())
+            assert dialog.rect().contains(details.mapTo(dialog,QPoint(0,0)))
+            assert dialog.rect().contains(details.mapTo(dialog,QPoint(details.width()-1,details.height()-1)))
+            assert details.horizontalScrollBar().maximum()==0
+            details.moveCursor(QTextCursor.MoveOperation.End)
+            app.processEvents()
+            assert details.verticalScrollBar().value()==details.verticalScrollBar().maximum()
+            if clear:
+                page.clear_resume()
+                assert page._resume_before is None and page._resume_after is None
+        except BaseException as exc:
+            errors.append(exc)
+        finally:
+            dialog=app.activeModalWidget()
+            if dialog is not None:
+                dialog.reject()
+    QTimer.singleShot(0,inspect)
+    page.btn_resume_details.click()
+    assert inspected==[True] and page._resume_dialog is None and not errors, errors
+
 def test_qt_explicit_capture_clear_stale_and_failed_recapture(monkeypatch):
     from PySide6.QtTest import QSignalSpy
     from PySide6.QtWidgets import QApplication,QScrollArea
@@ -137,7 +176,7 @@ def test_qt_explicit_capture_clear_stale_and_failed_recapture(monkeypatch):
         page.resize(1000,720);page.show();app.processEvents()
         signals=QSignalSpy(page.resume_requested);stops=QSignalSpy(page.resume_stop_requested)
         assert signals.count()==0 and not page.btn_resume_after.isEnabled()
-        assert page.resume_result.isHidden()
+        assert not page.btn_resume_details.isEnabled()
         page.findChild(QScrollArea).ensureWidgetVisible(page.btn_resume_baseline)
         page.btn_resume_baseline.click();assert signals.count()==1 and signals.at(0)==["baseline"]
         owner=object();assert page.begin_resume("baseline",owner)
@@ -145,15 +184,14 @@ def test_qt_explicit_capture_clear_stale_and_failed_recapture(monkeypatch):
         page.finish_resume(object(),before())
         assert page._resume_before is None
         page.finish_resume(owner,before())
-        assert page.btn_resume_after.isEnabled() and page.resume_result.isReadOnly()
+        assert page.btn_resume_after.isEnabled() and page.btn_resume_details.isEnabled()
         page.btn_resume_after.click();assert signals.count()==2 and signals.at(1)==["after"]
         owner=object();assert page.begin_resume("after",owner)
         page.finish_resume(owner,after())
         for lang in ("zh","en"):
             i18n.set_language(lang);page.retranslate();app.processEvents()
-            assert page.resume_result.toPlainText()=="\n".join(rc.display_lines(before(),after()))
-            assert page.resume_result.accessibleName()==i18n.t("resume.result_name")
-            assert not page.resume_result.isHidden()
+            _assert_resume_dialog(page,"\n".join(rc.display_lines(before(),after())))
+            assert signals.count()==2
             assert "5" in page.resume_hint.text() or "five seconds" in page.resume_hint.text()
         owner=object();assert page.begin_resume("after",owner)
         page.btn_resume_stop.click();assert stops.count()==1
@@ -168,7 +206,11 @@ def test_qt_explicit_capture_clear_stale_and_failed_recapture(monkeypatch):
         assert page._resume_before is None and page._resume_after is None
         page.finish_resume(owner,None,failed=True)
         assert page.resume_status.text()==i18n.t("resume.failed") and not page.btn_resume_after.isEnabled()
-        page.btn_resume_clear.click();assert page.resume_result.isHidden() and page.resume_status.isHidden()
+        page.btn_resume_clear.click();assert not page.btn_resume_details.isEnabled() and page.resume_status.isHidden()
+        owner=object();assert page.begin_resume("baseline",owner)
+        page.finish_resume(owner,before())
+        _assert_resume_dialog(page,"\n".join(rc.display_lines(before())),clear=True)
+        assert not page.btn_resume_details.isEnabled()
         assert page.state.report is sentinel
         native.assert_not_called()
     finally:
@@ -245,19 +287,33 @@ def test_real_main_window_close_and_probe_disabled(tmp_path,monkeypatch):
         page.btn_resume_after.click()
         assert window._runner.wait(1000);app.processEvents()
         assert page._resume_after==after()
-        assert page.btn_resume_after.isEnabled() and page.resume_result.isVisible()
+        assert page.btn_resume_after.isEnabled() and page.btn_resume_details.isEnabled()
         from PySide6.QtWidgets import QScrollArea
         from PySide6.QtCore import QPoint
         scroll=page.findChild(QScrollArea)
         for lang in ("zh","en"):
             i18n.set_language(lang);page.retranslate();app.processEvents()
-            scroll.ensureWidgetVisible(page.resume_result)
+            # Stress the actual main hierarchy with a deliberately oversized
+            # sibling/content width, reproducing the observed Windows failure.
+            # The resume controls must still be inside the viewport, regardless
+            # of wider unrelated panels elsewhere in the scenario page.
+            prior_min=scroll.widget().minimumWidth()
+            scroll.widget().setMinimumWidth(scroll.viewport().width()+80)
             app.processEvents()
-            assert page.resume_result.toPlainText()=="\n".join(rc.display_lines(before(),after()))
-            assert page.resume_result.isVisible()
-            assert page.resume_result.mapTo(scroll.viewport(),QPoint(0,0)).x()>=0
-            assert page.resume_result.mapTo(scroll.viewport(),QPoint(page.resume_result.width()-1,0)).x()<scroll.viewport().width()
-            assert page.resume_result.height()<=230
+            assert scroll.widget().width()>scroll.viewport().width()
+            scroll.horizontalScrollBar().setValue(0)
+            for control in (page.resume_hint,page.btn_resume_baseline,page.btn_resume_after,
+                            page.btn_resume_stop,page.btn_resume_clear,page.btn_resume_details,
+                            page.resume_status):
+                scroll.ensureWidgetVisible(control);app.processEvents()
+                assert control.isVisible()
+                assert control.mapTo(scroll.viewport(),QPoint(0,0)).x()>=0
+                assert control.mapTo(scroll.viewport(),QPoint(control.width()-1,0)).x()<scroll.viewport().width()
+            _assert_resume_dialog(page,"\n".join(rc.display_lines(before(),after())))
+            assert len(calls)==2
+            scroll.widget().setMinimumWidth(prior_min)
+            app.processEvents()
+
         page.btn_resume_clear.click()
         assert page._resume_before is None and not page.btn_resume_after.isEnabled()
         page.btn_resume_baseline.click();assert entered.wait(5)
@@ -305,11 +361,14 @@ def test_scaled_narrow_scenario_grid_and_resume_panel_fit(monkeypatch):
                     page.finish_resume(owner,rc.ResumeSnapshot(((0,0,64),)*4,"not_reported",(256,1,250,1,1,1,1,1)))
                     app.processEvents()
                     scroll=page._scenario_scroll
-                    scroll.ensureWidgetVisible(page.resume_result);app.processEvents()
                     assert scroll.horizontalScrollBar().maximum()==0
-                    assert page.resume_result.mapTo(scroll.viewport(),QPoint(0,0)).x()>=0
-                    assert page.resume_result.mapTo(scroll.viewport(),QPoint(page.resume_result.width()-1,0)).x()<scroll.viewport().width()
-                    assert page.resume_result.height()<=230 and page.resume_result.isVisible()
+                    for control in (page.resume_hint,page.btn_resume_baseline,page.btn_resume_after,
+                                    page.btn_resume_stop,page.btn_resume_clear,page.btn_resume_details,page.resume_status):
+                        scroll.ensureWidgetVisible(control);app.processEvents()
+                        assert control.mapTo(scroll.viewport(),QPoint(0,0)).x()>=0
+                        assert control.mapTo(scroll.viewport(),QPoint(control.width()-1,0)).x()<scroll.viewport().width()
+                    _assert_resume_dialog(page,"\n".join(rc.display_lines(page._resume_before,page._resume_after)))
+
                     for card in page._cards:
                         assert card.title.wordWrap()
                         for label in (card.title,card.desc):

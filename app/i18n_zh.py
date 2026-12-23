@@ -1911,6 +1911,7 @@ CATALOG: dict[str, str] = {
     "resume.capture_after": "采集唤醒后对照",
     "resume.stop": "停止并丢弃本次采集",
     "resume.clear": "清除基线和对照",
+    "resume.details": "查看基线 / 对照详情",
     "resume.result_name": "休眠前后本地状态对照",
     "resume.reading": "正在采集本机状态……",
     "resume.stopping": "正在丢弃本次结果，已开始的限时读取可能继续。",
