@@ -20,6 +20,7 @@ from core.i18n import t
 from core.destination_lookup import LookupResult
 from core.lan_route_hint import RouteHint, display_lines as lan_route_lines, valid_hint as valid_lan_route
 from core.portal_hint import PortalHint
+from core.adapter_counter_hint import AdapterCounterHint, valid_result as valid_adapter_counter, display_lines as adapter_counter_lines
 from core.connection_observation import Observation, display_lines as observation_lines, valid_observation
 from core.wlan_history import display_lines, validate_result
 from core.dns_suffix_hint import DnsSuffixHint, display_lines as dns_suffix_lines, valid_result as valid_dns_suffix
@@ -115,6 +116,8 @@ class ScenarioPage(QWidget):
     destination_requested = Signal(str)
     lan_route_requested = Signal(str)
     lan_route_cancel_requested = Signal()
+    adapter_counter_requested = Signal()
+    adapter_counter_stop_requested = Signal()
     observation_requested = Signal()
     observation_stop_requested = Signal()
     portal_hint_requested = Signal()
@@ -147,6 +150,8 @@ class ScenarioPage(QWidget):
         self._lan_route_owner = None
         self._lan_route_result: RouteHint | None = None
         self._lan_route_state = "idle"
+        self._adapter_counter = None
+        self._adapter_counter_state = "idle"
         self._observation_result = None
         self._observation_state = 'idle'
         self._portal_hint_result = None
@@ -276,6 +281,25 @@ class ScenarioPage(QWidget):
         self.observation_result.setWordWrap(True)
         self.observation_result.setTextFormat(Qt.TextFormat.PlainText)
         observation.body.addWidget(self.observation_result)
+        self.adapter_counter_hint = QLabel("")
+        self.adapter_counter_hint.setWordWrap(True)
+        observation.body.addWidget(self.adapter_counter_hint)
+        counter_buttons = QHBoxLayout()
+        self.btn_adapter_counter = QPushButton("")
+        self.btn_adapter_counter.setObjectName("Ghost")
+        self.btn_adapter_counter.setAutoDefault(False)
+        self.btn_adapter_counter.clicked.connect(self.adapter_counter_requested.emit)
+        counter_buttons.addWidget(self.btn_adapter_counter)
+        self.btn_adapter_counter_stop = QPushButton("")
+        self.btn_adapter_counter_stop.setObjectName("Ghost")
+        self.btn_adapter_counter_stop.setAutoDefault(False)
+        self.btn_adapter_counter_stop.clicked.connect(self.adapter_counter_stop_requested.emit)
+        counter_buttons.addWidget(self.btn_adapter_counter_stop)
+        observation.body.addLayout(counter_buttons)
+        self.adapter_counter_result = QLabel("")
+        self.adapter_counter_result.setWordWrap(True)
+        self.adapter_counter_result.setTextFormat(Qt.TextFormat.PlainText)
+        observation.body.addWidget(self.adapter_counter_result)
         lay.addWidget(observation)
 
         portal = Panel()
@@ -607,6 +631,34 @@ class ScenarioPage(QWidget):
         self.wifi_availability_result.setText(text)
         self.wifi_availability_result.setVisible(bool(text))
 
+    def begin_adapter_counter(self) -> None:
+        self._adapter_counter = None
+        self._adapter_counter_state = "running"
+        self._render_adapter_counter()
+
+    def stop_adapter_counter(self) -> None:
+        self._adapter_counter_state = "stopping"
+        self._render_adapter_counter()
+
+    def finish_adapter_counter(self, result: AdapterCounterHint | None) -> None:
+        self._adapter_counter = (None if result is None else result
+                                 if valid_adapter_counter(result) else AdapterCounterHint())
+        self._adapter_counter_state = "idle"
+        self._render_adapter_counter()
+
+    def _render_adapter_counter(self) -> None:
+        state = self._adapter_counter_state
+        self.btn_adapter_counter.setEnabled(state == "idle")
+        self.btn_adapter_counter_stop.setEnabled(state == "running")
+        if state != "idle":
+            text = t("adapter_counter." + state)
+        elif self._adapter_counter is not None:
+            text = "\n".join(adapter_counter_lines(self._adapter_counter))
+        else:
+            text = ""
+        self.adapter_counter_result.setText(text)
+        self.adapter_counter_result.setVisible(bool(text))
+
     def begin_observation(self) -> None:
         self._observation_result = None
         self._observation_state = "running"
@@ -809,6 +861,10 @@ class ScenarioPage(QWidget):
         self.btn_network_profiles_stop.setText(t("network_profiles.stop"))
         self.btn_network_profiles_clear.setText(t("network_profiles.clear"))
         self._render_network_profiles()
+        self.adapter_counter_hint.setText(t("adapter_counter.hint"))
+        self.btn_adapter_counter.setText(t("adapter_counter.start"))
+        self.btn_adapter_counter_stop.setText(t("adapter_counter.stop"))
+        self._render_adapter_counter()
         self.observation_hint.setText(t("observation.hint"))
         self.btn_observation.setText(t("observation.start"))
         self.btn_observation_stop.setText(t("observation.stop"))
