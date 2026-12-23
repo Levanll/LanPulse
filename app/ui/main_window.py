@@ -23,6 +23,7 @@ from core import i18n
 from core import update as update_mod
 from core.context import DiagnosticContext
 from core.wlan_history import read_wlan_history
+from core.dhcp_history import DhcpHistory, read_dhcp_history, valid_result as valid_dhcp_history
 from core.dns_suffix_hint import DnsSuffixHint, read_dns_suffix_hint, valid_result as valid_dns_suffix
 from core.dns_policy_hint import DnsPolicyHint, read_dns_policy_hint, valid_result as valid_dns_policy
 from core.ip_address_states import AddressStates, read_address_states, valid_result as valid_ip_states
@@ -347,6 +348,7 @@ class MainWindow(QMainWindow):
 
         self.scenario_page.scenario_chosen.connect(self._on_scenario_chosen)
         self.scenario_page.wlan_history_requested.connect(self._on_wlan_history_requested)
+        self.scenario_page.dhcp_history_requested.connect(self._on_dhcp_history_requested)
         self.scenario_page.wifi_availability_requested.connect(self._on_wifi_availability_requested)
         self.scenario_page.net_device_codes_requested.connect(self._on_net_device_codes_requested)
         self.scenario_page.proxy_env_requested.connect(self._on_proxy_env_requested)
@@ -856,6 +858,16 @@ class MainWindow(QMainWindow):
             self._pending_kind = ""
             self.scenario_page.finish_wifi_availability(WifiAvailability())
 
+    def _on_dhcp_history_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("dhcp_history.busy"))
+            return
+        self._pending_kind = "dhcp_history"
+        self.scenario_page.begin_dhcp_history()
+        if not self._runner.run(read_dhcp_history):
+            self._pending_kind = ""
+            self.scenario_page.finish_dhcp_history(DhcpHistory())
+
     def _on_wlan_history_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("wlan_history.busy"))
@@ -1249,6 +1261,9 @@ class MainWindow(QMainWindow):
                 self.scenario_page.finish_wifi_availability(value if valid_wifi_availability(value)
                                                             else WifiAvailability())
             return
+        if kind == "dhcp_history":
+            self.scenario_page.finish_dhcp_history(None if self._closing else value if valid_dhcp_history(value) else DhcpHistory())
+            return
         if kind == "wlan_history":
             self.scenario_page.finish_wlan_history(value)
             return
@@ -1342,6 +1357,8 @@ class MainWindow(QMainWindow):
             self.scenario_page.finish_net_device_codes(None)
         if kind == "wifi_availability":
             self.scenario_page.finish_wifi_availability(None)
+        if kind == "dhcp_history":
+            self.scenario_page.finish_dhcp_history(None)
         if kind == "wlan_history":
             self.scenario_page.finish_wlan_history(None)
         if kind == "scan":
@@ -1409,6 +1426,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "wifi_availability":
             self.scenario_page.finish_wifi_availability(None if self._closing else WifiAvailability())
+            return
+        if kind == "dhcp_history":
+            self.scenario_page.finish_dhcp_history(None if self._closing else DhcpHistory())
             return
         if kind == "wlan_history":
             self.scenario_page.finish_wlan_history({"state": "unavailable"})

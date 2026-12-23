@@ -23,6 +23,7 @@ from core.portal_hint import PortalHint
 from core.adapter_counter_hint import AdapterCounterHint, valid_result as valid_adapter_counter, display_lines as adapter_counter_lines
 from core.connection_observation import Observation, display_lines as observation_lines, valid_observation
 from core.wlan_history import display_lines, validate_result
+from core.dhcp_history import DhcpHistory, display_lines as dhcp_history_lines, valid_result as valid_dhcp_history
 from core.dns_suffix_hint import DnsSuffixHint, display_lines as dns_suffix_lines, valid_result as valid_dns_suffix
 from core.dns_policy_hint import DnsPolicyHint, display_lines as dns_policy_lines, valid_result as valid_dns_policy
 from core.ip_address_states import AddressStates, display_lines as ip_states_lines, valid_result as valid_ip_states
@@ -107,6 +108,7 @@ class ScenarioPage(QWidget):
     scenario_chosen = Signal(str)
     diagnostics_requested = Signal()
     wlan_history_requested = Signal()
+    dhcp_history_requested = Signal()
     wifi_availability_requested = Signal()
     net_device_codes_requested = Signal()
     proxy_env_requested = Signal()
@@ -131,6 +133,8 @@ class ScenarioPage(QWidget):
         self._cards: list[ScenarioCard] = []
         self._wlan_history = None
         self._wlan_history_loading = False
+        self._dhcp_history = None
+        self._dhcp_history_loading = False
         self._wifi_availability: WifiAvailability | None = None
         self._wifi_availability_loading = False
         self._net_device_codes: NetDeviceCodes | None = None
@@ -235,6 +239,18 @@ class ScenarioPage(QWidget):
         self.wlan_history_result.setWordWrap(True)
         self.wlan_history_result.setTextFormat(Qt.TextFormat.PlainText)
         history.body.addWidget(self.wlan_history_result)
+        self.dhcp_history_hint = QLabel("")
+        self.dhcp_history_hint.setWordWrap(True)
+        history.body.addWidget(self.dhcp_history_hint)
+        self.btn_dhcp_history = QPushButton("")
+        self.btn_dhcp_history.setObjectName("Ghost")
+        self.btn_dhcp_history.setAutoDefault(False)
+        self.btn_dhcp_history.clicked.connect(self.dhcp_history_requested.emit)
+        history.body.addWidget(self.btn_dhcp_history)
+        self.dhcp_history_result = QLabel("")
+        self.dhcp_history_result.setWordWrap(True)
+        self.dhcp_history_result.setTextFormat(Qt.TextFormat.PlainText)
+        history.body.addWidget(self.dhcp_history_result)
         self.wifi_availability_hint = QLabel("")
         self.wifi_availability_hint.setWordWrap(True)
         history.body.addWidget(self.wifi_availability_hint)
@@ -472,6 +488,28 @@ class ScenarioPage(QWidget):
         lay.addStretch(1)
 
         self.retranslate()
+
+    def begin_dhcp_history(self) -> None:
+        self._dhcp_history = None
+        self._dhcp_history_loading = True
+        self._render_dhcp_history()
+
+    def finish_dhcp_history(self, result: DhcpHistory | None) -> None:
+        self._dhcp_history = (None if result is None else result
+                              if valid_dhcp_history(result) else DhcpHistory())
+        self._dhcp_history_loading = False
+        self._render_dhcp_history()
+
+    def _render_dhcp_history(self) -> None:
+        self.btn_dhcp_history.setEnabled(not self._dhcp_history_loading)
+        if self._dhcp_history_loading:
+            text = t("dhcp_history.reading")
+        elif self._dhcp_history is not None:
+            text = "\n".join(dhcp_history_lines(self._dhcp_history))
+        else:
+            text = ""
+        self.dhcp_history_result.setText(text)
+        self.dhcp_history_result.setVisible(bool(text))
 
     def begin_wlan_history(self) -> None:
         self._wlan_history = None
@@ -884,6 +922,9 @@ class ScenarioPage(QWidget):
         self.btn_lan_route.setText(t("lan_route.button"))
         self.btn_lan_route_cancel.setText(t("lan_route.cancel"))
         self._render_lan_route()
+        self.dhcp_history_hint.setText(t("dhcp_history.hint"))
+        self.btn_dhcp_history.setText(t("dhcp_history.button"))
+        self._render_dhcp_history()
         self.wlan_history_hint.setText(t("wlan_history.hint"))
         self.btn_wlan_history.setText(t("wlan_history.button"))
         self._render_wlan_history()
