@@ -312,6 +312,8 @@ def _confirm_session_rollback(parent: QWidget, session: BackupSession) -> bool:
     detail.setPlainText("\n".join(f"{idx}. {item.label}" for idx, item in enumerate(session.items, 1)))
     layout.addWidget(detail, 1)
     warning = t("backup.confirm_tail")
+    if any(i.kind == "dns" for i in session.items):
+        warning = t("backup.confirm_dns_registration") + "\n" + warning
     if any(i.payload.get("created_file") for i in session.items):
         warning = t("backup.confirm_hosts_created") + "\n" + warning
     tail = QLabel(warning)

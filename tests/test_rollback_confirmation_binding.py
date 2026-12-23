@@ -58,7 +58,7 @@ def test_worker_rejects_changed_session_before_dispatch_and_keeps_cli(monkeypatc
 
 def test_gui_full_scrollable_modal_and_no_default_accept(monkeypatch):
     from PySide6.QtCore import Qt,QTimer
-    from PySide6.QtWidgets import QApplication,QDialog,QPlainTextEdit,QPushButton
+    from PySide6.QtWidgets import QApplication,QDialog,QPlainTextEdit,QPushButton,QLabel
     from PySide6.QtGui import QTextCursor
     from PySide6.QtTest import QTest
     from app.ui.pages import backup as page
@@ -71,6 +71,9 @@ def test_gui_full_scrollable_modal_and_no_default_accept(monkeypatch):
     for lang in ("en","zh"):
         i18n.set_language(lang)
         for key in (Qt.Key.Key_Return,Qt.Key.Key_Escape,None):
+            a.items[0].kind="tcp" if key==Qt.Key.Key_Return else "dns"
+            a.items[0].payload.pop("registration_mode",None)
+            if key is None:a.items[0].payload["registration_mode"]="both"
             errors=[]
             def inspect():
                 dialog=app.activeModalWidget()
@@ -82,6 +85,9 @@ def test_gui_full_scrollable_modal_and_no_default_accept(monkeypatch):
                     assert detail.toPlainText().splitlines()[-1]=="100. Item 99"
                     assert detail.accessibleName()==i18n.t("backup.confirm_items_accessible")
                     assert len(detail.toPlainText().splitlines())==100
+                    warnings="\n".join(label.text() for label in dialog.findChildren(QLabel) if label.isVisible())
+                    assert (i18n.t("backup.confirm_dns_registration") in warnings) is (a.items[0].kind=="dns")
+                    assert i18n.t("backup.confirm_tail") in warnings
                     detail.moveCursor(QTextCursor.MoveOperation.End);app.processEvents()
                     detail.verticalScrollBar().setValue(detail.verticalScrollBar().maximum());app.processEvents()
                     assert detail.verticalScrollBar().value()==detail.verticalScrollBar().maximum()

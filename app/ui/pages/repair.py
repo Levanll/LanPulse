@@ -79,6 +79,9 @@ def confirm_repair_actions(
         lines.append(t("page.repair.confirm_dns_flush"))
     if "dns.set_public" in ids:
         lines.append(t("page.repair.confirm_public_dns"))
+    if "dns.set_public" in ids or "dns.restore_dhcp" in ids:
+        lines.append(t("page.repair.confirm_dns_fresh_snapshot"))
+        lines.append(t("backup.confirm_dns_registration"))
     if "adapter.renew_dhcp" in ids:
         lines.append(localized_meta(action_meta_safe("adapter.renew_dhcp")).description)
     if any(action_meta_safe(aid).needs_restart for aid in ids):

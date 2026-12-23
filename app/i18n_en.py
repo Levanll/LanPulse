@@ -217,15 +217,14 @@ CATALOG: dict[str, str] = {
     "page.dns.current_title": "Current DNS configuration",
     "page.dns.current_sub": "Read from the adapter currently carrying your traffic",
     "page.dns.ipv4_servers": "IPv4 DNS servers",
-    "dns.plan_apply_hint": "Change DNS on the current Internet adapter to {servers}. The current configuration will be backed up and can be restored in Backups.",
-    "dns.plan_dhcp_hint": "Restore automatic DNS from DHCP. The current configuration will be backed up first.",
+    "dns.plan_apply_hint": "Change DNS on the current Internet adapter to {servers}. IPv4 source, server list and reported registration mode will be backed up; not all DNS settings.",
+    "dns.plan_dhcp_hint": "Restore automatic DNS from DHCP. IPv4 source, server list and reported registration mode will be backed up first.",
     "page.dns.current_hint": "Current DNS servers appear here after a checkup",
     "page.dns.section_plans": "Choose a plan",
     "page.dns.apply_servers": "DNS for the active adapter will be set to {servers}. "
-                              "The current configuration is backed up first and can be "
-                              "restored from Backups & Rollback.",
+                              "IPv4 DNS source, ordered servers and reported registration mode are backed up first; not all DNS settings.",
     "page.dns.apply_dhcp": "DNS will be restored to automatic assignment by DHCP. "
-                           "The current configuration is backed up first.",
+                           "IPv4 DNS source, ordered servers and reported registration mode are backed up first.",
     "page.dns.plan_dhcp_servers": "Assigned automatically by the router / DHCP server",
     "page.dns.not_included": "This checkup did not include the DNS check",
     "page.dns.no_servers": "Not configured or assigned automatically",
@@ -353,6 +352,7 @@ CATALOG: dict[str, str] = {
                    "to the system afterwards are left untouched.",
     "backup.restore_unavailable": "This backup contains no restorable items",
     "backup.confirm_cancel": "Cancel",
+    "backup.confirm_dns_registration": "DNS rollback refuses the item if the current registration mode differs from the saved mode or cannot be confirmed, including after a failed setter. Older backups without a saved mode retain the current confirmed mode, not its historical value. Keep the backup and consult IT if restoration is blocked.",
     "backup.confirm_hosts_created": "This will undo the recreated HOSTS file while keeping a copy of the template. If the file has changed, restoration of this item will stop.",
     "backup.accessible.sessions": "Backup sessions",
     "backup.accessible.details": "Backup details",
@@ -1289,12 +1289,12 @@ CATALOG: dict[str, str] = {
     "action.dns.set_public.title": "Switch to a public DNS server",
     "action.dns.set_public.description": "Points the active adapter's DNS at public servers "
                                          "(Alibaba 223.5.5.5 / Tencent 119.29.29.29 by default). "
-                                         "The original configuration is fully backed up and can "
-                                         "be restored in one click.",
+                                         "IPv4 DNS source, servers and registration mode are backed up; "
+                                         "this is not a full DNS settings backup.",
     "action.dns.restore_dhcp.title": "Restore automatic DNS",
     "action.dns.restore_dhcp.description": "Puts the adapter's DNS back under router / DHCP "
-                                           "control — the right choice on a company or campus "
-                                           "network.",
+                                           "control, if DHCP is the intended source. Confirm requirements on managed "
+                                           "networks.",
     "action.hosts.clean_bad_lines.title": "Clean abnormal HOSTS entries",
     "action.hosts.clean_bad_lines.description": "Removes only eligible single-host suspect lines after full backup. Any mixed aliases, inline comments or uncertain format block the entire cleanup. Review intentional mappings first.",
     "action.hosts.restore_default.title": "Restore the default HOSTS template",
@@ -1418,7 +1418,8 @@ CATALOG: dict[str, str] = {
     "dns.flush_changed": "The task or page changed during confirmation. No cache flush was started; confirm again.",
     "dns.flush_receipt_only": "Receipt for this standalone cache clearing action. To retry, return to the DNS page and confirm manually.",
     "dns.flush_not_started": "The task did not start; the cache flush command was not run.",
-    "page.repair.confirm_public_dns": "Replaces the selected adapter’s current IPv4 DNS configuration. Private, domain or VPN name resolution may stop working; public DNS is not guaranteed to fix the problem. Consult IT first on managed networks.",
+    "page.repair.confirm_public_dns": "Replaces the selected adapter’s current IPv4 DNS configuration and attempts to retain its reported registration mode. Private, domain or VPN name resolution may stop working; public DNS is not guaranteed to fix the problem. Consult IT first on managed networks.",
+    "page.repair.confirm_dns_fresh_snapshot": "The current primary adapter and its settings are read during execution and may differ from the last checkup. The reported registration mode is retained if confirmed; a change detected after backup stops this DNS step. Checks and writes are not atomic. Cancel and run a new checkup if unsure which adapter or settings should be changed.",
     "page.repair.confirm_dns_flush": "Clears the entire dynamic Windows DNS client cache (including negative entries), not just one hostname. Prior cache contents cannot be backed up or restored. DNS servers and the HOSTS file are unchanged; browser or website access is not guaranteed.",
     "err.dns_servers_required": "The DNS server list is empty: at least one IPv4 address is "
                                 "required",
@@ -1430,8 +1431,7 @@ CATALOG: dict[str, str] = {
     "value.dns_manual": "{servers} (manual)",
     "preview.dns_target": "{adapter} / DNS servers",
     "preview.dns_set_after": "{servers} (manual, static)",
-    "preview.dns_set_note": "The original DNS configuration is fully backed up and restorable in "
-                            "one click from the backup page; IPv6 DNS is unaffected",
+    "preview.dns_set_note": "IPv4 DNS source, server order and reported registration mode are backed up; not all DNS settings",
     "label.dns_config": "DNS configuration of {adapter}",
     "msg.dns_set_done": "DNS for “{adapter}” is now {servers}",
     "msg.dns_verify_ok": "DNS read back as {actual}, matching the target",
@@ -1439,9 +1439,8 @@ CATALOG: dict[str, str] = {
     "value.dns_empty": "empty",
     "preview.dns_dhcp_after_keep": "Automatic (keeps the DHCP-provided DNS)",
     "preview.dns_dhcp_after_set": "Automatic (switches to DHCP-provided DNS)",
-    "preview.dns_dhcp_after_suffix": ", DNS suffix registered per DHCP options",
-    "preview.dns_dhcp_note": "The original DNS configuration is fully backed up; if it is already "
-                             "automatic, nothing changes",
+    "preview.dns_dhcp_after_suffix": ", with the reported registration mode retained if verified",
+    "preview.dns_dhcp_note": "IPv4 DNS source, server order and reported registration mode are backed up; not all DNS settings",
     "msg.dns_dhcp_done": "DNS for “{adapter}” is now automatic",
     "msg.dns_dhcp_ok": "Confirmed to be automatic via DHCP",
     "msg.dns_dhcp_switched": "The configuration source is now automatic (no servers handed out "
@@ -2135,13 +2134,18 @@ CATALOG: dict[str, str] = {
     "msg.dns_rollback.copy_legacy": "This inline-only backup does not reference a state copy; using the manifest configuration only.",
     "msg.dns_rollback.copy_confirmed": "DNS manifest matches the referenced state copy; this is not tamper authentication.",
     "msg.dns_rollback.invalid_backup": "The DNS backup adapter identifier, mode or server list is invalid; refusing automatic rollback.",
-    "msg.dns_rollback.verified": "Restored and strictly checked IPv4 DNS configuration; reachability was not verified.",
+    "msg.dns_rollback.verified": "Restored IPv4 DNS source and ordered static servers where applicable, and checked the intended registration mode. Reachability was not verified.",
+    "msg.dns_config.registration_unconfirmed": "Cannot confirm a representable DNS registration setting for this adapter. No DNS setter was started.",
+    "msg.dns_config.changed_since_backup": "The observed DNS configuration or registration setting differs from the backup. No DNS setter was started; review the current settings before retrying.",
+    "msg.dns_config.registration_mismatch": "The DNS registration setting did not match readback. The configuration may have changed; keep the backup. Automatic rollback may refuse this DNS item; consult IT if restoration is blocked.",
+    "msg.dns_rollback.registration_legacy": "This older backup did not capture DNS registration. The current confirmed setting was retained; its historical value was not restored.",
+    "preview.dns_config.registration_preserved": "Backs up IPv4 DNS source and ordered servers plus the reported registration mode. Rechecks before applying; this is not a complete DNS configuration backup.",
     "msg.dns_config.target_unconfirmed": "Could not confirm the same adapter identifiers as the backup; this step was stopped. If a command already ran, configuration may have changed; keep the backup and run a new checkup.",
-    "msg.dns_config.verify_unconfirmed": "Could not strictly confirm the IPv4 DNS configuration source and ordered addresses. Command success is not confirmation; configuration may have changed. Keep the backup.",
-    "msg.dns_config.auto_confirmed": "Readback confirms automatic IPv4 DNS configuration mode only; this does not establish an assigned server, name resolution or Internet reachability.",
-    "msg.dns_config.auto_empty": "Readback confirms automatic IPv4 DNS mode, but no servers were read. DNS and Internet reachability were not verified.",
-    "msg.dns_config.static_confirmed": "Readback confirms static IPv4 DNS mode and exact configured server order; name resolution and Internet reachability were not verified.",
-    "msg.dns_config.mismatch": "Readback of IPv4 DNS mode or server order does not match the target. Configuration may have changed; keep the backup.",
+    "msg.dns_config.verify_unconfirmed": "Could not strictly confirm the adapter, IPv4 DNS source, ordered addresses and registration mode. Command success is not confirmation; configuration may have changed. Keep the backup; DNS rollback may refuse this item if registration differs or cannot be confirmed. Consult IT if blocked.",
+    "msg.dns_config.auto_confirmed": "Readback confirms automatic IPv4 DNS source and the intended reported registration mode; this does not establish an assigned server, name resolution or Internet reachability.",
+    "msg.dns_config.auto_empty": "Readback confirms automatic IPv4 DNS source and registration mode, but no servers were read. DNS and Internet reachability were not verified.",
+    "msg.dns_config.static_confirmed": "Readback confirms static IPv4 DNS source, exact server order and intended reported registration mode; name resolution and Internet reachability were not verified.",
+    "msg.dns_config.mismatch": "Readback of IPv4 DNS mode or server order does not match the target. Configuration may have changed; keep the backup. DNS rollback may refuse this item if registration differs or cannot be confirmed; consult IT if blocked.",
     "msg.dns_config.command_static": "Static IPv4 DNS configuration command completed; see the verification result.",
     "msg.dns_config.command_auto": "Automatic IPv4 DNS configuration command completed; see the verification result.",
     "metric.ipv4_address_state": "First IPv4 address state on selected adapter",

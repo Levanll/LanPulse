@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass
 from typing import Any, Sequence
 
@@ -17,6 +18,7 @@ from ..models import ActionState, ActionResult, ChangePreview
 from ..i18n import t
 from .base import (
     BaseAction,
+    _DNS_REGISTRATION_MODES,
     netsh_dns_dhcp,
     netsh_dns_static,
     read_dns_config,
@@ -47,15 +49,6 @@ def _validate_servers(servers: Sequence[str]) -> list[str]:
     return cleaned
 
 
-def _dns_snapshot(ctx: Any, alias: str) -> tuple[list[str], bool]:
-    """带缓存的 DNS 现状读取（preview 与 backup 共用，避免重复调 netsh）。"""
-    cached = getattr(ctx, "cached", None)
-    snapshot = (cached(f"repair:dns:{alias}", lambda: read_dns_config(alias, strict_source=True))
-                if callable(cached) else read_dns_config(alias, strict_source=True))
-    if not snapshot[0] and not snapshot[1]:
-        raise RuntimeError("无法确认原 DNS 模式和地址，拒绝修改")
-    return snapshot
-
 
 def _format_servers(servers: Sequence[str], was_dhcp: bool) -> str:
     if not servers:
@@ -73,7 +66,7 @@ class _DnsTarget:
     @classmethod
     def from_adapter(cls, adapter: pw.AdapterInfo) -> "_DnsTarget":
         if (type(adapter.interface_guid) is not str or not adapter.interface_guid.strip()
-                or type(adapter.if_index) is not int or adapter.if_index <= 0
+                or type(adapter.if_index) is not int or not 0 < adapter.if_index <= 0xffffffff
                 or type(adapter.name) is not str or not adapter.name.strip()
                 or any(c in adapter.name for c in ('"', "\r", "\n"))
                 or adapter.is_virtual is not False):
@@ -115,69 +108,142 @@ def _resolve_dns_backup_target(guid: str) -> _DnsTarget:
         raise RuntimeError(t("msg.dns_config.target_unconfirmed")) from None
 
 
+_REGISTRATION_PS = r"""
+function Project-DnsRegistration($rows,$index,$alias) {
+    if ($rows.Count -ne 1) { throw 'Unconfirmed DNS registration' }
+    $row=$rows[0]
+    if ($row -isnot [Microsoft.Management.Infrastructure.CimInstance] -or
+        $row.CimSystemProperties.ClassName -ine 'MSFT_DNSClient' -or
+        ([string]$row.CimSystemProperties.Namespace).Replace('\','/') -ine 'root/StandardCimv2') {
+        throw 'Unconfirmed DNS registration'
+    }
+    $i=$row.CimInstanceProperties['InterfaceIndex']
+    $a=$row.CimInstanceProperties['InterfaceAlias']
+    $r=$row.CimInstanceProperties['RegisterThisConnectionsAddress']
+    $s=$row.CimInstanceProperties['UseSuffixWhenRegistering']
+    if ($null -eq $i -or $i.CimType -ne [Microsoft.Management.Infrastructure.CimType]::UInt32 -or
+        $i.Value -isnot [uint32] -or $i.Value -ne $index -or
+        $null -eq $a -or $a.CimType -ne [Microsoft.Management.Infrastructure.CimType]::String -or
+        $a.Value -isnot [string] -or $a.Value -cne $alias -or
+        $null -eq $r -or $r.CimType -ne [Microsoft.Management.Infrastructure.CimType]::Boolean -or
+        $r.Value -isnot [bool] -or
+        $null -eq $s -or $s.CimType -ne [Microsoft.Management.Infrastructure.CimType]::Boolean -or
+        $s.Value -isnot [bool]) { throw 'Unconfirmed DNS registration' }
+    # An independent suffix flag enabled while registration is disabled cannot
+    # be represented without changing a flag by the three netsh modes.
+    if (-not $r.Value -and $s.Value) { throw 'Unrepresentable DNS registration' }
+    $mode=if (-not $r.Value) { 'none' } elseif ($s.Value) { 'both' } else { 'primary' }
+    [pscustomobject]@{mode=$mode}
+}
+"""
+
+
+def _read_registration_mode(target: _DnsTarget) -> str:
+    if type(target.index) is not int or not 0 < target.index <= 0xffffffff:
+        raise RuntimeError(t("msg.dns_config.registration_unconfirmed"))
+    try:
+        encoded = base64.b64encode(target.alias.encode("utf-8")).decode("ascii")
+        script = ("& { $ErrorActionPreference='Stop'\n" + _REGISTRATION_PS
+                  + f"\n$index=[uint32]{target.index};"
+                  + f"$alias=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}'));"
+                  + "$rows=@(Get-DnsClient -InterfaceIndex $index -ErrorAction Stop | Select-Object -First 2);"
+                  + "Project-DnsRegistration $rows $index $alias }")
+        raw = pw.run_ps_json(script, timeout=5.0, require_output=True)
+        if (type(raw) is dict and set(raw) == {"mode"}
+                and type(raw["mode"]) is str and raw["mode"] in _DNS_REGISTRATION_MODES):
+            return raw["mode"]
+    except Exception:
+        pass
+    raise RuntimeError(t("msg.dns_config.registration_unconfirmed"))
+
+
+def _read_bound_registration(target: _DnsTarget) -> str:
+    if not _confirm_current_target(target):
+        raise RuntimeError(t("msg.dns_config.target_unconfirmed"))
+    mode = _read_registration_mode(target)
+    if not _confirm_current_target(target):
+        raise RuntimeError(t("msg.dns_config.target_unconfirmed"))
+    return mode
+
+
+@dataclass(frozen=True)
+class _DnsSnapshot:
+    servers: tuple[str, ...]
+    dhcp: bool
+    registration_mode: str
+
+
+def _read_bound_dns_snapshot(target: _DnsTarget) -> _DnsSnapshot:
+    if not _confirm_current_target(target):
+        raise RuntimeError(t("msg.dns_config.target_unconfirmed"))
+    servers, dhcp = read_dns_config(target.alias, strict_source=True, reject_duplicates=True)
+    if (type(servers) is not list or any(type(v) is not str or not pw.is_valid_ipv4(v) for v in servers)
+            or len(set(servers)) != len(servers) or type(dhcp) is not bool or (not dhcp and not servers)):
+        raise RuntimeError(t("msg.dns_config.verify_unconfirmed"))
+    mode = _read_registration_mode(target)
+    if not _confirm_current_target(target):
+        raise RuntimeError(t("msg.dns_config.target_unconfirmed"))
+    return _DnsSnapshot(tuple(servers), dhcp, mode)
+
+
 class _TargetedDnsAction(BaseAction):
     def __init__(self) -> None:
         self._backup_target: _DnsTarget | None = None
+        self._backup_snapshot: _DnsSnapshot | None = None
         self._command_succeeded = False
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
         self._backup_target = None
+        self._backup_snapshot = None
         self._command_succeeded = False
         primary = require_primary(ctx)
         target = _DnsTarget.from_adapter(primary)
-        servers, was_dhcp = _dns_snapshot(ctx, primary.name)
+        snap = _read_bound_dns_snapshot(target)
         key = f"dns:{primary.interface_guid}"
         store.capture_state(
             session, key=key, kind="dns", label=f"{primary.name} 的 DNS 配置",
             payload={"interface_guid": primary.interface_guid,
                      "interface_index": primary.if_index, "alias": primary.name,
-                     "servers": servers, "was_dhcp": was_dhcp},
+                     "servers": list(snap.servers), "was_dhcp": snap.dhcp,
+                     "registration_mode": snap.registration_mode},
         )
         self._backup_target = target
+        self._backup_snapshot = snap
         return [key]
 
-    def _prepare_apply(self, ctx: Any) -> _DnsTarget:
+    def _prepare_apply(self, ctx: Any) -> tuple[_DnsTarget, str]:
         self._command_succeeded = False
         target = self._backup_target
-        if (target is None or _DnsTarget.from_adapter(require_primary(ctx)) != target
-                or not _confirm_current_target(target)):
+        snap = self._backup_snapshot
+        if target is None or snap is None or _DnsTarget.from_adapter(require_primary(ctx)) != target:
             raise RuntimeError(t("msg.dns_config.target_unconfirmed"))
-        return target
+        # Re-read all captured fields directly, never from a cached preview.
+        if _read_bound_dns_snapshot(target) != snap:
+            raise RuntimeError(t("msg.dns_config.changed_since_backup"))
+        return target, snap.registration_mode
 
     def _verify_config(self, expected: list[str] | None) -> tuple[bool, str]:
         target = self._backup_target
-        if target is None or not self._command_succeeded:
+        snapshot = self._backup_snapshot
+        if target is None or snapshot is None or not self._command_succeeded:
             return False, t("msg.dns_config.verify_unconfirmed")
-        return _verify_dns_target(target, expected)
+        return _verify_dns_target(target, expected, snapshot.registration_mode)
 
 
-def _verify_dns_target(target: _DnsTarget, expected: list[str] | None) -> tuple[bool, str]:
-    """Strict readback after an existing DNS setter completes, not reachability."""
-    # Preserve one short retry for an explicitly recognized static mismatch.
-    # Never retry a failed identity/read/parse or reassign to a different adapter.
-    for attempt in range(2 if expected is not None else 1):
-        if not _confirm_current_target(target):
-            return False, t("msg.dns_config.target_unconfirmed")
-        try:
-            servers, dhcp = read_dns_config(target.alias, strict_source=True, reject_duplicates=True)
-        except Exception:
-            return False, t("msg.dns_config.verify_unconfirmed")
-        if (type(servers) is not list or any(type(v) is not str or not pw.is_valid_ipv4(v) for v in servers)
-                or len(set(servers)) != len(servers) or type(dhcp) is not bool):
-            return False, t("msg.dns_config.verify_unconfirmed")
-        matched = dhcp is True if expected is None else dhcp is False and servers == expected
-        if matched:
-            # Bracket a successful read with identity observations; non-atomic.
-            if not _confirm_current_target(target):
-                return False, t("msg.dns_config.target_unconfirmed")
-            if expected is None:
-                return True, t("msg.dns_config.auto_confirmed" if servers else "msg.dns_config.auto_empty")
-            return True, t("msg.dns_config.static_confirmed")
-        if expected is not None and attempt == 0:
-            import time
-
-            time.sleep(1.0)
-    return False, t("msg.dns_config.mismatch")
+def _verify_dns_target(target: _DnsTarget, expected: list[str] | None, registration_mode: str) -> tuple[bool, str]:
+    """Single point-in-time local readback; never repair or retry a mismatch."""
+    try:
+        snap = _read_bound_dns_snapshot(target)
+    except Exception:
+        return False, t("msg.dns_config.verify_unconfirmed")
+    if snap.registration_mode != registration_mode:
+        return False, t("msg.dns_config.registration_mismatch")
+    matched = snap.dhcp is True if expected is None else snap.dhcp is False and snap.servers == tuple(expected)
+    if not matched:
+        return False, t("msg.dns_config.mismatch")
+    if expected is None:
+        return True, t("msg.dns_config.auto_confirmed" if snap.servers else "msg.dns_config.auto_empty")
+    return True, t("msg.dns_config.static_confirmed")
 
 
 # --------------------------------------------------------------------------- #
@@ -272,19 +338,20 @@ class DnsSetPublicAction(_TargetedDnsAction):
 
     def preview(self, ctx: Any) -> ChangePreview:
         primary = require_primary(ctx)
-        current, was_dhcp = _dns_snapshot(ctx, primary.name)
+        snap = _read_bound_dns_snapshot(_DnsTarget.from_adapter(primary))
+        current, was_dhcp = snap.servers, snap.dhcp
         return ChangePreview(
             target=f"{primary.name} / DNS 服务器",
             before=_format_servers(current, was_dhcp),
             after="、".join(self.servers) + "（手动配置，静态）",
-            note="原 DNS 配置会完整备份，可在备份页一键还原；IPv6 DNS 不受影响",
+            note=t("preview.dns_config.registration_preserved"),
         )
 
     def apply(self, ctx: Any) -> ActionResult:
-        target = self._prepare_apply(ctx)
+        target, mode = self._prepare_apply(ctx)
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        out = netsh_dns_static(target.alias, self.servers)
+        out = netsh_dns_static(target.alias, self.servers, registration_mode=mode)
         self._command_succeeded = True
         result.finished_at = pw.now()
         result.message = t("msg.dns_config.command_static")
@@ -320,20 +387,21 @@ class DnsRestoreDhcpAction(_TargetedDnsAction):
 
     def preview(self, ctx: Any) -> ChangePreview:
         primary = require_primary(ctx)
-        current, was_dhcp = _dns_snapshot(ctx, primary.name)
+        snap = _read_bound_dns_snapshot(_DnsTarget.from_adapter(primary))
+        current, was_dhcp = snap.servers, snap.dhcp
         after = "自动获取（沿用 DHCP 下发的 DNS）" if was_dhcp else "自动获取（改为由 DHCP 下发）"
         return ChangePreview(
             target=f"{primary.name} / DNS 服务器",
             before=_format_servers(current, was_dhcp),
-            after=after + "，DNS 后缀按 DHCP 选项注册",
-            note="原 DNS 配置会完整备份；若当前已是自动获取，执行后无变化",
+            after=after,
+            note=t("preview.dns_config.registration_preserved"),
         )
 
     def apply(self, ctx: Any) -> ActionResult:
-        target = self._prepare_apply(ctx)
+        target, mode = self._prepare_apply(ctx)
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        out = netsh_dns_dhcp(target.alias)
+        out = netsh_dns_dhcp(target.alias, registration_mode=mode)
         self._command_succeeded = True
         result.finished_at = pw.now()
         result.message = t("msg.dns_config.command_auto")
