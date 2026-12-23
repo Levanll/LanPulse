@@ -51,7 +51,7 @@ from app.ui.pages.dashboard import DashboardPage
 from app.ui.pages.diagnose import DiagnosePage
 from app.ui.pages.dns import DnsPage
 from app.ui.pages.hosts import HostsPage
-from app.ui.pages.repair import RepairPage, confirm_repair_actions
+from app.ui.pages.repair import RepairPage, confirm_repair_actions, requires_recovery_ack
 from app.ui.pages.report import ReportPage
 from app.ui.pages.scenario import ScenarioPage
 from core.rootcause import analyze, grade, health_score
@@ -1069,7 +1069,7 @@ class MainWindow(QMainWindow):
             if len(reviewed[1]) > 20:
                 lines += " …"
             detail_note = t("hosts.cleanup.confirm_reviewed", n=len(reviewed[1]), lines=lines)
-        if confirm and not confirm_repair_actions(
+        if (confirm or requires_recovery_ack(ids)) and not confirm_repair_actions(
             self,
             ids,
             backup_root=str(self.state.store.root),

@@ -340,8 +340,11 @@ CATALOG: dict[str, str] = {
     "page.repair.confirm_head": "{n} fix(es) will be applied:",
     "page.repair.confirm_item": "  • [{risk}] {title}",
     "page.repair.confirm_backup": "A backup session is created beforehand (location: {path}).",
-    "page.repair.confirm_high": "Note: {n} of them are high-risk and may need a reboot "
-                                "to take full effect.",
+    "page.repair.confirm_high": "Warning: {n} high-risk action(s) may require a restart or overwrite custom settings.",
+    "page.repair.confirm_high_ack": "I understand the high-risk actions and their effects.",
+    "page.repair.confirm_stack_reset": "Resets TCP/IP settings and the Winsock catalog; custom settings may be lost and third-party network software may need recovery. Restart is required for full effect. LanPulse can only attempt to restore saved registry settings before restart; this is not a full system backup or a guarantee of recovery.",
+    "page.repair.confirm_recovery_access": "Network access may be lost, including remote control, VPN or file transfers. Save work first. Continue only if you have local physical access or an independent recovery path that does not rely on this connection. On a managed PC consult IT before proceeding.",
+    "page.repair.confirm_recovery_ack": "I understand the risks and have independent recovery access.",
     "page.repair.confirm_ask": "Continue?",
     "page.repair.confirm_title": "Confirm applying fixes",
 

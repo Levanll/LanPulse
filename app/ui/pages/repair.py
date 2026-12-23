@@ -13,8 +13,9 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QCheckBox, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton,
-    QScrollArea, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel,
+    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
+    QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from core.action_ids import ACTIONS, ActionMeta
@@ -61,8 +62,119 @@ def extract_best_mtu(report: Any) -> int | None:
     return None
 
 
+_STACK_RESET_IDS = frozenset(("tcp.reset_stack", "adapter.reset_stack"))
+_RECOVERY_IDS = _STACK_RESET_IDS | {"adapter.renew_dhcp"}
+
+
+def requires_recovery_ack(ids: list[str]) -> bool:
+    """UI-only readiness gate for the three existing disruptive actions."""
+    return not _RECOVERY_IDS.isdisjoint(ids)
+
+
+class _AckLabel(QLabel):
+    """Wrapping visible text for a native, keyboard-accessible check box."""
+
+    def __init__(self, text: str, checkbox: QCheckBox, parent: QWidget) -> None:
+        super().__init__(text, parent)
+        self._checkbox = checkbox
+        self._left_pressed = False
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setWordWrap(True)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setBuddy(checkbox)
+
+    def mousePressEvent(self, event) -> None:
+        self._left_pressed = event.button() == Qt.MouseButton.LeftButton
+        if self._left_pressed:
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        pressed = self._left_pressed
+        self._left_pressed = False
+        if (pressed and event.button() == Qt.MouseButton.LeftButton
+                and self.rect().contains(event.position().toPoint())
+                and self._checkbox.isEnabled()):
+            self._checkbox.setFocus(Qt.FocusReason.MouseFocusReason)
+            self._checkbox.click()
+            event.accept()
+        else:
+            super().mouseReleaseEvent(event)
+
+
+class RepairConfirmationDialog(QDialog):
+    """Scrollable confirmation with acknowledgement and Cancel always outside the body."""
+
+    def __init__(self, parent: QWidget | None, text: str, *, recovery: bool, high_ack: bool) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(t("page.repair.confirm_title"))
+        self.setModal(True)
+        layout = QVBoxLayout(self)
+        self.body = QPlainTextEdit(self)
+        self.body.setReadOnly(True)
+        self.body.setTabChangesFocus(True)
+        self.body.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self.body.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self.body.setPlainText(text)
+        self.body.setAccessibleName(t("page.repair.confirm_title"))
+        layout.addWidget(self.body, 1)
+        self._ack_labels: dict[QCheckBox, QLabel] = {}
+        self.recovery_ack = self._add_ack(layout, "page.repair.confirm_recovery_ack") if recovery else None
+        self.high_ack = self._add_ack(layout, "page.repair.confirm_high_ack") if high_ack else None
+        self._acks = tuple(cb for cb in (self.recovery_ack, self.high_ack) if cb is not None)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Yes | QDialogButtonBox.StandardButton.No, parent=self)
+        self.yes_btn = buttons.button(QDialogButtonBox.StandardButton.Yes)
+        self.no_btn = buttons.button(QDialogButtonBox.StandardButton.No)
+        self.yes_btn.setText(t("btn.confirm_execute"))
+        self.no_btn.setText(t("btn.no"))
+        self.yes_btn.setAutoDefault(False)
+        self.no_btn.setAutoDefault(True)
+        self.no_btn.setDefault(True)
+        self.yes_btn.clicked.connect(self._accept_if_ready)
+        self.no_btn.clicked.connect(self.reject)
+        for cb in self._acks:
+            cb.toggled.connect(self._update_ready)
+        self._update_ready()
+        layout.addWidget(buttons)
+        chain = (self.body, *self._acks, self.yes_btn, self.no_btn)
+        for first, second in zip(chain, chain[1:]):
+            self.setTabOrder(first, second)
+        screen = parent.screen() if parent is not None else QApplication.primaryScreen()
+        if screen is not None:
+            available = screen.availableGeometry()
+            self.resize(min(700, max(300, available.width() - 64)),
+                        min(620, max(260, available.height() - 80)))
+        else:
+            self.resize(700, 620)
+        self.no_btn.setFocus()
+
+    def _add_ack(self, layout: QVBoxLayout, key: str) -> QCheckBox:
+        text = t(key)
+        cb = QCheckBox(self)
+        cb.setAccessibleName(text)
+        cb.setChecked(False)
+        label = _AckLabel(text, cb, self)
+        row = QHBoxLayout()
+        row.addWidget(cb, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(label, 1)
+        layout.addLayout(row)
+        self._ack_labels[cb] = label
+        return cb
+
+    def ready(self) -> bool:
+        return all(cb.isChecked() for cb in self._acks)
+
+    def _update_ready(self) -> None:
+        self.yes_btn.setEnabled(self.ready())
+
+    def _accept_if_ready(self) -> None:
+        if self.ready():
+            self.accept()
+
+
 def confirm_repair_actions(
-    parent: QWidget,
+    parent: QWidget | None,
     ids: list[str],
     *,
     backup_root: str,
@@ -71,10 +183,11 @@ def confirm_repair_actions(
 ) -> bool:
     """统一的修复前二次确认对话框（含高危操作强制额外勾选）。"""
     high = [i for i in ids if action_meta_safe(i).risk is RiskLevel.HIGH]
-    lines = [f"即将执行 {len(ids)} 项修复：", ""]
+    recovery = requires_recovery_ack(ids)
+    lines = [t("page.repair.confirm_head", n=len(ids)), ""]
     for i in ids:
         m = localized_meta(action_meta_safe(i))
-        lines.append(f"  • [{risk_label(m.risk.value)}] {m.title}")
+        lines.append(t("page.repair.confirm_item", risk=risk_label(m.risk.value), title=m.title))
     if "dns.flush_cache" in ids:
         lines.append(t("page.repair.confirm_dns_flush"))
     if "dns.set_public" in ids:
@@ -84,38 +197,26 @@ def confirm_repair_actions(
         lines.append(t("backup.confirm_dns_registration"))
     if "adapter.renew_dhcp" in ids:
         lines.append(localized_meta(action_meta_safe("adapter.renew_dhcp")).description)
-    if any(action_meta_safe(aid).needs_restart for aid in ids):
-        lines.append("协议栈重置只能在重启前尝试恢复备份，重启后无法撤销。")
+    if not _STACK_RESET_IDS.isdisjoint(ids):
+        lines.append(t("page.repair.confirm_stack_reset"))
+    if recovery:
+        lines.append("")
+        lines.append(t("page.repair.confirm_recovery_access"))
     if detail_note:
         lines.append("")
         lines.append(detail_note)
     lines.append("")
-    lines.append(f"执行前会自动创建备份会话（位置：{backup_root}）。")
+    lines.append(t("page.repair.confirm_backup", path=backup_root))
     if high:
         lines.append("")
-        lines.append(
-            f"注意：其中 {len(high)} 项为高风险操作，可能需要重启计算机或会覆盖自定义配置。"
-        )
+        lines.append(t("page.repair.confirm_high", n=len(high)))
     lines.append("")
-    lines.append("是否继续？")
+    lines.append(t("page.repair.confirm_ask"))
 
-    box = QMessageBox(parent)
-    box.setWindowTitle("确认执行修复")
-    box.setIcon(QMessageBox.Icon.Warning if high else QMessageBox.Icon.Question)
-    box.setText("\n".join(lines))
-    box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-    yes_btn = box.button(QMessageBox.StandardButton.Yes)
-    no_btn = box.button(QMessageBox.StandardButton.No)
-    yes_btn.setText("确认执行")
-    no_btn.setText("取消")
-    box.setDefaultButton(QMessageBox.StandardButton.No)
-    if high and extra_confirm_high_risk:
-        cb = QCheckBox("我已了解高风险操作的影响（可能需要重启或会覆盖自定义配置）")
-        cb.setChecked(False)
-        box.setCheckBox(cb)
-        yes_btn.setEnabled(False)
-        cb.toggled.connect(yes_btn.setEnabled)
-    return box.exec() == QMessageBox.StandardButton.Yes
+    dialog = RepairConfirmationDialog(parent, "\n".join(lines), recovery=recovery,
+                                      high_ack=bool(high and extra_confirm_high_risk))
+    accepted = dialog.exec() == QDialog.DialogCode.Accepted
+    return accepted and dialog.ready()
 
 
 def localized_meta(meta: ActionMeta) -> ActionMeta:

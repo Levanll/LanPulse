@@ -75,7 +75,8 @@ def click_flush(f):
 @pytest.mark.parametrize("report_mode", ["none", "fresh", "historical"])
 def test_real_standalone_entry_fixed_action_report_independent(window_fixture, monkeypatch, report_mode):
     from PySide6.QtTest import QSignalSpy
-    from PySide6.QtWidgets import QMessageBox
+    from PySide6.QtWidgets import QDialog
+    from app.ui.pages.repair import RepairConfirmationDialog
     f = window_fixture
     w, state = f.window, f.state
     old = None if report_mode == "none" else DiagnosticReport(host="SYNTHETIC")
@@ -88,11 +89,12 @@ def test_real_standalone_entry_fixed_action_report_independent(window_fixture, m
     w.dns_page._select_plan("overseas")
     calls = []
     def accept(box):
-        calls.append(box.text())
-        assert box.defaultButton() == box.button(QMessageBox.StandardButton.No)
-        assert i18n.t("page.repair.confirm_dns_flush") in box.text()
-        return QMessageBox.StandardButton.Yes
-    monkeypatch.setattr(QMessageBox, "exec", accept)
+        calls.append(box.body.toPlainText())
+        assert box.no_btn.isDefault()
+        assert box.recovery_ack is None
+        assert i18n.t("page.repair.confirm_dns_flush") in box.body.toPlainText()
+        return QDialog.DialogCode.Accepted
+    monkeypatch.setattr(RepairConfirmationDialog, "exec", accept)
 
     def flush(argv, *, timeout):
         assert argv == ["ipconfig", "/flushdns"] and timeout == 15
