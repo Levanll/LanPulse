@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from core.backup import BackupSession, rollback_confirmation_fingerprint
 from core.i18n import t
+from core.firewall_repair_evidence import FIREWALL_SNAPSHOT_KEY, PROFILE_IDS, snapshot_profiles
 from app.ui.theme import T, mono_font, ui_font
 from app.ui.widgets import Panel
 
@@ -260,6 +261,11 @@ class BackupPage(QWidget):
         if self._rollback_confirming or session is None or not session.items:
             return
         try:
+            _firewall_restore_warning(session)
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            QMessageBox.warning(self, t("backup.confirm_title"), t("repair.firewall.snapshot_unconfirmed"))
+            return
+        try:
             fingerprint = rollback_confirmation_fingerprint(session)
         except (AttributeError, TypeError, ValueError, OverflowError):
             QMessageBox.warning(self, t("backup.confirm_title"), t("backup.confirm_changed"))
@@ -296,7 +302,20 @@ class BackupPage(QWidget):
 
 
 
+def _firewall_restore_warning(session: BackupSession) -> str:
+    off = set()
+    for item in session.items:
+        if item.kind == "firewall" or item.key == FIREWALL_SNAPSHOT_KEY:
+            profiles = snapshot_profiles(item.kind, item.key, item.payload)
+            off.update(key for key, value in profiles.items() if value == "OFF")
+    if not off:
+        return ""
+    labels = t("sep.list").join(t("profile." + key) for key in PROFILE_IDS if key in off)
+    return t("backup.confirm_firewall_off", profiles=labels)
+
+
 def _confirm_session_rollback(parent: QWidget, session: BackupSession) -> bool:
+    firewall_warning = _firewall_restore_warning(session)
     dialog = QDialog(parent)
     dialog.setWindowTitle(t("backup.confirm_title"))
     layout = QVBoxLayout(dialog)
@@ -315,6 +334,8 @@ def _confirm_session_rollback(parent: QWidget, session: BackupSession) -> bool:
     detail.setPlainText("\n".join(f"{idx}. {item.label}" for idx, item in enumerate(session.items, 1)))
     layout.addWidget(detail, 1)
     warning = t("backup.confirm_tail")
+    if firewall_warning:
+        warning = firewall_warning + "\n" + warning
     if any(i.kind == "dns" for i in session.items):
         warning = t("backup.confirm_dns_registration") + "\n" + warning
     if any(i.payload.get("created_file") for i in session.items):
