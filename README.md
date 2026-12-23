@@ -45,8 +45,8 @@ LanPulse 是一款 Windows 上的网络诊断与修复工具：打开就自动�
 
 | 产物 | 适用 |
 |---|---|
-| `LanPulse-1.7.17-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
-| `LanPulse-1.7.17-win64-portable.zip` | 绿色版，解压即用，无需安装 |
+| `LanPulse-1.7.18-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
+| `LanPulse-1.7.18-win64-portable.zip` | 绿色版，解压即用，无需安装 |
 
 安装或解压前，从**同一版本的官方 Release** 下载 `SHA256SUMS.txt`。在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath ".\文件名"`（把文件名替换为实际下载的 EXE 或 ZIP 名称），对照校验文件中同名条目。校验缺失或不匹配就不要使用。
 
