@@ -3,6 +3,7 @@
 > 面向：接手继续开发的新会话
 > 2026-12-22 新路线（当前开发候选）：从实际用户网络故障和同类工具出发。微软 NCSI 文档说明系统报告的连接状态可能与实际连通性不同；新增 Windows 显示未联网场景，将本地系统状态与独立探测分开显示，不据此改变评分或自动修复。后续优先评估间歇断网时间线及用户指定目标的分层诊断。当前实际发布状态始终以 GitHub 最新正式版为准。
 > 2026-12-22：v1.7.1 已发布，含只读本机近期 Wi-Fi 连接记录摘要。下一候选仅在用户手动请求且允许联网探测时，对单个完整 ASCII 主机名使用系统名称解析；不直接连接网站，不更改设置、不保存域名或地址、不改变报告或评分。系统解析可能使用 HOSTS 或缓存，浏览器安全 DNS/代理可能走不同路径；等待超时不证明 DNS 故障。合成测试验证限时等待、单个未结束系统请求、取消与迟到结果隔离，真实 Windows 系统解析行为未实测。
+> 2026-12-24 候选：新增显式本机 System 日志经典 Tcpip 来源事件 4199 的匿名地址冲突提示计数，针对间歇断网、地址冲突提示或 DHCP 获取异常。固定本地 EventLogQuery（严格来源及渠道大小写、Int32 事件 ID、DateTime 时间），读取开始时单一 UTC 过去 24 小时，0–不足1／1–不足6／6–24 小时（含24），拒绝未来、超范围、未指定或歧义/无效本地民用时间；逆日志顺序 BatchSize=1、前200条加验证哨兵、5秒时限，缺失/禁用/不可用/格式异常/空/超限区分。只读事件元数据，不读取正文、属性、事件记录 ID 或 IP/MAC/设备标识，不联网探测、写配置、自动评分或修复、不持久化。该狭义来源/事件匹配不证明当前存在重复地址、IP 协议族、网卡、掉线原因或可达性；DAD 与 ARP 探测交互也可能产生冲突提示，空结果不证明无冲突或所有客户端支持此来源。核对预期自动/手动 IP，必要时咨询路由器管理员或 IT 核对 DHCP 保留/排除范围，不关闭 DAD 或 IPv6、强制静态地址或重置网络。显式读取/停止丢弃/清除及独立只读滚动详情，合成 PowerShell parser/时间边界与记录、严格 JSON、双语 Qt 生命周期测试；未读取真实 Windows 日志，未验证各客户端兼容性。依据：[微软事件4199说明](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/event-4199-windows-client-cannot-get-ip-address-dhcp-server)、[Windows Event Log 查询](https://learn.microsoft.com/en-us/windows/win32/wes/consuming-events)。
 > 2026-12-23：手动静态 IPv4 DNS 与恢复自动获取、DNS 备份回滚的提示补充加密 DNS 边界。仅原 IPv4 来源、适用的顺序地址及已确认注册模式被备份/读回，DoH/DoT 模板、自动升级/回退及策略不在备份范围，回滚不确认此前加密设置恢复，读回不证明实际加密流量。更换地址可能影响可用加密方式，不推断特定 setter 必然修改加密配置；必须使用加密 DNS 时取消并核对预期连接/咨询 IT，不关闭加密或启用未加密回退。独立缓存清理不受此提示影响；无新增命令、查询、探测、备份字段、修复逻辑或评分。回滚窗口保留独立完整项目列表，并将完整警告放入独立有标题、可滚动的只读区，默认取消按钮不变，避免窄窗/大字体裁切。合成双语 Qt 确认及回滚窗口测试、较大字体滚动及旧计划测试，不执行真实设置或验证加密传输。依据：[netsh DNS 客户端](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-dnsclient)、[DoH 客户端配置](https://learn.microsoft.com/en-us/windows-server/networking/dns/doh-client-support)。
 > 2026-12-23：新增显式本机 DoH（DNS over HTTPS）目录与接口 DNS 配置关联摘要，用于 Windows 与浏览器 DNS 表现不同的排查。顺序非原子固定本机 Get-DnsClientDohServerAddress 前 256 条+超限哨兵、Get-DnsClientServerAddress 前 128 条+哨兵，共用一个 PowerShell 进程 5 秒时限；真实 MSFT_DNSClientDohServerAddress / MSFT_DNSClientServerAddress CIM 行、Root/StandardCimv2 命名空间，仅严格 String ServerAddress、Boolean AutoUpgrade/AllowFallbackToUdp 和 StringArray ServerAddresses，字段错误分别未知，超 16 项数组整条排除。字面严格四段规范 IPv4 或 ASCII 十六进制冒号 IPv6，TryParse 类型/字节，排除非规范、作用域标记、链路本地、映射、点分嵌入及不支持的地址形式；进程内去重和字节键从不序列化。目录地址记录无效、读取失败或超限时不继续读取接口配置，仅返回未确认状态，不把未读取结果当作零；目录重复键即使标志相同也不明确。有效配置出现次数/额外重复项/不同键和八种结果闭合；接口记录/数组超限、无效只代表已检查子集。 目录可能预置未用项、接口配置可能返回断开及虚拟接口，匹配并不确认当前连接使用该服务器；有目录重复时严格校验封装不允许将所有目录不同键计为唯一标志匹配。唯一匹配目录键的自动升级是才解释回退是/否/未知，自动升级否不解释回退，未知独立；目录无匹配不证明禁用 DoH 或明文、标志不证明实际解析器、流量、传输、应用/接口/浏览器/VPN/NRPT 路径或生效策略。另在 Windows 网络/以太网或 Wi-Fi 的 DNS 服务器分配和浏览器安全 DNS 核对预期连接；受管理电脑咨询 IT，不关闭加密 DNS 或启用未加密回退。显式读/停止/清除/只读弹窗，无目标地址/模板/网卡身份展示或持久化、无 DNS 查询、联网探测、写配置、评分或修复。合成真实类型 CIM、PowerShell parser、模拟完整固定命令、严格计数/JSON 和双语 Qt 窄窗生命周期测试，未查询真实提供程序，未验收客户端兼容性或实际 DNS 传输。依据：[Get-DnsClientDohServerAddress](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientdohserveraddress)、[DoH 类、标志](https://github.com/MicrosoftDocs/windows-powershell-docs/blob/main/docset/winserver2025-ps/DnsClient/Set-DnsClientDohServerAddress.md)、[接口 DNS 类](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/dnsclientcimprov/msft-dnsclientserveraddress)、[DoH 客户端与策略](https://learn.microsoft.com/en-us/windows-server/networking/dns/doh-client-support)。
 > 2026-12-23：新增本机物理有线网卡接收/发送链路速率只读摘要，针对有线速度偏慢。一次固定本机 Get-NetAdapter -Physical -ErrorAction Stop（5 秒时限），前 64 条记录加一条识别超限；真实 MSFT_NetAdapter / Root/StandardCimv2 CIM 行仅接受 HardwareInterface/Virtual 严格布尔、NdisPhysicalMedium UInt32=14（802.3），0/19/无映射介质未知，明确其他介质排除；MediaConnectState UInt32=1/2 分辨已连接/未连接，其他或错误未知。仅明确硬件非虚拟有线已连接的记录独立接收/发送 UInt64 正值且排除 MaxValue 未知哨兵，精确整数换算 Mbit/s，不猜双工或零速率；记录数闭合、匿名两速率配对和未知/无效/排除/超限，非唯一网卡数或同一网卡跨次匹配。仅驱动报告值，不代表实际吞吐量、网线质量、ISP 网速、当前应用路径、故障或互联网可达性；100 Mbit/s 或收发速率不同可能符合设备预期，另行在 Windows 以太网设置核实所需网卡；若低于预期，检查正常网线和支持该速率端口，受管理电脑咨询 IT，不强制速率/双工或修改电源配置。不显示或保存身份、地址、名称、不持久化、不探测/更改配置或评分/修复。显式启动停止清除及独立可滚动只读弹窗，合成真实类型 CIM 行、PowerShell parser、模拟固定命令、严格 JSON 和双语 Qt 生命周期/窄窗测试；不查询真实提供程序，未验证客户端兼容性。依据：[MSFT_NetAdapter](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/hh968170%28v%3Dvs.85%29)、[Get-NetAdapter](https://learn.microsoft.com/en-us/powershell/module/netadapter/get-netadapter)、[NDIS 链路速率（ULONG64/-1 未知）](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddndis/ns-ntddndis-_ndis_link_speed)、[NDIS 端口状态](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddndis/ns-ntddndis-_ndis_port_state)。
@@ -94,7 +95,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2121 条双语文案 / 1002 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2143 条双语文案 / 1008 项测试。
 
 ---
 
@@ -108,7 +109,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1002 项）
+# 全量测试（1008 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -169,11 +170,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 2121 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 2143 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1002 项
+├── tests/                     1008 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -285,7 +286,7 @@ checks（测量） → rootcause（解释） → repair（动作） → backup�
 | 15 个修复动作 | 已实现，**8 个**做过真实闭环 |
 | 备份回滚 | 已实现，含 ADS 路径修复 |
 | 跨区域自适应 | 12 套剖面，设置页显示识别依据 |
-| 中英双语 | 2121 条，key 集合完全一致 |
+| 中英双语 | 2143 条，key 集合完全一致 |
 | 报告导出 | HTML / JSON / TXT |
 | CI + Release 工作流 | 四道门禁已强制，失败即阻断发布 |
 | GitHub 发布 | v1.1.0 / v1.2.0 / v1.2.1 / v1.2.2 / v1.3.0 / v1.3.1 / v1.3.2 均已发布 |
@@ -384,7 +385,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1002 项 |
+| 单元 | `pytest tests -q` | 1008 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |

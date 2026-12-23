@@ -36,6 +36,7 @@ from core.network_profile_hint import ProfileSnapshot, ProfileCategory, validate
 from core.smb_client_policy import SmbClientPolicy, valid_result as valid_smb_policy, display_lines as smb_policy_lines
 from core.protocol_bindings import BindingSnapshot, valid_result as valid_binding_snapshot, display_lines as binding_lines, status_key as binding_status_key
 from core.wired_link_rates import WiredSnapshot, valid_result as valid_wired_snapshot, display_lines as wired_lines, status_key as wired_status_key
+from core.tcpip_conflict_history import ConflictSnapshot, valid_result as valid_conflict_snapshot, display_lines as conflict_lines, status_key as conflict_status_key
 from core.doh_correlation import DohSnapshot, valid_result as valid_doh_snapshot, display_lines as doh_lines, status_key as doh_status_key
 from core.firewall_profile_hint import FirewallPolicySnapshot, valid_result as valid_firewall_snapshot, display_lines as firewall_lines, status_key as firewall_status_key
 from app.ui.theme import T, ui_font
@@ -151,6 +152,8 @@ class ScenarioPage(QWidget):
     firewall_policy_stop_requested = Signal()
     wired_rates_requested = Signal()
     wired_rates_stop_requested = Signal()
+    conflict_history_requested = Signal()
+    conflict_history_stop_requested = Signal()
     doh_correlation_requested = Signal()
     doh_correlation_stop_requested = Signal()
 
@@ -211,6 +214,10 @@ class ScenarioPage(QWidget):
         self._wired_owner = None
         self._wired_state = "idle"
         self._wired_dialog: QDialog | None = None
+        self._conflict_history = None
+        self._conflict_owner = None
+        self._conflict_state = "idle"
+        self._conflict_dialog: QDialog | None = None
         self._doh_correlation = None
         self._doh_owner = None
         self._doh_state = "idle"
@@ -329,6 +336,30 @@ class ScenarioPage(QWidget):
         self.net_device_codes_result.setTextFormat(Qt.TextFormat.PlainText)
         history.body.addWidget(self.net_device_codes_result)
         lay.addWidget(history)
+
+        conflict = Panel()
+        self.conflict_history_hint = QLabel("")
+        self.conflict_history_hint.setWordWrap(True)
+        self.conflict_history_hint.setTextFormat(Qt.TextFormat.PlainText)
+        conflict.body.addWidget(self.conflict_history_hint)
+        self.btn_conflict_history = QPushButton("")
+        self.btn_conflict_stop = QPushButton("")
+        self.btn_conflict_details = QPushButton("")
+        self.btn_conflict_clear = QPushButton("")
+        for button in (self.btn_conflict_history, self.btn_conflict_stop, self.btn_conflict_details, self.btn_conflict_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            conflict.body.addWidget(button)
+        self.btn_conflict_history.clicked.connect(self.conflict_history_requested.emit)
+        self.btn_conflict_stop.clicked.connect(self.conflict_history_stop_requested.emit)
+        self.btn_conflict_details.clicked.connect(self._view_conflict_history)
+        self.btn_conflict_clear.clicked.connect(self.clear_conflict_history)
+        self.conflict_history_status = QLabel("")
+        self.conflict_history_status.setWordWrap(True)
+        self.conflict_history_status.setTextFormat(Qt.TextFormat.PlainText)
+        conflict.body.addWidget(self.conflict_history_status)
+        self._conflict_panel = conflict
+        lay.addWidget(conflict, 0, Qt.AlignmentFlag.AlignLeft)
 
         observation = Panel()
         self.observation_hint = QLabel("")
@@ -1005,6 +1036,8 @@ class ScenarioPage(QWidget):
             self._firewall_panel.setMaximumWidth(width)
         if hasattr(self, "_wired_panel"):
             self._wired_panel.setMaximumWidth(width)
+        if hasattr(self, "_conflict_panel"):
+            self._conflict_panel.setMaximumWidth(width)
         if hasattr(self, "_doh_panel"):
             self._doh_panel.setMaximumWidth(width)
 
@@ -1470,6 +1503,82 @@ class ScenarioPage(QWidget):
         self.wired_rates_status.setText(text)
         self.wired_rates_status.setVisible(bool(text))
 
+    def begin_conflict_history(self, owner: object) -> bool:
+        if owner is None or self._conflict_owner is not None:
+            return False
+        self._conflict_owner = owner
+        self._conflict_history = None
+        self._conflict_state = "reading"
+        self._render_conflict_history()
+        return True
+
+    def stop_conflict_history(self, owner: object) -> None:
+        if owner is self._conflict_owner and owner is not None:
+            self._conflict_state = "stopping"
+            self._render_conflict_history()
+
+    def finish_conflict_history(self, owner: object, result: ConflictSnapshot | None) -> None:
+        if owner is not self._conflict_owner or owner is None:
+            return
+        self._conflict_owner = None
+        if self._conflict_state == "stopping" or result is None:
+            self._conflict_history = None
+            self._conflict_state = "cancelled"
+        else:
+            self._conflict_history = result if valid_conflict_snapshot(result) else ConflictSnapshot("malformed")
+            self._conflict_state = "result"
+        self._render_conflict_history()
+
+    def clear_conflict_history(self) -> None:
+        if self._conflict_owner is not None:
+            return
+        self._conflict_history = None
+        self._conflict_state = "idle"
+        self._render_conflict_history()
+
+    def _view_conflict_history(self) -> None:
+        if self._conflict_dialog is not None or self._conflict_owner is not None or self._conflict_history is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("conflict_history.details"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setTabChangesFocus(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("conflict_history.details"))
+        details.setPlainText("\n".join(conflict_lines(self._conflict_history)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._conflict_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._conflict_dialog is dialog:
+                self._conflict_dialog = None
+            dialog.deleteLater()
+
+    def _render_conflict_history(self) -> None:
+        if self._conflict_dialog is not None:
+            self._conflict_dialog.reject()
+        self._fit_bounded_panels()
+        busy = self._conflict_owner is not None
+        self.btn_conflict_history.setEnabled(not busy)
+        self.btn_conflict_stop.setEnabled(self._conflict_state == "reading")
+        self.btn_conflict_details.setEnabled(not busy and self._conflict_history is not None)
+        self.btn_conflict_clear.setEnabled(not busy and self._conflict_state != "idle")
+        key = self._conflict_state
+        if key == "result":
+            key = conflict_status_key(self._conflict_history)
+        text = "" if key == "idle" else t("conflict_history." + key)
+        self.conflict_history_status.setText(text)
+        self.conflict_history_status.setVisible(bool(text))
+
     def begin_doh_correlation(self, owner: object) -> bool:
         if owner is None or self._doh_owner is not None:
             return False
@@ -1636,6 +1745,12 @@ class ScenarioPage(QWidget):
         self.btn_wired_details.setText(t("wired_rates.details"))
         self.btn_wired_clear.setText(t("wired_rates.clear"))
         self._render_wired_rates()
+        self.conflict_history_hint.setText(t("conflict_history.hint"))
+        self.btn_conflict_history.setText(t("conflict_history.read"))
+        self.btn_conflict_stop.setText(t("conflict_history.stop"))
+        self.btn_conflict_details.setText(t("conflict_history.details"))
+        self.btn_conflict_clear.setText(t("conflict_history.clear"))
+        self._render_conflict_history()
         self.doh_correlation_hint.setText(t("doh_correlation.hint"))
         self.btn_doh_correlation.setText(t("doh_correlation.read"))
         self.btn_doh_stop.setText(t("doh_correlation.stop"))
