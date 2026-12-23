@@ -36,6 +36,7 @@ from core.network_profile_hint import ProfileSnapshot, ProfileCategory, validate
 from core.smb_client_policy import SmbClientPolicy, valid_result as valid_smb_policy, display_lines as smb_policy_lines
 from core.network_discovery_services import DiscoveryServiceSnapshot, valid_result as valid_discovery_services, display_lines as discovery_services_lines
 from core.protocol_bindings import BindingSnapshot, valid_result as valid_binding_snapshot, display_lines as binding_lines, status_key as binding_status_key
+from core.ipv6_global_policy import IPv6PolicySnapshot, valid_result as valid_ipv6_policy, display_lines as ipv6_policy_lines, status_key as ipv6_policy_status_key
 from core.wired_link_rates import WiredSnapshot, valid_result as valid_wired_snapshot, display_lines as wired_lines, status_key as wired_status_key
 from core.tcpip_conflict_history import ConflictSnapshot, valid_result as valid_conflict_snapshot, display_lines as conflict_lines, status_key as conflict_status_key
 from core.proxy_autodetect import WpadSnapshot, valid_result as valid_wpad_snapshot, display_lines as wpad_lines, status_key as wpad_status_key
@@ -153,6 +154,8 @@ class ScenarioPage(QWidget):
     discovery_services_stop_requested = Signal()
     protocol_bindings_requested = Signal()
     protocol_bindings_stop_requested = Signal()
+    ipv6_global_policy_requested = Signal()
+    ipv6_global_policy_stop_requested = Signal()
     firewall_policy_requested = Signal()
     firewall_policy_stop_requested = Signal()
     wired_rates_requested = Signal()
@@ -219,6 +222,10 @@ class ScenarioPage(QWidget):
         self._binding_owner = None
         self._binding_state = "idle"
         self._binding_dialog: QDialog | None = None
+        self._ipv6_policy = None
+        self._ipv6_policy_owner = None
+        self._ipv6_policy_state = "idle"
+        self._ipv6_policy_dialog: QDialog | None = None
         self._firewall_policy = None
         self._firewall_owner = None
         self._firewall_state = "idle"
@@ -682,6 +689,31 @@ class ScenarioPage(QWidget):
         lay.addWidget(bindings, 0, Qt.AlignmentFlag.AlignLeft)
         self._fit_bounded_panels()
 
+        ipv6_policy = Panel()
+        self.ipv6_global_policy_hint = QLabel("")
+        self.ipv6_global_policy_hint.setWordWrap(True)
+        self.ipv6_global_policy_hint.setTextFormat(Qt.TextFormat.PlainText)
+        ipv6_policy.body.addWidget(self.ipv6_global_policy_hint)
+        self.btn_ipv6_global_policy = QPushButton("")
+        self.btn_ipv6_policy_stop = QPushButton("")
+        self.btn_ipv6_policy_details = QPushButton("")
+        self.btn_ipv6_policy_clear = QPushButton("")
+        for button in (self.btn_ipv6_global_policy, self.btn_ipv6_policy_stop, self.btn_ipv6_policy_details, self.btn_ipv6_policy_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            ipv6_policy.body.addWidget(button)
+        self.btn_ipv6_global_policy.clicked.connect(self.ipv6_global_policy_requested.emit)
+        self.btn_ipv6_policy_stop.clicked.connect(self.ipv6_global_policy_stop_requested.emit)
+        self.btn_ipv6_policy_details.clicked.connect(self._view_ipv6_global_policy)
+        self.btn_ipv6_policy_clear.clicked.connect(self.clear_ipv6_global_policy)
+        self.ipv6_global_policy_status = QLabel("")
+        self.ipv6_global_policy_status.setWordWrap(True)
+        self.ipv6_global_policy_status.setTextFormat(Qt.TextFormat.PlainText)
+        ipv6_policy.body.addWidget(self.ipv6_global_policy_status)
+        self._ipv6_policy_panel = ipv6_policy
+        lay.addWidget(ipv6_policy, 0, Qt.AlignmentFlag.AlignLeft)
+        self._fit_bounded_panels()
+
         wired = Panel()
         self.wired_rates_hint = QLabel("")
         self.wired_rates_hint.setWordWrap(True)
@@ -1128,6 +1160,8 @@ class ScenarioPage(QWidget):
             self._discovery_panel.setMaximumWidth(width)
         if hasattr(self, "_binding_panel"):
             self._binding_panel.setMaximumWidth(width)
+        if hasattr(self, "_ipv6_policy_panel"):
+            self._ipv6_policy_panel.setMaximumWidth(width)
         if hasattr(self, "_firewall_panel"):
             self._firewall_panel.setMaximumWidth(width)
         if hasattr(self, "_wired_panel"):
@@ -1529,6 +1563,81 @@ class ScenarioPage(QWidget):
         text = "" if key == "idle" else t("protocol_bindings." + key)
         self.protocol_bindings_status.setText(text)
         self.protocol_bindings_status.setVisible(bool(text))
+
+    def begin_ipv6_global_policy(self, owner: object) -> bool:
+        if owner is None or self._ipv6_policy_owner is not None:
+            return False
+        self._ipv6_policy_owner = owner
+        self._ipv6_policy = None
+        self._ipv6_policy_state = "reading"
+        self._render_ipv6_global_policy()
+        return True
+
+    def stop_ipv6_global_policy(self, owner: object) -> None:
+        if owner is self._ipv6_policy_owner and owner is not None:
+            self._ipv6_policy_state = "stopping"
+            self._render_ipv6_global_policy()
+
+    def finish_ipv6_global_policy(self, owner: object, result: IPv6PolicySnapshot | None) -> None:
+        if owner is not self._ipv6_policy_owner or owner is None:
+            return
+        self._ipv6_policy_owner = None
+        if self._ipv6_policy_state == "stopping" or result is None:
+            self._ipv6_policy = None
+            self._ipv6_policy_state = "cancelled"
+        else:
+            self._ipv6_policy = result if valid_ipv6_policy(result) else IPv6PolicySnapshot("malformed")
+            self._ipv6_policy_state = "result"
+        self._render_ipv6_global_policy()
+
+    def clear_ipv6_global_policy(self) -> None:
+        if self._ipv6_policy_owner is not None:
+            return
+        self._ipv6_policy = None
+        self._ipv6_policy_state = "idle"
+        self._render_ipv6_global_policy()
+
+    def _view_ipv6_global_policy(self) -> None:
+        if self._ipv6_policy_dialog is not None or self._ipv6_policy_owner is not None or self._ipv6_policy is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("ipv6_global_policy.details"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("ipv6_global_policy.details"))
+        details.setPlainText("\n".join(ipv6_policy_lines(self._ipv6_policy)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._ipv6_policy_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._ipv6_policy_dialog is dialog:
+                self._ipv6_policy_dialog = None
+            dialog.deleteLater()
+
+    def _render_ipv6_global_policy(self) -> None:
+        if self._ipv6_policy_dialog is not None:
+            self._ipv6_policy_dialog.reject()
+        self._fit_bounded_panels()
+        busy = self._ipv6_policy_owner is not None
+        self.btn_ipv6_global_policy.setEnabled(not busy)
+        self.btn_ipv6_policy_stop.setEnabled(self._ipv6_policy_state == "reading")
+        self.btn_ipv6_policy_details.setEnabled(not busy and self._ipv6_policy is not None)
+        self.btn_ipv6_policy_clear.setEnabled(not busy and self._ipv6_policy_state != "idle")
+        key = self._ipv6_policy_state
+        if key == "result":
+            key = ipv6_policy_status_key(self._ipv6_policy)
+        text = "" if key == "idle" else t("ipv6_global_policy." + key)
+        self.ipv6_global_policy_status.setText(text)
+        self.ipv6_global_policy_status.setVisible(bool(text))
 
     def begin_firewall_policy(self, owner: object) -> bool:
         if owner is None or self._firewall_owner is not None:
@@ -2068,6 +2177,12 @@ class ScenarioPage(QWidget):
         self.btn_binding_details.setText(t("protocol_bindings.details"))
         self.btn_binding_clear.setText(t("protocol_bindings.clear"))
         self._render_protocol_bindings()
+        self.ipv6_global_policy_hint.setText(t("ipv6_global_policy.hint"))
+        self.btn_ipv6_global_policy.setText(t("ipv6_global_policy.read"))
+        self.btn_ipv6_policy_stop.setText(t("ipv6_global_policy.stop"))
+        self.btn_ipv6_policy_details.setText(t("ipv6_global_policy.details"))
+        self.btn_ipv6_policy_clear.setText(t("ipv6_global_policy.clear"))
+        self._render_ipv6_global_policy()
         self.firewall_policy_hint.setText(t("firewall_profile.hint"))
         self.btn_firewall_policy.setText(t("firewall_profile.read"))
         self.btn_firewall_stop.setText(t("firewall_profile.stop"))

@@ -40,6 +40,7 @@ from core.network_profile_hint import ProfileSnapshot, ProfileStatus, read_profi
 from core.smb_client_policy import SmbClientPolicy, SmbReadResult, read_owned_policy, valid_result as valid_smb_policy
 from core.network_discovery_services import DiscoveryServiceSnapshot, DiscoveryReadResult, read_owned_discovery_services, valid_result as valid_discovery_services
 from core.protocol_bindings import BindingSnapshot, BindingReadResult, read_owned_bindings, valid_result as valid_binding_snapshot
+from core.ipv6_global_policy import IPv6PolicySnapshot, IPv6PolicyReadResult, read_owned_ipv6_policy, valid_result as valid_ipv6_policy
 from core.firewall_profile_hint import FirewallPolicySnapshot, FirewallPolicyReadResult, read_owned_firewall_policy, valid_result as valid_firewall_snapshot
 from core.wired_link_rates import WiredSnapshot, WiredReadResult, read_owned_wired_rates, valid_result as valid_wired_snapshot
 from core.tcpip_conflict_history import ConflictSnapshot, ConflictReadResult, read_owned_conflict_history, valid_result as valid_conflict_snapshot
@@ -130,6 +131,7 @@ class MainWindow(QMainWindow):
         self._smb_owner: object | None = None
         self._discovery_owner: object | None = None
         self._binding_owner: object | None = None
+        self._ipv6_policy_owner: object | None = None
         self._firewall_owner: object | None = None
         self._wired_owner: object | None = None
         self._conflict_owner: object | None = None
@@ -384,6 +386,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.discovery_services_stop_requested.connect(self._on_discovery_services_stop_requested)
         self.scenario_page.protocol_bindings_requested.connect(self._on_protocol_bindings_requested)
         self.scenario_page.protocol_bindings_stop_requested.connect(self._on_protocol_bindings_stop_requested)
+        self.scenario_page.ipv6_global_policy_requested.connect(self._on_ipv6_global_policy_requested)
+        self.scenario_page.ipv6_global_policy_stop_requested.connect(self._on_ipv6_global_policy_stop_requested)
         self.scenario_page.firewall_policy_requested.connect(self._on_firewall_policy_requested)
         self.scenario_page.firewall_policy_stop_requested.connect(self._on_firewall_policy_stop_requested)
         self.scenario_page.wired_rates_requested.connect(self._on_wired_rates_requested)
@@ -950,6 +954,39 @@ class MainWindow(QMainWindow):
         else:
             result = None
         self.scenario_page.finish_protocol_bindings(owner, result)
+
+    def _on_ipv6_global_policy_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("ipv6_global_policy.busy"))
+            return
+        owner = object()
+        if not self.scenario_page.begin_ipv6_global_policy(owner):
+            return
+        self._ipv6_policy_owner = owner
+        self._pending_kind = "ipv6_global_policy"
+        if not self._runner.run(read_owned_ipv6_policy, owner=owner):
+            self._pending_kind = ""
+            self._finish_ipv6_global_policy(None, failed=True)
+
+    def _on_ipv6_global_policy_stop_requested(self) -> None:
+        if self._pending_kind == "ipv6_global_policy" and self._runner.cancel():
+            self.scenario_page.stop_ipv6_global_policy(self._ipv6_policy_owner)
+
+    def _finish_ipv6_global_policy(self, value, *, failed: bool = False) -> None:
+        owner, self._ipv6_policy_owner = self._ipv6_policy_owner, None
+        if owner is None:
+            return
+        if self._closing:
+            result = None
+        elif type(value) is IPv6PolicyReadResult and value.owner is owner and valid_ipv6_policy(value.snapshot):
+            result = value.snapshot
+        elif failed:
+            result = IPv6PolicySnapshot()
+        elif value is not None:
+            result = IPv6PolicySnapshot("malformed")
+        else:
+            result = None
+        self.scenario_page.finish_ipv6_global_policy(owner, result)
 
     def _on_firewall_policy_requested(self) -> None:
         if self._closing or self._runner.busy:
@@ -1577,6 +1614,9 @@ class MainWindow(QMainWindow):
         if kind == "protocol_bindings":
             self._finish_protocol_bindings(value)
             return
+        if kind == "ipv6_global_policy":
+            self._finish_ipv6_global_policy(value)
+            return
         if kind == "firewall_policy":
             self._finish_firewall_policy(value)
             return
@@ -1744,6 +1784,8 @@ class MainWindow(QMainWindow):
 
         if kind == "protocol_bindings":
             self._finish_protocol_bindings(None)
+        if kind == "ipv6_global_policy":
+            self._finish_ipv6_global_policy(None)
 
         if kind == "firewall_policy":
             self._finish_firewall_policy(None)
@@ -1810,6 +1852,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "protocol_bindings":
             self._finish_protocol_bindings(None, failed=True)
+            return
+        if kind == "ipv6_global_policy":
+            self._finish_ipv6_global_policy(None, failed=True)
             return
         if kind == "firewall_policy":
             self._finish_firewall_policy(None, failed=True)
