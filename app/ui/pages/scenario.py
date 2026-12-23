@@ -38,6 +38,7 @@ from core.protocol_bindings import BindingSnapshot, valid_result as valid_bindin
 from core.wired_link_rates import WiredSnapshot, valid_result as valid_wired_snapshot, display_lines as wired_lines, status_key as wired_status_key
 from core.tcpip_conflict_history import ConflictSnapshot, valid_result as valid_conflict_snapshot, display_lines as conflict_lines, status_key as conflict_status_key
 from core.proxy_autodetect import WpadSnapshot, valid_result as valid_wpad_snapshot, display_lines as wpad_lines, status_key as wpad_status_key
+from core.connection_cost import CostSnapshot, valid_result as valid_cost_snapshot, display_lines as cost_lines, status_key as cost_status_key
 from core.doh_correlation import DohSnapshot, valid_result as valid_doh_snapshot, display_lines as doh_lines, status_key as doh_status_key
 from core.firewall_profile_hint import FirewallPolicySnapshot, valid_result as valid_firewall_snapshot, display_lines as firewall_lines, status_key as firewall_status_key
 from app.ui.theme import T, ui_font
@@ -157,6 +158,8 @@ class ScenarioPage(QWidget):
     conflict_history_stop_requested = Signal()
     wpad_config_requested = Signal()
     wpad_config_stop_requested = Signal()
+    connection_cost_requested = Signal()
+    connection_cost_stop_requested = Signal()
     doh_correlation_requested = Signal()
     doh_correlation_stop_requested = Signal()
 
@@ -225,6 +228,10 @@ class ScenarioPage(QWidget):
         self._wpad_owner = None
         self._wpad_state = "idle"
         self._wpad_dialog: QDialog | None = None
+        self._connection_cost = None
+        self._cost_owner = None
+        self._cost_state = "idle"
+        self._cost_dialog: QDialog | None = None
         self._doh_correlation = None
         self._doh_owner = None
         self._doh_state = "idle"
@@ -408,6 +415,30 @@ class ScenarioPage(QWidget):
         self.adapter_counter_result.setTextFormat(Qt.TextFormat.PlainText)
         observation.body.addWidget(self.adapter_counter_result)
         lay.addWidget(observation)
+
+        cost = Panel()
+        self.connection_cost_hint = QLabel("")
+        self.connection_cost_hint.setWordWrap(True)
+        self.connection_cost_hint.setTextFormat(Qt.TextFormat.PlainText)
+        cost.body.addWidget(self.connection_cost_hint)
+        self.btn_connection_cost = QPushButton("")
+        self.btn_cost_stop = QPushButton("")
+        self.btn_cost_details = QPushButton("")
+        self.btn_cost_clear = QPushButton("")
+        for button in (self.btn_connection_cost, self.btn_cost_stop, self.btn_cost_details, self.btn_cost_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            cost.body.addWidget(button)
+        self.btn_connection_cost.clicked.connect(self.connection_cost_requested.emit)
+        self.btn_cost_stop.clicked.connect(self.connection_cost_stop_requested.emit)
+        self.btn_cost_details.clicked.connect(self._view_connection_cost)
+        self.btn_cost_clear.clicked.connect(self.clear_connection_cost)
+        self.connection_cost_status = QLabel("")
+        self.connection_cost_status.setWordWrap(True)
+        self.connection_cost_status.setTextFormat(Qt.TextFormat.PlainText)
+        cost.body.addWidget(self.connection_cost_status)
+        self._cost_panel = cost
+        lay.addWidget(cost, 0, Qt.AlignmentFlag.AlignLeft)
 
         resume = Panel()
         self.resume_hint = QLabel("")
@@ -1071,6 +1102,8 @@ class ScenarioPage(QWidget):
             self._conflict_panel.setMaximumWidth(width)
         if hasattr(self, "_wpad_panel"):
             self._wpad_panel.setMaximumWidth(width)
+        if hasattr(self, "_cost_panel"):
+            self._cost_panel.setMaximumWidth(width)
         if hasattr(self, "_doh_panel"):
             self._doh_panel.setMaximumWidth(width)
 
@@ -1688,6 +1721,82 @@ class ScenarioPage(QWidget):
         self.wpad_config_status.setText(text)
         self.wpad_config_status.setVisible(bool(text))
 
+    def begin_connection_cost(self, owner: object) -> bool:
+        if owner is None or self._cost_owner is not None:
+            return False
+        self._cost_owner = owner
+        self._connection_cost = None
+        self._cost_state = "reading"
+        self._render_connection_cost()
+        return True
+
+    def stop_connection_cost(self, owner: object) -> None:
+        if owner is self._cost_owner and owner is not None:
+            self._cost_state = "stopping"
+            self._render_connection_cost()
+
+    def finish_connection_cost(self, owner: object, result: CostSnapshot | None) -> None:
+        if owner is not self._cost_owner or owner is None:
+            return
+        self._cost_owner = None
+        if self._cost_state == "stopping" or result is None:
+            self._connection_cost = None
+            self._cost_state = "cancelled"
+        else:
+            self._connection_cost = result if valid_cost_snapshot(result) else CostSnapshot("malformed")
+            self._cost_state = "result"
+        self._render_connection_cost()
+
+    def clear_connection_cost(self) -> None:
+        if self._cost_owner is not None:
+            return
+        self._connection_cost = None
+        self._cost_state = "idle"
+        self._render_connection_cost()
+
+    def _view_connection_cost(self) -> None:
+        if self._cost_dialog is not None or self._cost_owner is not None or self._connection_cost is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("connection_cost.details"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setTabChangesFocus(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("connection_cost.details"))
+        details.setPlainText("\n".join(cost_lines(self._connection_cost)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._cost_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._cost_dialog is dialog:
+                self._cost_dialog = None
+            dialog.deleteLater()
+
+    def _render_connection_cost(self) -> None:
+        if self._cost_dialog is not None:
+            self._cost_dialog.reject()
+        self._fit_bounded_panels()
+        busy = self._cost_owner is not None
+        self.btn_connection_cost.setEnabled(not busy)
+        self.btn_cost_stop.setEnabled(self._cost_state == "reading")
+        self.btn_cost_details.setEnabled(not busy and self._connection_cost is not None)
+        self.btn_cost_clear.setEnabled(not busy and self._cost_state != "idle")
+        key = self._cost_state
+        if key == "result":
+            key = cost_status_key(self._connection_cost)
+        text = "" if key == "idle" else t("connection_cost." + key)
+        self.connection_cost_status.setText(text)
+        self.connection_cost_status.setVisible(bool(text))
+
     def begin_doh_correlation(self, owner: object) -> bool:
         if owner is None or self._doh_owner is not None:
             return False
@@ -1866,6 +1975,12 @@ class ScenarioPage(QWidget):
         self.btn_wpad_details.setText(t("wpad_config.details"))
         self.btn_wpad_clear.setText(t("wpad_config.clear"))
         self._render_wpad_config()
+        self.connection_cost_hint.setText(t("connection_cost.hint"))
+        self.btn_connection_cost.setText(t("connection_cost.read"))
+        self.btn_cost_stop.setText(t("connection_cost.stop"))
+        self.btn_cost_details.setText(t("connection_cost.details"))
+        self.btn_cost_clear.setText(t("connection_cost.clear"))
+        self._render_connection_cost()
         self.doh_correlation_hint.setText(t("doh_correlation.hint"))
         self.btn_doh_correlation.setText(t("doh_correlation.read"))
         self.btn_doh_stop.setText(t("doh_correlation.stop"))

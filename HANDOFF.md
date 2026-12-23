@@ -3,6 +3,7 @@
 > 面向：接手继续开发的新会话
 > 2026-12-22 新路线（当前开发候选）：从实际用户网络故障和同类工具出发。微软 NCSI 文档说明系统报告的连接状态可能与实际连通性不同；新增 Windows 显示未联网场景，将本地系统状态与独立探测分开显示，不据此改变评分或自动修复。后续优先评估间歇断网时间线及用户指定目标的分层诊断。当前实际发布状态始终以 GitHub 最新正式版为准。
 > 2026-12-22：v1.7.1 已发布，含只读本机近期 Wi-Fi 连接记录摘要。下一候选仅在用户手动请求且允许联网探测时，对单个完整 ASCII 主机名使用系统名称解析；不直接连接网站，不更改设置、不保存域名或地址、不改变报告或评分。系统解析可能使用 HOSTS 或缓存，浏览器安全 DNS/代理可能走不同路径；等待超时不证明 DNS 故障。合成测试验证限时等待、单个未结束系统请求、取消与迟到结果隔离，真实 Windows 系统解析行为未实测。
+> 2026-12-24 候选：新增显式 Windows 首选连接费用策略及用量限制只读观察，针对网页能打开但后台同步/更新暂停或有限套餐误用。固定本机 Windows PowerShell 5.1 WinRT 投影（单进程5秒），只调用 NetworkInformation.GetInternetConnectionProfile 一次、适用 profile 的 GetConnectionCost 一次，不枚举/回退/调用 signal bars、GetDataPlanStatus 或任何使用历史。null profile 与无法确认独立；严格 NetworkCostType 实际 enum 类型相等且底层 Int32，仅0 Unknown/1 Unrestricted/2 Fixed/3 Variable，其他类型/未知值未确认不推断；后台限制、接近限额、超过限额、漫游四标志独立精确 bool，缺失/错误/非 bool 各为未确认而非否，即使类别不限量或未知也保留独立标志。不读/显示/保存数据套餐金额、配额、流量、账户、运营商、SSID、网卡或连接标识；严格闭合 JSON、重复键/超长/异常输出拒绝。显式读取/停止丢弃/清除与独立滚动详情，不更改现有时间线、修复前后对照、普通体检、启动或 Bufferbloat。仅 Windows 首选 profile 的时点提示，不代表实际应用/浏览器/VPN 路由、账单、剩余配额、实际流量、连通性或应用同步/更新暂停原因；未知或无 profile 不意味着不限量/未联网。核查预期连接按流量计费设置及应用自身设置，受管理环境咨询 IT，不据此修改限额或策略；有限套餐在可选耗流量检测（现有缓冲膨胀负载测试）前自行核实，不自动限制/改探测或评分。合成 PS enum 类型/独立标志、严格 JSON、双语 Qt 生命周期与窄窗测试，不读取实际 WinRT 提供程序或联网。依据：[GetInternetConnectionProfile](https://learn.microsoft.com/en-us/uwp/api/windows.networking.connectivity.networkinformation.getinternetconnectionprofile)、[GetConnectionCost](https://learn.microsoft.com/en-us/uwp/api/windows.networking.connectivity.connectionprofile.getconnectioncost)、[ConnectionCost](https://learn.microsoft.com/en-us/uwp/api/windows.networking.connectivity.connectioncost)、[NetworkCostType](https://learn.microsoft.com/en-us/uwp/api/windows.networking.connectivity.networkcosttype)、[Windows 按流量计费连接](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/metered-connections-in-windows)。
 > 2026-12-24 候选：新增显式读取 Windows 自动检测代理设置（WPAD 配置）的只读提示，针对浏览器与应用代理表现不同或系统代理提示。固定本机 WinHttpGetIEProxyConfigForCurrentUser 读取当前进程用户当前活动连接（LAN/拨号/VPN），不触发发现，不查询 DNS/DHCP，不下载/运行 PAC。单个 PowerShell 进程 5 秒时限；C# Winapi 精确入口、系统目录 DLL 搜索、顺序布局原始 Int32 BOOL + 三个 IntPtr，验证指针宽度 4/8 时大小16/32及偏移0/4/8/12或0/8/16/24，零初始化，仅原始成功1和标志0/1确认关闭/开启。绝不解引用、转换或输出字符串/指针/用户身份；finally 对不同非空指针各尝试一次 GlobalFree，即使 getter 失败或异常；重复指针、释放失败或其他异常均未确认，继续尝试其他不同指针、不重试。进程异常终止或超时不承诺 finally 已执行；Add-Type 可能产生仅含固定代码的临时编译文件，编译/受限模式失败未确认，不写入用户设置。严格闭合 JSON、拒绝重复键/超长或错误输出。显式读取按钮、停止丢弃/清除及只读滚动详情，不随普通体检或启动调用，不增加评分、修复、配置修改、联网或持久化。结果只是当时配置，不证明 WPAD 实际允许、尝试或成功、浏览器/应用实际代理、PAC 内容、VPN/策略或故障；以不同账户提升权限时可能与交互用户不同。核对预期账户与连接的 Windows 代理设置，受管理环境咨询 IT，不据此更改代理/PAC/VPN/策略。Windows CI 仅 PowerShell 语法及同程序集 C# 合成 delegate/假指针布局释放契约、严格封装与双语 Qt 生命周期/窄窗测试，不调用真实 getter 或 GlobalFree、不验证实际客户端配置。依据：[微软 getter](https://learn.microsoft.com/en-us/windows/win32/api/winhttp/nf-winhttp-winhttpgetieproxyconfigforcurrentuser)、[结构定义](https://learn.microsoft.com/en-us/windows/win32/api/winhttp/ns-winhttp-winhttp_current_user_ie_proxy_config)、[GlobalFree](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-globalfree)、[自动代理支持](https://learn.microsoft.com/en-us/windows/win32/winhttp/winhttp-autoproxy-support)。
 > 2026-12-24 候选：收紧现有 DNS UDP 对照响应归属，针对错误问题、非对应 A 或不完整回应造成误判。仅接受原 IPv4 来源地址及端口53的完整二元组，原事务编号、标准响应、恰一个问题且名称（ASCII 大小写无关）、IN/A 类型与类匹配；原查询最多271字节；拒绝 TC、保留 Z 位、未请求 EDNS 的 OPT、名称越界或未确认压缩指针、完整接收缓冲区、任何声明 RR 框架不完整或额外尾部字节。仅匹配问题 owner 或 Answer 中单一无歧义 CNAME 链的 A 证据，排除其他 owner、Authority/Additional A、拒绝冲突/循环；未知类型 RDATA 仅校验声明帧边界，不做完整语义认证；不支持或不确定的压缩布局保守不采信，不声称 DNSSEC/身份认证、Windows 客户端路径或劫持结论。未确认报文不增加发送次数，在原 deadline 内继续接收；Windows recvfrom 的 WSAEMSGSIZE 等 OSError 仍按原异常路径退出，不能保证所有超长报文均继续接收。接收时与解析完成时均须在原预算内，RTT 仍为接收时间减开始时间，不含解析耗时，无 TCP fallback、重试、探测目标/期限、原比较门槛、评分规则、修复建议或证据结构变更；结果可能因不采信报文而变为现有未知；Bufferbloat 沿用同一 query_dns 仅在有效 A 时纳入 RTT，严格筛选可能减少有效样本，不修改评级阈值。合成包与 mock socket 验证，无真实发送或网络查询。依据：[RFC 5452](https://www.rfc-editor.org/rfc/rfc5452.html)、[RFC 1035](https://www.rfc-editor.org/rfc/rfc1035.html)、[RFC 2181](https://www.rfc-editor.org/rfc/rfc2181.html)、[Windows DNS 客户端故障排查](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/troubleshoot-dns-client-resolution-issues)、[dnspython DNS Query Support](https://dnspython.readthedocs.io/en/latest/query.html)。
 > 2026-12-24 候选：网页分层计时沿用原固定直连 HTTPS 样本，只在原证书校验异常捕获时从 Python SSLCertVerificationError.verify_code 严格整数映射闭合类别：尚未生效、已过期、自签名相关、签发者/证书路径失败、主机名不匹配、IP 地址不匹配、未知。每个样本仅在一致的校验失败记录中展示中性类别，无新增原始编号或证书字段；正常握手或通用 TLS 异常不展示。证书可能位于链中，时间类不证明本机时钟错误，名称/信任类不证明拦截或 DNS 劫持；不是浏览器信任路径结论。保留原错误、状态、时序、证书验证、评分、修复、报告原始证据、连接及请求行为，无新增联网、重试、降级或修改。合成 SSL 异常和 socket、严格类型/矛盾记录、双语报告及原结果对照测试；无真实网络验证。依据：[Python 3.12 SSL](https://docs.python.org/3.12/library/ssl.html#ssl.SSLCertVerificationError)、[OpenSSL 3.0 X509 错误常量](https://github.com/openssl/openssl/blob/openssl-3.0/include/openssl/x509_vfy.h.in)、[OpenSSL 错误语义](https://docs.openssl.org/3.0/man3/X509_STORE_CTX_get_error/)、[Windows 时间设置](https://support.microsoft.com/en-us/windows/experience/personalization/set-time-date-and-time-zone-settings-in-windows)。
@@ -98,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2165 条双语文案 / 1057 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2192 条双语文案 / 1063 项测试。
 
 ---
 
@@ -112,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1057 项）
+# 全量测试（1063 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -173,11 +174,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 2165 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 2192 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1057 项
+├── tests/                     1063 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -289,7 +290,7 @@ checks（测量） → rootcause（解释） → repair（动作） → backup�
 | 15 个修复动作 | 已实现，**8 个**做过真实闭环 |
 | 备份回滚 | 已实现，含 ADS 路径修复 |
 | 跨区域自适应 | 12 套剖面，设置页显示识别依据 |
-| 中英双语 | 2165 条，key 集合完全一致 |
+| 中英双语 | 2192 条，key 集合完全一致 |
 | 报告导出 | HTML / JSON / TXT |
 | CI + Release 工作流 | 四道门禁已强制，失败即阻断发布 |
 | GitHub 发布 | v1.1.0 / v1.2.0 / v1.2.1 / v1.2.2 / v1.3.0 / v1.3.1 / v1.3.2 均已发布 |
@@ -388,7 +389,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1057 项 |
+| 单元 | `pytest tests -q` | 1063 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
