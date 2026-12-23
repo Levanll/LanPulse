@@ -826,9 +826,9 @@ document.elementFromPoint(cx, b.top + 15)   // 必须命中 IMG，不是 DIV.wra
 
 注：#287 首次正式 Windows CI 的 pytest 实际结果为 1086 passed + 192 subtests；原静态计数器把间接参数列表后的函数正文误算。将相同参数组合改为显式列表且未改变断言或门禁算法后，#287 修正 PR 的完整正式 CI（51409926434）及合并主分支 d66b6079 的完整正式 CI（51410372374）均通过：1086 passed + 192 subtests，静态主用例计数 1086，两语言各 2202 个键。子测试不计入静态主用例数量；v1.7.34 仅以发布流程进一步验证版本元数据及产物，未执行真实重置或重启。
 
-### 网络发现服务状态观察候选
+### 网络发现服务状态观察（#289）
 
-资源管理器「网络」设备列表缺失与已知 SMB 共享访问不同。按需本机读取固定 fdPHost / FDResPub 两项服务状态，仅接受唯一真实 ServiceController 实例、精确服务名及 ServiceControllerStatus 枚举（1–7），独立未知；两次固定 Get-Service 读取共享同一 5 秒 PowerShell 时限，每项仅检查最多 2 个返回对象（不保证底层枚举量/原子性）。输出仅两项闭合状态，超时或无效输出不得推断服务缺失。停止/过渡未必故障，运行不证明发现、共享访问或故障原因。仅在预期可信网络核对设置，受管理电脑咨询 IT；不启停服务、不更改启动方式、不关闭防火墙、不启用 SMB1/不安全访客。无设备/邻居/共享枚举、发现请求、主动探测、自动建议、评分、报告或持久化。引用：https://support.microsoft.com/en-us/windows/experience/connectivity-networking/file-sharing-over-a-network-in-windows 、https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/cannot-turn-on-network-discovery 、https://learn.microsoft.com/en-us/dotnet/api/system.serviceprocess.servicecontrollerstatus?view=netframework-4.8.1 、https://learn.microsoft.com/powershell/module/microsoft.powershell.management/get-service?view=powershell-5.1 。合成枚举、拒绝伪造对象、真实 PowerShell 解析器（不执行服务查询）、共享时限与双语 Qt 所有权/最小窗口回归；不声称已测试实际服务提供程序。
+资源管理器「网络」设备列表缺失与已知 SMB 共享访问不同。按需本机读取固定 fdPHost / FDResPub 两项服务状态，仅接受唯一真实 ServiceController 实例、精确服务名及 ServiceControllerStatus 枚举（1–7），独立未知；两次固定 Get-Service 读取共享同一 5 秒 PowerShell 时限，每项仅检查最多 2 个返回对象（不保证底层枚举量/原子性）。输出仅两项闭合状态，超时或无效输出不得推断服务缺失。停止/过渡未必故障，运行不证明发现、共享访问或故障原因。仅在预期可信网络核对设置，受管理电脑咨询 IT；不启停服务、不更改启动方式、不关闭防火墙、不启用 SMB1/不安全访客。无设备/邻居/共享枚举、发现请求、主动探测、自动建议、评分、报告或持久化。引用：https://support.microsoft.com/en-us/windows/experience/connectivity-networking/file-sharing-over-a-network-in-windows 、https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/cannot-turn-on-network-discovery 、https://learn.microsoft.com/en-us/dotnet/api/system.serviceprocess.servicecontrollerstatus?view=netframework-4.8.1 、https://learn.microsoft.com/powershell/module/microsoft.powershell.management/get-service?view=powershell-5.1 。合成枚举、拒绝伪造对象、真实 PowerShell 解析器（不执行服务查询）、共享时限与双语 Qt 所有权/最小窗口回归；不声称已测试实际服务提供程序。#289 正式 Windows PR CI（51416134554）通过 1093 passed + 192 subtests、静态用例 1093、双语各 2225 个键；发布前仍须通过合并主分支与版本发布门禁。
 
 ### 新增区域剖面
 
