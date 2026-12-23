@@ -35,6 +35,7 @@ from core.scenarios import all_scenarios, get_scenario
 from core.network_profile_hint import ProfileSnapshot, ProfileCategory, validate_profile_snapshot
 from core.smb_client_policy import SmbClientPolicy, valid_result as valid_smb_policy, display_lines as smb_policy_lines
 from core.protocol_bindings import BindingSnapshot, valid_result as valid_binding_snapshot, display_lines as binding_lines, status_key as binding_status_key
+from core.firewall_profile_hint import FirewallPolicySnapshot, valid_result as valid_firewall_snapshot, display_lines as firewall_lines, status_key as firewall_status_key
 from app.ui.theme import T, ui_font
 from app.ui.widgets import Panel
 
@@ -144,6 +145,8 @@ class ScenarioPage(QWidget):
     smb_policy_stop_requested = Signal()
     protocol_bindings_requested = Signal()
     protocol_bindings_stop_requested = Signal()
+    firewall_policy_requested = Signal()
+    firewall_policy_stop_requested = Signal()
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -194,6 +197,10 @@ class ScenarioPage(QWidget):
         self._binding_owner = None
         self._binding_state = "idle"
         self._binding_dialog: QDialog | None = None
+        self._firewall_policy = None
+        self._firewall_owner = None
+        self._firewall_state = "idle"
+        self._firewall_dialog: QDialog | None = None
         self._build()
 
     def _build(self) -> None:
@@ -563,6 +570,31 @@ class ScenarioPage(QWidget):
         profiles.body.addWidget(self.network_profiles_advice)
         lay.addWidget(profiles)
 
+        firewall = Panel()
+        self.firewall_policy_hint = QLabel("")
+        self.firewall_policy_hint.setWordWrap(True)
+        self.firewall_policy_hint.setTextFormat(Qt.TextFormat.PlainText)
+        firewall.body.addWidget(self.firewall_policy_hint)
+        self.btn_firewall_policy = QPushButton("")
+        self.btn_firewall_stop = QPushButton("")
+        self.btn_firewall_details = QPushButton("")
+        self.btn_firewall_clear = QPushButton("")
+        for button in (self.btn_firewall_policy, self.btn_firewall_stop, self.btn_firewall_details, self.btn_firewall_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            firewall.body.addWidget(button)
+        self.btn_firewall_policy.clicked.connect(self.firewall_policy_requested.emit)
+        self.btn_firewall_stop.clicked.connect(self.firewall_policy_stop_requested.emit)
+        self.btn_firewall_details.clicked.connect(self._view_firewall_policy)
+        self.btn_firewall_clear.clicked.connect(self.clear_firewall_policy)
+        self.firewall_policy_status = QLabel("")
+        self.firewall_policy_status.setWordWrap(True)
+        self.firewall_policy_status.setTextFormat(Qt.TextFormat.PlainText)
+        firewall.body.addWidget(self.firewall_policy_status)
+        self._firewall_panel = firewall
+        lay.addWidget(firewall, 0, Qt.AlignmentFlag.AlignLeft)
+        self._fit_bounded_panels()
+
         smb = Panel()
         self.smb_policy_hint = QLabel("")
         self.smb_policy_hint.setWordWrap(True)
@@ -905,6 +937,8 @@ class ScenarioPage(QWidget):
             self._smb_panel.setMaximumWidth(width)
         if hasattr(self, "_binding_panel"):
             self._binding_panel.setMaximumWidth(width)
+        if hasattr(self, "_firewall_panel"):
+            self._firewall_panel.setMaximumWidth(width)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if (hasattr(self, "_resume_panel") and watched is self._scenario_scroll.viewport()
@@ -1218,6 +1252,81 @@ class ScenarioPage(QWidget):
         self.protocol_bindings_status.setText(text)
         self.protocol_bindings_status.setVisible(bool(text))
 
+    def begin_firewall_policy(self, owner: object) -> bool:
+        if owner is None or self._firewall_owner is not None:
+            return False
+        self._firewall_owner = owner
+        self._firewall_policy = None
+        self._firewall_state = "reading"
+        self._render_firewall_policy()
+        return True
+
+    def stop_firewall_policy(self, owner: object) -> None:
+        if owner is self._firewall_owner and owner is not None:
+            self._firewall_state = "stopping"
+            self._render_firewall_policy()
+
+    def finish_firewall_policy(self, owner: object, result: FirewallPolicySnapshot | None) -> None:
+        if owner is not self._firewall_owner or owner is None:
+            return
+        self._firewall_owner = None
+        if self._firewall_state == "stopping" or result is None:
+            self._firewall_policy = None
+            self._firewall_state = "cancelled"
+        else:
+            self._firewall_policy = result if valid_firewall_snapshot(result) else FirewallPolicySnapshot("malformed")
+            self._firewall_state = "result"
+        self._render_firewall_policy()
+
+    def clear_firewall_policy(self) -> None:
+        if self._firewall_owner is not None:
+            return
+        self._firewall_policy = None
+        self._firewall_state = "idle"
+        self._render_firewall_policy()
+
+    def _view_firewall_policy(self) -> None:
+        if self._firewall_dialog is not None or self._firewall_owner is not None or self._firewall_policy is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("firewall_profile.details"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("firewall_profile.details"))
+        details.setPlainText("\n".join(firewall_lines(self._firewall_policy)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._firewall_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._firewall_dialog is dialog:
+                self._firewall_dialog = None
+            dialog.deleteLater()
+
+    def _render_firewall_policy(self) -> None:
+        if self._firewall_dialog is not None:
+            self._firewall_dialog.reject()
+        self._fit_bounded_panels()
+        busy = self._firewall_owner is not None
+        self.btn_firewall_policy.setEnabled(not busy)
+        self.btn_firewall_stop.setEnabled(self._firewall_state == "reading")
+        self.btn_firewall_details.setEnabled(not busy and self._firewall_policy is not None)
+        self.btn_firewall_clear.setEnabled(not busy and self._firewall_state != "idle")
+        key = self._firewall_state
+        if key == "result":
+            key = firewall_status_key(self._firewall_policy)
+        text = "" if key == "idle" else t("firewall_profile." + key)
+        self.firewall_policy_status.setText(text)
+        self.firewall_policy_status.setVisible(bool(text))
+
     def begin_network_profiles(self) -> None:
         self._network_profiles = None
         self._network_profiles_state = "reading"
@@ -1297,6 +1406,12 @@ class ScenarioPage(QWidget):
         self.btn_binding_details.setText(t("protocol_bindings.details"))
         self.btn_binding_clear.setText(t("protocol_bindings.clear"))
         self._render_protocol_bindings()
+        self.firewall_policy_hint.setText(t("firewall_profile.hint"))
+        self.btn_firewall_policy.setText(t("firewall_profile.read"))
+        self.btn_firewall_stop.setText(t("firewall_profile.stop"))
+        self.btn_firewall_details.setText(t("firewall_profile.details"))
+        self.btn_firewall_clear.setText(t("firewall_profile.clear"))
+        self._render_firewall_policy()
         self.adapter_counter_hint.setText(t("adapter_counter.hint"))
         self.btn_adapter_counter.setText(t("adapter_counter.start"))
         self.btn_adapter_counter_stop.setText(t("adapter_counter.stop"))
