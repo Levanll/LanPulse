@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.15-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.15-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.16-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.16-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
