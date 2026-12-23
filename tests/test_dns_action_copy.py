@@ -43,6 +43,8 @@ def test_dns_action_copy_tracks_language_and_keeps_the_selected_plan():
                     assert page.plan_hint.text().startswith({
                         "zh": "将把 DNS 恢复为由 DHCP", "en": "Restore automatic DNS from DHCP",
                     }[language])
+                assert {"zh": "DoH/DoT 及回退设置不在本备份范围内",
+                        "en": "DoH/DoT and fallback settings are outside this backup"}[language] in page.plan_hint.text()
 
             # No actual change handler is connected; only observe the signal.
             page.btn_apply.click()
@@ -113,3 +115,145 @@ def _check_keyboard_plan_choice(page, app):
     QTest.mouseClick(card, Qt.MouseButton.LeftButton, pos=QPoint(2, 2))
     assert page._selected_plan == "dns114" and page._plan_controls["dns114"].isChecked()
     assert spy.count() == 1
+
+
+def test_dns_encryption_scope_in_actual_confirmations_and_readback_copy():
+    """Only existing DNS address changes/rollback show the new scope; no setters."""
+    from PySide6.QtCore import QPoint, QTimer
+    from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QWidget
+    from app.ui.pages.backup import _confirm_session_rollback
+    from app.ui.pages.repair import RepairConfirmationDialog, confirm_repair_actions
+    from core.backup import BackupItem, BackupSession
+    from core.i18n import t
+
+    app = QApplication.instance() or QApplication(["dns-encryption-copy", "-platform", "offscreen"])
+    old = i18n.get_language()
+    parent = QWidget()
+    parent.resize(813, 700)
+    parent.show()
+    app.processEvents()
+
+    def inspect_modal(call, check):
+        seen, errors = [], []
+        def inspect():
+            seen.append(True)
+            dialog = app.activeModalWidget()
+            try:
+                assert isinstance(dialog, QDialog)
+                check(dialog)
+            except BaseException as exc:
+                errors.append(exc)
+            finally:
+                if dialog is not None:
+                    dialog.reject()
+        def watchdog():
+            errors.append(AssertionError("confirmation did not close after inspection"))
+            for widget in app.topLevelWidgets():
+                if isinstance(widget, QDialog) and widget.isVisible():
+                    widget.reject()
+        timer = QTimer(parent)
+        timer.setSingleShot(True)
+        timer.timeout.connect(watchdog)
+        timer.start(5000)
+        try:
+            QTimer.singleShot(0, inspect)
+            assert call() is False
+            assert seen == [True] and not errors, errors
+        finally:
+            timer.stop()
+            timer.deleteLater()
+
+    try:
+        for lang in ("zh", "en"):
+            i18n.set_language(lang)
+            scope = ("不备份 DoH/DoT 模板" if lang == "zh"
+                     else "DoH/DoT templates, upgrade/fallback and policy are not backed up")
+            cancel_advice = ("若必须使用加密 DNS，请取消" if lang == "zh"
+                             else "If encrypted DNS is required, cancel")
+            no_downgrade = ("不要为排障关闭加密或启用未加密回退" if lang == "zh"
+                            else "Do not disable encryption or enable unencrypted fallback")
+            rollback_limit = ("未确认这些设置恢复" if lang == "zh"
+                              else "their restoration is unverified")
+
+            def check_repair(dialog, address_change):
+                assert isinstance(dialog, RepairConfirmationDialog)
+                assert dialog.body.isReadOnly() and dialog.body.isVisible()
+                body = dialog.body.toPlainText()
+                for fragment in (scope, cancel_advice, no_downgrade, rollback_limit):
+                    assert (fragment in body) == address_change
+                if address_change:
+                    assert t("page.repair.confirm_dns_fresh_snapshot") in body
+                    assert t("backup.confirm_dns_registration") in body
+                else:
+                    assert t("page.repair.confirm_dns_flush") in body
+                assert dialog.no_btn.isVisible() and dialog.no_btn.isDefault()
+                assert dialog.rect().contains(dialog.no_btn.mapTo(dialog, QPoint(dialog.no_btn.width()-1, dialog.no_btn.height()-1)))
+
+            for ids, address_change in ((["dns.set_public"], True),
+                                        (["dns.restore_dhcp"], True),
+                                        (["dns.flush_cache"], False)):
+                inspect_modal(lambda: confirm_repair_actions(parent, ids, backup_root="synthetic"),
+                              lambda dialog: check_repair(dialog, address_change))
+
+            observed_fonts = []
+            def check_backup(dialog, address_change):
+                labels = [w for w in dialog.findChildren(QLabel) if w.isVisible()]
+                warning = [w for w in labels if t("backup.confirm_tail") in w.text()]
+                assert len(warning) == 1
+                tail = warning[0]
+                for fragment in (scope, cancel_advice, rollback_limit):
+                    assert (fragment in tail.text()) == address_change
+                if address_change:
+                    assert t("backup.confirm_dns_registration") in tail.text()
+                assert tail.wordWrap()
+                required = tail.heightForWidth(tail.width())
+                assert required > 0 and tail.height() >= required - 2
+                assert dialog.height() <= parent.height() and dialog.width() <= 620
+                assert dialog.rect().contains(tail.mapTo(dialog, QPoint(0, 0)))
+                assert dialog.rect().contains(tail.mapTo(dialog, QPoint(tail.width()-1, tail.height()-1)))
+                no = [w for w in dialog.findChildren(QPushButton) if w.text() == t("backup.confirm_cancel")]
+                assert len(no) == 1 and no[0].isVisible() and no[0].isDefault()
+                button = no[0]
+                assert dialog.rect().contains(button.mapTo(dialog, QPoint(button.width()-1, button.height()-1)))
+                assert tail.mapTo(dialog, QPoint(0, tail.height()-1)).y() < button.mapTo(dialog, QPoint(0, 0)).y()
+                if address_change:
+                    font = tail.font()
+                    observed_fonts.append((font.pointSizeF(), font.pixelSize(), tail.fontMetrics().height()))
+
+            for kind, address_change in (("dns", True), ("registry", False)):
+                session = BackupSession("synthetic", 0, "repair", "synthetic",
+                    items=[BackupItem("synthetic", kind, "Synthetic item", {})])
+                inspect_modal(lambda: _confirm_session_rollback(parent, session),
+                              lambda dialog: check_backup(dialog, address_change))
+
+            # Stress the actual backup modal at its nominal narrow width with a
+            # measured 25% larger label/button font, preserving the default Cancel.
+            point, pixel, baseline_height = observed_fonts[0]
+            if point > 0:
+                size = f"{point * 1.25:.2f}pt"
+            else:
+                assert pixel > 0
+                size = f"{max(pixel + 1, round(pixel * 1.25))}px"
+            parent.setStyleSheet(f"QLabel, QPushButton {{ font-size: {size}; }}")
+            try:
+                session = BackupSession("synthetic", 0, "repair", "synthetic",
+                    items=[BackupItem("synthetic", "dns", "Synthetic item", {})])
+                inspect_modal(lambda: _confirm_session_rollback(parent, session),
+                              lambda dialog: check_backup(dialog, True))
+                assert len(observed_fonts) == 2 and observed_fonts[-1][2] > baseline_height
+            finally:
+                parent.setStyleSheet("")
+
+            preview = t("preview.dns_config.registration_preserved")
+            assert ("DoH/DoT 及回退设置不在本备份范围内" if lang == "zh"
+                    else "DoH/DoT and fallback settings are outside this backup") in preview
+            for key in ("msg.dns_config.auto_confirmed", "msg.dns_config.auto_empty",
+                        "msg.dns_config.static_confirmed"):
+                assert ("未验证 DNS 加密" if lang == "zh" else "DNS encryption was not verified") in t(key)
+            assert ("未验证 DNS 加密或原加密设置是否恢复" if lang == "zh"
+                    else "DNS encryption and restoration of prior encryption settings were not verified") in t("msg.dns_rollback.verified")
+    finally:
+        parent.close()
+        parent.deleteLater()
+        i18n.set_language(old)
+        app.processEvents()
