@@ -60,6 +60,8 @@ class LayerTiming:
     cert_error: str = ""
     error: str = ""
     via: str = ""
+    # None means no caught certificate-verification exception; unknown is a caught one.
+    cert_verification_category: str | None = None
 
     @property
     def total_ms(self) -> float:
@@ -143,6 +145,7 @@ def _probe(url: str, timeout: float = PER_TARGET_TIMEOUT) -> LayerTiming:
                 t.tls_ms = (time.perf_counter() - start) * 1000.0
             except ssl.SSLCertVerificationError as exc:
                 t.cert_error = str(exc)
+                t.cert_verification_category = _verification_category(getattr(exc, "verify_code", None))
                 t.error = f"证书校验失败：{exc.verify_message or exc}"
                 return t
             except ssl.SSLError as exc:
@@ -321,6 +324,48 @@ def _address_family_value(family: str) -> tuple[str, str]:
     }.get(family, ("—", "check.web_timing.tcp_family_unknown"))
 
 
+# OpenSSL X509_V_ERR_* constants, documented by x509_vfy.h and
+# X509_STORE_CTX_get_error. Do not derive categories from localized error text.
+_CERT_VERIFICATION_CATEGORIES = {
+    9: "not_yet_valid",
+    10: "expired",
+    18: "self_signed",
+    19: "self_signed",
+    2: "issuer_path",
+    20: "issuer_path",
+    21: "issuer_path",
+    62: "hostname_mismatch",
+    64: "ip_mismatch",
+}
+_CERT_VERIFICATION_NOTES = {
+    "not_yet_valid": "check.web_timing.cert_not_yet_valid",
+    "expired": "check.web_timing.cert_expired",
+    "self_signed": "check.web_timing.cert_self_signed",
+    "issuer_path": "check.web_timing.cert_issuer_path",
+    "hostname_mismatch": "check.web_timing.cert_hostname_mismatch",
+    "ip_mismatch": "check.web_timing.cert_ip_mismatch",
+    "unknown": "check.web_timing.cert_unknown",
+}
+
+
+def _verification_category(code: object) -> str:
+    return _CERT_VERIFICATION_CATEGORIES.get(code, "unknown") if type(code) is int else "unknown"
+
+
+def _certificate_verification_note(timing: LayerTiming) -> str | None:
+    category = timing.cert_verification_category
+    # Only a caught certificate verification failure can populate the marker.
+    # Reject inconsistent synthetic or malformed records instead of inferring
+    # certificate failure from a free-text error or a generic SSL exception.
+    if (type(category) is not str or category not in _CERT_VERIFICATION_NOTES
+            or type(timing.cert_error) is not str or not timing.cert_error
+            or type(timing.error) is not str or not timing.error
+            or type(timing.status) is not int or timing.status != 0
+            or timing.tls_ms is not None or timing.ttfb_ms is not None):
+        return None
+    return _CERT_VERIFICATION_NOTES[category]
+
+
 def _worse(current: Severity, candidate: Severity) -> Severity:
     return candidate if candidate.rank > current.rank else current
 
@@ -362,6 +407,9 @@ class WebTimingCheck:
             family_label, family_note = _address_family_value(_connected_address_family(t))
             metrics.append(Metric("metric.web_tcp_address_family", f"{host} · {family_label}",
                                   family_note, ok=None))
+            cert_note = _certificate_verification_note(t)
+            if cert_note is not None:
+                metrics.append(Metric("metric.web_tls_verification", host, cert_note, ok=None))
             if not t.ok:
                 metrics.append(Metric(
                     "metric.web_target", host,
