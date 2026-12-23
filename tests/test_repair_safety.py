@@ -136,6 +136,8 @@ def test_dns_mode_not_taken_from_alias(store, monkeypatch):
         assert base.read_dns_config("dhcp 192.0.2.8", strict_source=True) == (["192.0.2.53"], expected)
 
     target = SimpleNamespace(primary=pw.AdapterInfo(name="Lab", status="Up", if_index=17, interface_guid="test-guid"))
+    monkeypatch.setattr(pw,"collect_adapters",Mock(return_value=[target.primary]))
+    monkeypatch.setattr(pw,"run_ps_json",Mock(return_value={"mode":"primary"}))
     write_static = Mock(side_effect=AssertionError("real writes are not needed"))
     write_dhcp = Mock(side_effect=AssertionError("real writes are not needed"))
     monkeypatch.setattr(dns_actions, "netsh_dns_static", write_static)

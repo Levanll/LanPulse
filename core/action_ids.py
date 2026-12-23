@@ -44,14 +44,14 @@ ACTIONS: dict[str, ActionMeta] = {
         title="切换至公共 DNS 服务器",
         risk=RiskLevel.MEDIUM,
         description="将当前上网网卡的 DNS 改为公共 DNS（默认阿里 223.5.5.5 / 腾讯 119.29.29.29）。"
-                    "原 DNS 配置会完整备份，可一键还原。",
+                    "备份 IPv4 DNS 来源、服务器和注册模式；并非完整 DNS 设置备份。",
         default_selected=False,
     ),
     "dns.restore_dhcp": ActionMeta(
         action_id="dns.restore_dhcp",
         title="DNS 恢复为自动获取",
         risk=RiskLevel.LOW,
-        description="把网卡 DNS 改回由路由器 / DHCP 自动下发，适合接入公司或校园网的场景。",
+        description="把网卡 DNS 改回由路由器 / DHCP 自动下发，仅当 DHCP 是所需 DNS 来源时使用，受管理网络请咨询 IT。",
     ),
     # ---------------- HOSTS ----------------
     "hosts.clean_bad_lines": ActionMeta(

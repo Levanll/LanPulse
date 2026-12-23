@@ -374,7 +374,16 @@ _NETSH_TIMEOUT = 30.0
 _REG_TIMEOUT = 40.0
 
 
-def netsh_dns_static(alias: str, servers: Sequence[str]) -> str:
+_DNS_REGISTRATION_MODES = ("none", "primary", "both")
+
+
+def _dns_registration_arg(mode: str) -> str:
+    if type(mode) is not str or mode not in _DNS_REGISTRATION_MODES:
+        raise ValueError("Unconfirmed DNS registration mode")
+    return f"register={mode}"
+
+
+def netsh_dns_static(alias: str, servers: Sequence[str], *, registration_mode: str) -> str:
     """把网卡 DNS 设为静态列表：首条 set，其余 add index=2..n。"""
     if not servers:
         raise ValueError("DNS 服务器列表为空")
@@ -382,7 +391,7 @@ def netsh_dns_static(alias: str, servers: Sequence[str]) -> str:
     out = run_or_raise(
         ["netsh", "interface", "ipv4", "set", "dnsservers",
          f"name={alias}", "source=static", f"address={servers[0]}",
-         "register=primary", "validate=no"],
+         _dns_registration_arg(registration_mode), "validate=no"],
         timeout=_NETSH_TIMEOUT,
         what=f"设置「{alias}」的首选 DNS",
     )
@@ -396,10 +405,10 @@ def netsh_dns_static(alias: str, servers: Sequence[str]) -> str:
     return out
 
 
-def netsh_dns_dhcp(alias: str) -> str:
+def netsh_dns_dhcp(alias: str, *, registration_mode: str) -> str:
     _check_alias(alias)
     return run_or_raise(
-        ["netsh", "interface", "ipv4", "set", "dnsservers", f"name={alias}", "source=dhcp"],
+        ["netsh", "interface", "ipv4", "set", "dnsservers", f"name={alias}", "source=dhcp", _dns_registration_arg(registration_mode)],
         timeout=_NETSH_TIMEOUT,
         what=f"把「{alias}」的 DNS 恢复为自动获取",
     )

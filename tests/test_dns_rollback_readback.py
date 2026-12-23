@@ -39,7 +39,7 @@ def synth(monkeypatch,tmp_path):
     monkeypatch.setattr(base,"run_or_raise",runner)
     monkeypatch.setattr(rb,"netsh_dns_static",static);monkeypatch.setattr(rb,"netsh_dns_dhcp",auto)
     monkeypatch.setattr(pw,"run_cmd",Mock(side_effect=AssertionError("unexpected native command")))
-    monkeypatch.setattr(pw,"run_ps_json",Mock(side_effect=AssertionError("unexpected native query")))
+    monkeypatch.setattr(pw,"run_ps_json",Mock(return_value={"mode":"primary"}))
     return store,inv,runner,static,auto
 
 
@@ -63,7 +63,7 @@ def test_legacy_backup_current_guid_and_ordered_static(synth):
             result=rb.rollback_item(store,None,None,item,elevated=True)
             assert (result.state is ActionState.ROLLED_BACK and result.verified is True) is expected
             if not expected:assert result.state is ActionState.ROLLBACK_FAILED and result.verified is False
-            assert static.call_args.args==("EXAMPLE-NEW",[A,B])
+            assert static.call_args.args==("EXAMPLE-NEW",[A,B]) and static.call_args.kwargs=={"registration_mode":"primary"}
     assert static.call_count==12
     automatic.assert_not_called()
 
@@ -104,11 +104,11 @@ def test_invalid_backup_and_identity_no_setters(synth):
 def test_identity_changes_after_setter_stop_readback_or_confirmation(synth):
     store,inv,runner,static,auto=synth
     replacement=replace(AD,interface_guid="other")
-    inv.side_effect=[[AD],[replacement]]
+    inv.side_effect=[[AD],[AD],[AD],[replacement]]
     result=rb.rollback_item(store,None,None,_item(),elevated=True)
     assert result.state is ActionState.ROLLBACK_FAILED and result.verified is False
     static.assert_called_once();runner.assert_not_called()
-    inv.side_effect=[[AD],[AD],[replacement]]
+    inv.side_effect=[[AD],[AD],[AD],[AD],[replacement]]
     result=rb.rollback_item(store,None,None,_item(),elevated=True)
     assert result.state is ActionState.ROLLBACK_FAILED and result.verified is False
     assert static.call_count==2 and runner.call_count==1
@@ -126,7 +126,7 @@ def test_engine_failure_retains_backup_no_new_restored_marker(synth):
     report=RepairEngine(store=store).rollback(session.session_id,None)
     assert report.results[0].state is ActionState.ROLLBACK_FAILED and report.results[0].verified is False
     assert store.load(session.session_id).restored_at is None and Path(path).read_bytes()==raw
-    static.assert_called_once_with("EXAMPLE-NEW",[A,B]);auto.assert_not_called()
+    static.assert_called_once_with("EXAMPLE-NEW",[A,B],registration_mode="primary");auto.assert_not_called()
     before=inv.call_count
     result=rb.rollback_item(store,session,None,item,elevated=False)
     assert result.state is ActionState.SKIPPED and inv.call_count==before
@@ -137,7 +137,7 @@ def test_setter_failure_does_not_readback_and_verified_success_marks_restored(sy
     static.side_effect=RuntimeError("synthetic setter failure")
     result=rb.rollback_item(store,None,None,_item(),elevated=True)
     assert result.state is ActionState.ROLLBACK_FAILED and result.verified is False
-    assert inv.call_count==1;runner.assert_not_called();static.assert_called_once()
+    assert inv.call_count==3;runner.assert_not_called();static.assert_called_once()
     static.reset_mock();static.side_effect=None;static.return_value=""
     session=store.begin(kind="synthetic")
     item=store.capture_state(session,key="dns:test-guid",kind="dns",label="DNS",payload=_item().payload)
@@ -146,7 +146,7 @@ def test_setter_failure_does_not_readback_and_verified_success_marks_restored(sy
     report=RepairEngine(store=store).rollback(session.session_id,None)
     assert report.results[0].state is ActionState.ROLLED_BACK and report.results[0].verified is True
     assert store.load(session.session_id).restored_at is not None
-    static.assert_called_once_with("EXAMPLE-NEW",[A,B]);auto.assert_not_called()
+    static.assert_called_once_with("EXAMPLE-NEW",[A,B],registration_mode="primary");auto.assert_not_called()
 
 
 def test_referenced_state_copy_typed_match_and_legacy_inline_only(synth):
@@ -182,7 +182,7 @@ def test_referenced_state_copy_typed_match_and_legacy_inline_only(synth):
     assert result.state is ActionState.ROLLBACK_FAILED and static.call_count==before
     result=rb.rollback_item(store,None,None,_item(),elevated=True)
     assert result.state is ActionState.ROLLED_BACK and t("msg.dns_rollback.copy_legacy") in result.detail
-    static.assert_called_with("EXAMPLE-NEW",[A,B])
+    static.assert_called_with("EXAMPLE-NEW",[A,B],registration_mode="primary")
 
 
 def test_bad_copy_fails_engine_without_modifying_backup(synth):
@@ -211,3 +211,26 @@ def test_copy_failure_does_not_stop_other_item_in_session(synth,monkeypatch):
     assert not report.marked_restored and store.load(session.session_id).restored_at is None
     tcp.assert_called_once_with("autotuninglevel","normal")
     static.assert_not_called();auto.assert_not_called();inv.assert_not_called()
+
+
+def test_registration_legacy_preserves_current_and_new_mismatch_refuses(synth,monkeypatch):
+    from core.i18n import t
+    store,inv,runner,static,auto=synth
+    current=Mock(return_value={"mode":"both"})
+    monkeypatch.setattr(pw,"run_ps_json",current)
+    result=rb.rollback_item(store,None,None,_item(),elevated=True)
+    assert result.state is ActionState.ROLLED_BACK
+    assert t("msg.dns_rollback.registration_legacy") in result.detail
+    static.assert_called_once_with("EXAMPLE-NEW",[A,B],registration_mode="both")
+    static.reset_mock()
+    for malformed in (None,True,[], "invalid","primary"):
+        result=rb.rollback_item(store,None,None,_item(registration_mode=malformed),elevated=True)
+        assert result.state is ActionState.ROLLBACK_FAILED
+    static.assert_not_called()
+    result=rb.rollback_item(store,None,None,_item(registration_mode="both"),elevated=True)
+    assert result.state is ActionState.ROLLED_BACK
+    static.assert_called_once_with("EXAMPLE-NEW",[A,B],registration_mode="both")
+    static.reset_mock();current.side_effect=[{"mode":"both"},{"mode":"none"}]
+    result=rb.rollback_item(store,None,None,_item(registration_mode="both"),elevated=True)
+    assert result.state is ActionState.ROLLBACK_FAILED and result.verified is False
+    static.assert_called_once()

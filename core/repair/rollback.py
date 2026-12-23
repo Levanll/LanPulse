@@ -295,7 +295,7 @@ def _check_dns_backup_copy(store, session, item: BackupItem, result: ActionResul
 
 
 def _rollback_dns(store, session, ctx: Any, item: BackupItem, result: ActionResult) -> str:
-    from .dns_actions import _resolve_dns_backup_target, _verify_dns_target
+    from .dns_actions import _resolve_dns_backup_target, _read_bound_registration, _verify_dns_target
 
     payload = item.payload
     if type(payload) is not dict:
@@ -309,21 +309,31 @@ def _rollback_dns(store, session, ctx: Any, item: BackupItem, result: ActionResu
             or len(set(servers)) != len(servers) or (not was_dhcp and not servers)):
         raise ValueError(t("msg.dns_rollback.invalid_backup"))
 
+    from .base import _DNS_REGISTRATION_MODES
+    has_mode = "registration_mode" in payload
+    saved_mode = payload.get("registration_mode")
+    if has_mode and (type(saved_mode) is not str or saved_mode not in _DNS_REGISTRATION_MODES):
+        raise ValueError(t("msg.dns_rollback.invalid_backup"))
     _check_dns_backup_copy(store, session, item, result)
 
     # Current alias/index can differ from the historical snapshot. Use a unique
     # current match of the saved GUID immediately before the existing setter.
     target = _resolve_dns_backup_target(guid)
+    mode = _read_bound_registration(target)
+    if has_mode and mode != saved_mode:
+        raise RuntimeError(t("msg.dns_config.changed_since_backup"))
     if was_dhcp:
-        netsh_dns_dhcp(target.alias)
+        netsh_dns_dhcp(target.alias, registration_mode=mode)
         expected = None
     else:
-        netsh_dns_static(target.alias, servers)
+        netsh_dns_static(target.alias, servers, registration_mode=mode)
         expected = servers
-    verified, message = _verify_dns_target(target, expected)
+    verified, message = _verify_dns_target(target, expected, mode)
     if not verified:
         raise RuntimeError(message)
     result.detail.append(message)
+    if not has_mode:
+        result.detail.append(t("msg.dns_rollback.registration_legacy"))
     return t("msg.dns_rollback.verified")
 
 

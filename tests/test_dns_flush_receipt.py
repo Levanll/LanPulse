@@ -182,9 +182,18 @@ def test_shared_confirmation_and_row_dont_claim_restored_access(monkeypatch, lan
         monkeypatch.setattr(QMessageBox, "exec", cancel)
         assert not confirm_repair_actions(None, [ID], backup_root="synthetic")
         assert i18n.t("page.repair.confirm_dns_flush") in seen[-1]
+        assert i18n.t("page.repair.confirm_dns_fresh_snapshot") not in seen[-1]
+        assert i18n.t("backup.confirm_dns_registration") not in seen[-1]
         assert not confirm_repair_actions(None, ["dns.set_public"], backup_root="synthetic")
         assert i18n.t("page.repair.confirm_dns_flush") not in seen[-1]
         assert i18n.t("page.repair.confirm_public_dns") in seen[-1]
+        assert i18n.t("page.repair.confirm_dns_fresh_snapshot") in seen[-1]
+        assert i18n.t("backup.confirm_dns_registration") in seen[-1]
+        assert not confirm_repair_actions(None, ["dns.restore_dhcp"], backup_root="synthetic")
+        assert i18n.t("page.repair.confirm_dns_fresh_snapshot") in seen[-1]
+        assert i18n.t("backup.confirm_dns_registration") in seen[-1]
+        assert i18n.t("page.repair.confirm_public_dns") not in seen[-1]
+        assert i18n.t("page.repair.confirm_dns_flush") not in seen[-1]
         assert not ACTIONS["dns.set_public"].default_selected
         row = ActionRow(ACTIONS[ID])
         message = i18n.t("msg.dns_flush.done")
