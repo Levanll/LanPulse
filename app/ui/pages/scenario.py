@@ -37,6 +37,7 @@ from core.smb_client_policy import SmbClientPolicy, valid_result as valid_smb_po
 from core.protocol_bindings import BindingSnapshot, valid_result as valid_binding_snapshot, display_lines as binding_lines, status_key as binding_status_key
 from core.wired_link_rates import WiredSnapshot, valid_result as valid_wired_snapshot, display_lines as wired_lines, status_key as wired_status_key
 from core.tcpip_conflict_history import ConflictSnapshot, valid_result as valid_conflict_snapshot, display_lines as conflict_lines, status_key as conflict_status_key
+from core.proxy_autodetect import WpadSnapshot, valid_result as valid_wpad_snapshot, display_lines as wpad_lines, status_key as wpad_status_key
 from core.doh_correlation import DohSnapshot, valid_result as valid_doh_snapshot, display_lines as doh_lines, status_key as doh_status_key
 from core.firewall_profile_hint import FirewallPolicySnapshot, valid_result as valid_firewall_snapshot, display_lines as firewall_lines, status_key as firewall_status_key
 from app.ui.theme import T, ui_font
@@ -154,6 +155,8 @@ class ScenarioPage(QWidget):
     wired_rates_stop_requested = Signal()
     conflict_history_requested = Signal()
     conflict_history_stop_requested = Signal()
+    wpad_config_requested = Signal()
+    wpad_config_stop_requested = Signal()
     doh_correlation_requested = Signal()
     doh_correlation_stop_requested = Signal()
 
@@ -218,6 +221,10 @@ class ScenarioPage(QWidget):
         self._conflict_owner = None
         self._conflict_state = "idle"
         self._conflict_dialog: QDialog | None = None
+        self._wpad_config = None
+        self._wpad_owner = None
+        self._wpad_state = "idle"
+        self._wpad_dialog: QDialog | None = None
         self._doh_correlation = None
         self._doh_owner = None
         self._doh_state = "idle"
@@ -480,6 +487,30 @@ class ScenarioPage(QWidget):
         self.proxy_env_result.setTextFormat(Qt.TextFormat.PlainText)
         proxy_env.body.addWidget(self.proxy_env_result)
         lay.addWidget(proxy_env)
+
+        wpad = Panel()
+        self.wpad_config_hint = QLabel("")
+        self.wpad_config_hint.setWordWrap(True)
+        self.wpad_config_hint.setTextFormat(Qt.TextFormat.PlainText)
+        wpad.body.addWidget(self.wpad_config_hint)
+        self.btn_wpad_config = QPushButton("")
+        self.btn_wpad_stop = QPushButton("")
+        self.btn_wpad_details = QPushButton("")
+        self.btn_wpad_clear = QPushButton("")
+        for button in (self.btn_wpad_config, self.btn_wpad_stop, self.btn_wpad_details, self.btn_wpad_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            wpad.body.addWidget(button)
+        self.btn_wpad_config.clicked.connect(self.wpad_config_requested.emit)
+        self.btn_wpad_stop.clicked.connect(self.wpad_config_stop_requested.emit)
+        self.btn_wpad_details.clicked.connect(self._view_wpad_config)
+        self.btn_wpad_clear.clicked.connect(self.clear_wpad_config)
+        self.wpad_config_status = QLabel("")
+        self.wpad_config_status.setWordWrap(True)
+        self.wpad_config_status.setTextFormat(Qt.TextFormat.PlainText)
+        wpad.body.addWidget(self.wpad_config_status)
+        self._wpad_panel = wpad
+        lay.addWidget(wpad, 0, Qt.AlignmentFlag.AlignLeft)
 
         destination = Panel()
         self.destination_hint = QLabel("")
@@ -1038,6 +1069,8 @@ class ScenarioPage(QWidget):
             self._wired_panel.setMaximumWidth(width)
         if hasattr(self, "_conflict_panel"):
             self._conflict_panel.setMaximumWidth(width)
+        if hasattr(self, "_wpad_panel"):
+            self._wpad_panel.setMaximumWidth(width)
         if hasattr(self, "_doh_panel"):
             self._doh_panel.setMaximumWidth(width)
 
@@ -1579,6 +1612,82 @@ class ScenarioPage(QWidget):
         self.conflict_history_status.setText(text)
         self.conflict_history_status.setVisible(bool(text))
 
+    def begin_wpad_config(self, owner: object) -> bool:
+        if owner is None or self._wpad_owner is not None:
+            return False
+        self._wpad_owner = owner
+        self._wpad_config = None
+        self._wpad_state = "reading"
+        self._render_wpad_config()
+        return True
+
+    def stop_wpad_config(self, owner: object) -> None:
+        if owner is self._wpad_owner and owner is not None:
+            self._wpad_state = "stopping"
+            self._render_wpad_config()
+
+    def finish_wpad_config(self, owner: object, result: WpadSnapshot | None) -> None:
+        if owner is not self._wpad_owner or owner is None:
+            return
+        self._wpad_owner = None
+        if self._wpad_state == "stopping" or result is None:
+            self._wpad_config = None
+            self._wpad_state = "cancelled"
+        else:
+            self._wpad_config = result if valid_wpad_snapshot(result) else WpadSnapshot("malformed")
+            self._wpad_state = "result"
+        self._render_wpad_config()
+
+    def clear_wpad_config(self) -> None:
+        if self._wpad_owner is not None:
+            return
+        self._wpad_config = None
+        self._wpad_state = "idle"
+        self._render_wpad_config()
+
+    def _view_wpad_config(self) -> None:
+        if self._wpad_dialog is not None or self._wpad_owner is not None or self._wpad_config is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("wpad_config.details"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setTabChangesFocus(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("wpad_config.details"))
+        details.setPlainText("\n".join(wpad_lines(self._wpad_config)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._wpad_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._wpad_dialog is dialog:
+                self._wpad_dialog = None
+            dialog.deleteLater()
+
+    def _render_wpad_config(self) -> None:
+        if self._wpad_dialog is not None:
+            self._wpad_dialog.reject()
+        self._fit_bounded_panels()
+        busy = self._wpad_owner is not None
+        self.btn_wpad_config.setEnabled(not busy)
+        self.btn_wpad_stop.setEnabled(self._wpad_state == "reading")
+        self.btn_wpad_details.setEnabled(not busy and self._wpad_config is not None)
+        self.btn_wpad_clear.setEnabled(not busy and self._wpad_state != "idle")
+        key = self._wpad_state
+        if key == "result":
+            key = wpad_status_key(self._wpad_config)
+        text = "" if key == "idle" else t("wpad_config." + key)
+        self.wpad_config_status.setText(text)
+        self.wpad_config_status.setVisible(bool(text))
+
     def begin_doh_correlation(self, owner: object) -> bool:
         if owner is None or self._doh_owner is not None:
             return False
@@ -1751,6 +1860,12 @@ class ScenarioPage(QWidget):
         self.btn_conflict_details.setText(t("conflict_history.details"))
         self.btn_conflict_clear.setText(t("conflict_history.clear"))
         self._render_conflict_history()
+        self.wpad_config_hint.setText(t("wpad_config.hint"))
+        self.btn_wpad_config.setText(t("wpad_config.read"))
+        self.btn_wpad_stop.setText(t("wpad_config.stop"))
+        self.btn_wpad_details.setText(t("wpad_config.details"))
+        self.btn_wpad_clear.setText(t("wpad_config.clear"))
+        self._render_wpad_config()
         self.doh_correlation_hint.setText(t("doh_correlation.hint"))
         self.btn_doh_correlation.setText(t("doh_correlation.read"))
         self.btn_doh_stop.setText(t("doh_correlation.stop"))
