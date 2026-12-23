@@ -33,6 +33,7 @@ from core.net_device_codes import NetDeviceCodes, display_lines as net_device_co
 from core.wifi_availability import WifiAvailability, display_lines as wifi_availability_lines, valid_result as valid_wifi_availability
 from core.scenarios import all_scenarios, get_scenario
 from core.network_profile_hint import ProfileSnapshot, ProfileCategory, validate_profile_snapshot
+from core.smb_client_policy import SmbClientPolicy, valid_result as valid_smb_policy, display_lines as smb_policy_lines
 from app.ui.theme import T, ui_font
 from app.ui.widgets import Panel
 
@@ -138,6 +139,8 @@ class ScenarioPage(QWidget):
     portal_hint_stop_requested = Signal()
     network_profiles_requested = Signal()
     network_profiles_stop_requested = Signal()
+    smb_policy_requested = Signal()
+    smb_policy_stop_requested = Signal()
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -180,6 +183,10 @@ class ScenarioPage(QWidget):
         self._portal_hint_state = 'idle'
         self._network_profiles: ProfileSnapshot | None = None
         self._network_profiles_state = 'idle'
+        self._smb_policy = None
+        self._smb_owner = None
+        self._smb_state = 'idle'
+        self._smb_dialog: QDialog | None = None
         self._build()
 
     def _build(self) -> None:
@@ -376,7 +383,7 @@ class ScenarioPage(QWidget):
         # the actual viewport, with the details in a bounded modal.
         lay.addWidget(resume, 0, Qt.AlignmentFlag.AlignLeft)
         scroll.viewport().installEventFilter(self)
-        self._fit_resume_panel()
+        self._fit_bounded_panels()
 
         portal = Panel()
         self.portal_hint = QLabel("")
@@ -523,6 +530,31 @@ class ScenarioPage(QWidget):
         self.network_profiles_advice.setWordWrap(True)
         profiles.body.addWidget(self.network_profiles_advice)
         lay.addWidget(profiles)
+
+        smb = Panel()
+        self.smb_policy_hint = QLabel("")
+        self.smb_policy_hint.setWordWrap(True)
+        self.smb_policy_hint.setTextFormat(Qt.TextFormat.PlainText)
+        smb.body.addWidget(self.smb_policy_hint)
+        self.btn_smb_policy = QPushButton("")
+        self.btn_smb_stop = QPushButton("")
+        self.btn_smb_details = QPushButton("")
+        self.btn_smb_clear = QPushButton("")
+        for button in (self.btn_smb_policy, self.btn_smb_stop, self.btn_smb_details, self.btn_smb_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            smb.body.addWidget(button)
+        self.btn_smb_policy.clicked.connect(self.smb_policy_requested.emit)
+        self.btn_smb_stop.clicked.connect(self.smb_policy_stop_requested.emit)
+        self.btn_smb_details.clicked.connect(self._view_smb_policy)
+        self.btn_smb_clear.clicked.connect(self.clear_smb_policy)
+        self.smb_policy_status = QLabel("")
+        self.smb_policy_status.setWordWrap(True)
+        self.smb_policy_status.setTextFormat(Qt.TextFormat.PlainText)
+        smb.body.addWidget(self.smb_policy_status)
+        self._smb_panel = smb
+        lay.addWidget(smb, 0, Qt.AlignmentFlag.AlignLeft)
+        self._fit_bounded_panels()
 
         # 完整体检单独一条，视觉上区分
         full = get_scenario("full")
@@ -833,14 +865,17 @@ class ScenarioPage(QWidget):
         self._resume_state = "idle"
         self._render_resume()
 
-    def _fit_resume_panel(self) -> None:
+    def _fit_bounded_panels(self) -> None:
         # Inner scenario layout's horizontal margins are 2+10.
-        self._resume_panel.setMaximumWidth(max(160, self._scenario_scroll.viewport().width() - 12))
+        width = max(160, self._scenario_scroll.viewport().width() - 12)
+        self._resume_panel.setMaximumWidth(width)
+        if hasattr(self, "_smb_panel"):
+            self._smb_panel.setMaximumWidth(width)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if (hasattr(self, "_resume_panel") and watched is self._scenario_scroll.viewport()
                 and event.type() == QEvent.Type.Resize):
-            self._fit_resume_panel()
+            self._fit_bounded_panels()
         return super().eventFilter(watched, event)
 
     def _close_resume_dialog(self) -> None:
@@ -876,7 +911,7 @@ class ScenarioPage(QWidget):
 
     def _render_resume(self) -> None:
         self._close_resume_dialog()
-        self._fit_resume_panel()
+        self._fit_bounded_panels()
         busy = self._resume_owner is not None
         baseline = resume_has_evidence(self._resume_before)
         self.btn_resume_baseline.setEnabled(not busy)
@@ -997,6 +1032,83 @@ class ScenarioPage(QWidget):
         self.destination_result.setText(text)
         self.destination_result.setVisible(bool(text))
 
+    def begin_smb_policy(self, owner: object) -> bool:
+        if owner is None or self._smb_owner is not None:
+            return False
+        self._smb_owner = owner
+        self._smb_policy = None
+        self._smb_state = "reading"
+        self._render_smb_policy()
+        return True
+
+    def stop_smb_policy(self, owner: object) -> None:
+        if owner is self._smb_owner and owner is not None:
+            self._smb_state = "stopping"
+            self._render_smb_policy()
+
+    def finish_smb_policy(self, owner: object, result: SmbClientPolicy | None) -> None:
+        if owner is not self._smb_owner or owner is None:
+            return
+        self._smb_owner = None
+        if self._smb_state == "stopping" or result is None:
+            self._smb_policy = None
+            self._smb_state = "cancelled"
+        else:
+            self._smb_policy = result if valid_smb_policy(result) else SmbClientPolicy()
+            self._smb_state = "result"
+        self._render_smb_policy()
+
+    def clear_smb_policy(self) -> None:
+        if self._smb_owner is not None:
+            return
+        self._smb_policy = None
+        self._smb_state = "idle"
+        self._render_smb_policy()
+
+    def _view_smb_policy(self) -> None:
+        if self._smb_dialog is not None or self._smb_owner is not None or self._smb_policy is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("smb_policy.details"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("smb_policy.details"))
+        details.setPlainText("\n".join(smb_policy_lines(self._smb_policy)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._smb_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._smb_dialog is dialog:
+                self._smb_dialog = None
+            dialog.deleteLater()
+
+    def _render_smb_policy(self) -> None:
+        if self._smb_dialog is not None:
+            self._smb_dialog.reject()
+        self._fit_bounded_panels()
+        busy = self._smb_owner is not None
+        self.btn_smb_policy.setEnabled(not busy)
+        self.btn_smb_stop.setEnabled(self._smb_state == "reading")
+        self.btn_smb_details.setEnabled(not busy and self._smb_policy is not None)
+        self.btn_smb_clear.setEnabled(not busy and self._smb_state != "idle")
+        key = self._smb_state
+        if key == "result":
+            key = ("unavailable" if self._smb_policy.signing is None and self._smb_policy.guest is None
+                   else "partial" if self._smb_policy.signing is None or self._smb_policy.guest is None
+                   else "result")
+        text = "" if key == "idle" else t("smb_policy." + key)
+        self.smb_policy_status.setText(text)
+        self.smb_policy_status.setVisible(bool(text))
+
     def begin_network_profiles(self) -> None:
         self._network_profiles = None
         self._network_profiles_state = "reading"
@@ -1064,6 +1176,12 @@ class ScenarioPage(QWidget):
         self.btn_network_profiles_stop.setText(t("network_profiles.stop"))
         self.btn_network_profiles_clear.setText(t("network_profiles.clear"))
         self._render_network_profiles()
+        self.smb_policy_hint.setText(t("smb_policy.hint"))
+        self.btn_smb_policy.setText(t("smb_policy.read"))
+        self.btn_smb_stop.setText(t("smb_policy.stop"))
+        self.btn_smb_details.setText(t("smb_policy.details"))
+        self.btn_smb_clear.setText(t("smb_policy.clear"))
+        self._render_smb_policy()
         self.adapter_counter_hint.setText(t("adapter_counter.hint"))
         self.btn_adapter_counter.setText(t("adapter_counter.start"))
         self.btn_adapter_counter_stop.setText(t("adapter_counter.stop"))
