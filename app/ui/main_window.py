@@ -41,6 +41,7 @@ from core.smb_client_policy import SmbClientPolicy, SmbReadResult, read_owned_po
 from core.protocol_bindings import BindingSnapshot, BindingReadResult, read_owned_bindings, valid_result as valid_binding_snapshot
 from core.firewall_profile_hint import FirewallPolicySnapshot, FirewallPolicyReadResult, read_owned_firewall_policy, valid_result as valid_firewall_snapshot
 from core.wired_link_rates import WiredSnapshot, WiredReadResult, read_owned_wired_rates, valid_result as valid_wired_snapshot
+from core.doh_correlation import DohSnapshot, DohReadResult, read_owned_doh_correlation, valid_result as valid_doh_snapshot
 from core.branding import NAME, NAME_ZH, VERSION
 from core.backup import valid_rollback_fingerprint
 from core.i18n import t
@@ -126,6 +127,7 @@ class MainWindow(QMainWindow):
         self._binding_owner: object | None = None
         self._firewall_owner: object | None = None
         self._wired_owner: object | None = None
+        self._doh_owner: object | None = None
         self._resume_stop: Event | None = None
         self._portal_hint_cancel: Event | None = None
         self._scan_scenario: str | None = None
@@ -376,6 +378,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.firewall_policy_stop_requested.connect(self._on_firewall_policy_stop_requested)
         self.scenario_page.wired_rates_requested.connect(self._on_wired_rates_requested)
         self.scenario_page.wired_rates_stop_requested.connect(self._on_wired_rates_stop_requested)
+        self.scenario_page.doh_correlation_requested.connect(self._on_doh_correlation_requested)
+        self.scenario_page.doh_correlation_stop_requested.connect(self._on_doh_correlation_stop_requested)
         self.scenario_page.adapter_counter_requested.connect(self._on_adapter_counter_requested)
         self.scenario_page.adapter_counter_stop_requested.connect(self._on_adapter_counter_stop_requested)
         self.scenario_page.observation_requested.connect(self._on_observation_requested)
@@ -966,6 +970,39 @@ class MainWindow(QMainWindow):
             result = None
         self.scenario_page.finish_wired_rates(owner, result)
 
+    def _on_doh_correlation_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("doh_correlation.busy"))
+            return
+        owner = object()
+        if not self.scenario_page.begin_doh_correlation(owner):
+            return
+        self._doh_owner = owner
+        self._pending_kind = "doh_correlation"
+        if not self._runner.run(read_owned_doh_correlation, owner=owner):
+            self._pending_kind = ""
+            self._finish_doh_correlation(None, failed=True)
+
+    def _on_doh_correlation_stop_requested(self) -> None:
+        if self._pending_kind == "doh_correlation" and self._runner.cancel():
+            self.scenario_page.stop_doh_correlation(self._doh_owner)
+
+    def _finish_doh_correlation(self, value, *, failed: bool = False) -> None:
+        owner, self._doh_owner = self._doh_owner, None
+        if owner is None:
+            return
+        if self._closing:
+            result = None
+        elif type(value) is DohReadResult and value.owner is owner and valid_doh_snapshot(value.snapshot):
+            result = value.snapshot
+        elif failed:
+            result = DohSnapshot()
+        elif value is not None:
+            result = DohSnapshot("malformed")
+        else:
+            result = None
+        self.scenario_page.finish_doh_correlation(owner, result)
+
     def _on_network_profiles_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("network_profiles.busy"))
@@ -1397,6 +1434,9 @@ class MainWindow(QMainWindow):
         if kind == "wired_rates":
             self._finish_wired_rates(value)
             return
+        if kind == "doh_correlation":
+            self._finish_doh_correlation(value)
+            return
         if kind == "resume":
             self._finish_resume(value)
             return
@@ -1548,6 +1588,8 @@ class MainWindow(QMainWindow):
             self._finish_firewall_policy(None)
         if kind == "wired_rates":
             self._finish_wired_rates(None)
+        if kind == "doh_correlation":
+            self._finish_doh_correlation(None)
         if kind == "resume":
             if self._resume_stop is not None:
                 self._resume_stop.set()
@@ -1604,6 +1646,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "wired_rates":
             self._finish_wired_rates(None, failed=True)
+            return
+        if kind == "doh_correlation":
+            self._finish_doh_correlation(None, failed=True)
             return
         if kind == "resume":
             self._finish_resume(None, failed=True)

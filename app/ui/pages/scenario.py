@@ -36,6 +36,7 @@ from core.network_profile_hint import ProfileSnapshot, ProfileCategory, validate
 from core.smb_client_policy import SmbClientPolicy, valid_result as valid_smb_policy, display_lines as smb_policy_lines
 from core.protocol_bindings import BindingSnapshot, valid_result as valid_binding_snapshot, display_lines as binding_lines, status_key as binding_status_key
 from core.wired_link_rates import WiredSnapshot, valid_result as valid_wired_snapshot, display_lines as wired_lines, status_key as wired_status_key
+from core.doh_correlation import DohSnapshot, valid_result as valid_doh_snapshot, display_lines as doh_lines, status_key as doh_status_key
 from core.firewall_profile_hint import FirewallPolicySnapshot, valid_result as valid_firewall_snapshot, display_lines as firewall_lines, status_key as firewall_status_key
 from app.ui.theme import T, ui_font
 from app.ui.widgets import Panel
@@ -150,6 +151,8 @@ class ScenarioPage(QWidget):
     firewall_policy_stop_requested = Signal()
     wired_rates_requested = Signal()
     wired_rates_stop_requested = Signal()
+    doh_correlation_requested = Signal()
+    doh_correlation_stop_requested = Signal()
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -208,6 +211,10 @@ class ScenarioPage(QWidget):
         self._wired_owner = None
         self._wired_state = "idle"
         self._wired_dialog: QDialog | None = None
+        self._doh_correlation = None
+        self._doh_owner = None
+        self._doh_state = "idle"
+        self._doh_dialog: QDialog | None = None
         self._build()
 
     def _build(self) -> None:
@@ -509,6 +516,31 @@ class ScenarioPage(QWidget):
         self.dns_suffix_result.setTextFormat(Qt.TextFormat.PlainText)
         destination.body.addWidget(self.dns_suffix_result)
         lay.addWidget(destination)
+        doh = Panel()
+        self.doh_correlation_hint = QLabel("")
+        self.doh_correlation_hint.setWordWrap(True)
+        self.doh_correlation_hint.setTextFormat(Qt.TextFormat.PlainText)
+        doh.body.addWidget(self.doh_correlation_hint)
+        self.btn_doh_correlation = QPushButton("")
+        self.btn_doh_stop = QPushButton("")
+        self.btn_doh_details = QPushButton("")
+        self.btn_doh_clear = QPushButton("")
+        for button in (self.btn_doh_correlation, self.btn_doh_stop, self.btn_doh_details, self.btn_doh_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            doh.body.addWidget(button)
+        self.btn_doh_correlation.clicked.connect(self.doh_correlation_requested.emit)
+        self.btn_doh_stop.clicked.connect(self.doh_correlation_stop_requested.emit)
+        self.btn_doh_details.clicked.connect(self._view_doh_correlation)
+        self.btn_doh_clear.clicked.connect(self.clear_doh_correlation)
+        self.doh_correlation_status = QLabel("")
+        self.doh_correlation_status.setWordWrap(True)
+        self.doh_correlation_status.setTextFormat(Qt.TextFormat.PlainText)
+        doh.body.addWidget(self.doh_correlation_status)
+        self._doh_panel = doh
+        lay.addWidget(doh, 0, Qt.AlignmentFlag.AlignLeft)
+        self._fit_bounded_panels()
+
         ip_states = Panel()
         self.ip_states_hint = QLabel("")
         self.ip_states_hint.setWordWrap(True)
@@ -973,6 +1005,8 @@ class ScenarioPage(QWidget):
             self._firewall_panel.setMaximumWidth(width)
         if hasattr(self, "_wired_panel"):
             self._wired_panel.setMaximumWidth(width)
+        if hasattr(self, "_doh_panel"):
+            self._doh_panel.setMaximumWidth(width)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if (hasattr(self, "_resume_panel") and watched is self._scenario_scroll.viewport()
@@ -1436,6 +1470,81 @@ class ScenarioPage(QWidget):
         self.wired_rates_status.setText(text)
         self.wired_rates_status.setVisible(bool(text))
 
+    def begin_doh_correlation(self, owner: object) -> bool:
+        if owner is None or self._doh_owner is not None:
+            return False
+        self._doh_owner = owner
+        self._doh_correlation = None
+        self._doh_state = "reading"
+        self._render_doh_correlation()
+        return True
+
+    def stop_doh_correlation(self, owner: object) -> None:
+        if owner is self._doh_owner and owner is not None:
+            self._doh_state = "stopping"
+            self._render_doh_correlation()
+
+    def finish_doh_correlation(self, owner: object, result: DohSnapshot | None) -> None:
+        if owner is not self._doh_owner or owner is None:
+            return
+        self._doh_owner = None
+        if self._doh_state == "stopping" or result is None:
+            self._doh_correlation = None
+            self._doh_state = "cancelled"
+        else:
+            self._doh_correlation = result if valid_doh_snapshot(result) else DohSnapshot("malformed")
+            self._doh_state = "result"
+        self._render_doh_correlation()
+
+    def clear_doh_correlation(self) -> None:
+        if self._doh_owner is not None:
+            return
+        self._doh_correlation = None
+        self._doh_state = "idle"
+        self._render_doh_correlation()
+
+    def _view_doh_correlation(self) -> None:
+        if self._doh_dialog is not None or self._doh_owner is not None or self._doh_correlation is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("doh_correlation.details"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("doh_correlation.details"))
+        details.setPlainText("\n".join(doh_lines(self._doh_correlation)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._doh_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._doh_dialog is dialog:
+                self._doh_dialog = None
+            dialog.deleteLater()
+
+    def _render_doh_correlation(self) -> None:
+        if self._doh_dialog is not None:
+            self._doh_dialog.reject()
+        self._fit_bounded_panels()
+        busy = self._doh_owner is not None
+        self.btn_doh_correlation.setEnabled(not busy)
+        self.btn_doh_stop.setEnabled(self._doh_state == "reading")
+        self.btn_doh_details.setEnabled(not busy and self._doh_correlation is not None)
+        self.btn_doh_clear.setEnabled(not busy and self._doh_state != "idle")
+        key = self._doh_state
+        if key == "result":
+            key = doh_status_key(self._doh_correlation)
+        text = "" if key == "idle" else t("doh_correlation." + key)
+        self.doh_correlation_status.setText(text)
+        self.doh_correlation_status.setVisible(bool(text))
+
     def begin_network_profiles(self) -> None:
         self._network_profiles = None
         self._network_profiles_state = "reading"
@@ -1527,6 +1636,12 @@ class ScenarioPage(QWidget):
         self.btn_wired_details.setText(t("wired_rates.details"))
         self.btn_wired_clear.setText(t("wired_rates.clear"))
         self._render_wired_rates()
+        self.doh_correlation_hint.setText(t("doh_correlation.hint"))
+        self.btn_doh_correlation.setText(t("doh_correlation.read"))
+        self.btn_doh_stop.setText(t("doh_correlation.stop"))
+        self.btn_doh_details.setText(t("doh_correlation.details"))
+        self.btn_doh_clear.setText(t("doh_correlation.clear"))
+        self._render_doh_correlation()
         self.adapter_counter_hint.setText(t("adapter_counter.hint"))
         self.btn_adapter_counter.setText(t("adapter_counter.start"))
         self.btn_adapter_counter_stop.setText(t("adapter_counter.stop"))
