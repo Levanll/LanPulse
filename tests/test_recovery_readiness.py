@@ -305,7 +305,12 @@ def test_acknowledgement_wraps_for_large_font_without_growing_dialog(language, m
             label = box._ack_labels[cb]
             assert label.wordWrap() and label.height() >= label.heightForWidth(label.width())
             assert label.text() == cb.accessibleName()
-            assert QFontMetrics(label.font()).horizontalAdvance(label.text()) > 760
+            advance = QFontMetrics(label.font()).horizontalAdvance(label.text())
+            assert advance > 760 and advance > label.width()
+            wide_width = max(2 * label.width(), 2 * advance, 1600)
+            unwrapped_height = label.heightForWidth(wide_width)
+            wrapped_height = label.heightForWidth(label.width())
+            assert 0 < unwrapped_height < wrapped_height <= label.height()
             accessible = QAccessible.queryAccessibleInterface(cb)
             assert accessible.role() == QAccessible.Role.CheckBox
             assert accessible.text(QAccessible.Text.Name) == label.text()
@@ -315,8 +320,6 @@ def test_acknowledgement_wraps_for_large_font_without_growing_dialog(language, m
                 assert box.rect().contains(control.mapTo(box, control.rect().bottomRight()))
             assert not cb.isChecked()
         label = box._ack_labels[box.recovery_ack]
-        assert QFontMetrics(label.font()).horizontalAdvance(label.text()) > label.width()
-        assert label.height() >= 2 * QFontMetrics(label.font()).lineSpacing() - 2
         QTest.mouseClick(label, Qt.MouseButton.LeftButton)
         assert box.recovery_ack.isChecked() and not box.high_ack.isChecked()
         assert not box.yes_btn.isEnabled()
