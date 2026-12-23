@@ -830,7 +830,7 @@ document.elementFromPoint(cx, b.top + 15)   // 必须命中 IMG，不是 DIV.wra
 
 资源管理器「网络」设备列表缺失与已知 SMB 共享访问不同。按需本机读取固定 fdPHost / FDResPub 两项服务状态，仅接受唯一真实 ServiceController 实例、精确服务名及 ServiceControllerStatus 枚举（1–7），独立未知；两次固定 Get-Service 读取共享同一 5 秒 PowerShell 时限，每项仅检查最多 2 个返回对象（不保证底层枚举量/原子性）。输出仅两项闭合状态，超时或无效输出不得推断服务缺失。停止/过渡未必故障，运行不证明发现、共享访问或故障原因。仅在预期可信网络核对设置，受管理电脑咨询 IT；不启停服务、不更改启动方式、不关闭防火墙、不启用 SMB1/不安全访客。无设备/邻居/共享枚举、发现请求、主动探测、自动建议、评分、报告或持久化。引用：https://support.microsoft.com/en-us/windows/experience/connectivity-networking/file-sharing-over-a-network-in-windows 、https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/cannot-turn-on-network-discovery 、https://learn.microsoft.com/en-us/dotnet/api/system.serviceprocess.servicecontrollerstatus?view=netframework-4.8.1 、https://learn.microsoft.com/powershell/module/microsoft.powershell.management/get-service?view=powershell-5.1 。合成枚举、拒绝伪造对象、真实 PowerShell 解析器（不执行服务查询）、共享时限与双语 Qt 所有权/最小窗口回归；不声称已测试实际服务提供程序。#289 正式 Windows PR CI（51416134554）通过 1093 passed + 192 subtests、静态用例 1093、双语各 2225 个键；发布前仍须通过合并主分支与版本发布门禁。
 
-### 全局 IPv6 注册表配置观察候选
+### 全局 IPv6 注册表配置观察
 
 针对网卡 IPv6 绑定仍显示启用、但 WSL/VPN/个别应用网络异常的情形，独立按需观察
 HKLM SYSTEM CurrentControlSet Services Tcpip6 Parameters 下固定 DisabledComponents。
@@ -845,7 +845,7 @@ HKLM SYSTEM CurrentControlSet Services Tcpip6 Parameters 下固定 DisabledCompo
 依据：[Microsoft KB929852](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/configure-ipv6-in-windows)、
 [WSL 排障](https://learn.microsoft.com/en-us/windows/wsl/troubleshooting)、
 [WOW64 共享注册表](https://learn.microsoft.com/en-us/windows/win32/winprog64/shared-registry-keys)；
-合成 256 掩码、类型/异常/关闭、单槽迟到结果与双语 Qt 所有权/窄窗回归；未读取实际 Windows 注册表。
+合成 256 掩码、类型/异常/关闭、单槽迟到结果与双语 Qt 所有权/窄窗回归；未读取实际 Windows 注册表。正式 Windows PR CI（51421991185）通过 1102 passed + 192 subtests、双语各 2250 个键；发布前仍须通过合并主分支与版本发布门禁。
 
 ### 新增区域剖面
 
