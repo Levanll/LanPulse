@@ -996,7 +996,15 @@ class TestResultRetranslation:
 
         def fake_exec(box):
             labels=box.findChildren(QLabel)
-            body="\n".join(label.text() for label in labels)+"\n"+box.findChild(QPlainTextEdit).toPlainText()
+            panes={pane.accessibleName():pane for pane in box.findChildren(QPlainTextEdit)}
+            assert len(box.findChildren(QPlainTextEdit))==2
+            assert set(panes)=={i18n.t("backup.confirm_items_accessible"),i18n.t("backup.confirm_warning_accessible")}
+            items=panes[i18n.t("backup.confirm_items_accessible")]
+            warnings=panes[i18n.t("backup.confirm_warning_accessible")]
+            assert items.isReadOnly() and warnings.isReadOnly()
+            assert items.toPlainText()=="1. <synthetic item>"
+            assert warnings.toPlainText()==i18n.t("backup.confirm_hosts_created")+"\n"+i18n.t("backup.confirm_tail")
+            body="\n".join(label.text() for label in labels)+"\n"+items.toPlainText()+"\n"+warnings.toPlainText()
             defaults=[button.text() for button in box.findChildren(QPushButton) if button.isDefault()]
             assert len(defaults)==1
             assert all(label.textFormat()==Qt.TextFormat.PlainText for label in labels)

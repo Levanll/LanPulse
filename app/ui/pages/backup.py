@@ -10,7 +10,7 @@ from html import escape
 import time
 
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QColor, QFont, QTextOption
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPlainTextEdit, QPushButton,
     QTableWidget, QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
@@ -307,6 +307,9 @@ def _confirm_session_rollback(parent: QWidget, session: BackupSession) -> bool:
     layout.addWidget(header)
     detail = QPlainTextEdit()
     detail.setReadOnly(True)
+    detail.setTabChangesFocus(True)
+    detail.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+    detail.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
     detail.setAccessibleName(t("backup.confirm_items_accessible"))
     # All labels are visible as plain text in the scrollable area, never HTML.
     detail.setPlainText("\n".join(f"{idx}. {item.label}" for idx, item in enumerate(session.items, 1)))
@@ -316,10 +319,19 @@ def _confirm_session_rollback(parent: QWidget, session: BackupSession) -> bool:
         warning = t("backup.confirm_dns_registration") + "\n" + warning
     if any(i.payload.get("created_file") for i in session.items):
         warning = t("backup.confirm_hosts_created") + "\n" + warning
-    tail = QLabel(warning)
-    tail.setTextFormat(Qt.TextFormat.PlainText)
-    tail.setWordWrap(True)
-    layout.addWidget(tail)
+    # Keep the complete warning independently scrollable; a long wrapped
+    # QLabel can be clipped at the nominal dialog size with enlarged fonts.
+    warning_heading = QLabel(t("backup.confirm_warning_accessible"))
+    warning_heading.setTextFormat(Qt.TextFormat.PlainText)
+    layout.addWidget(warning_heading)
+    tail = QPlainTextEdit()
+    tail.setReadOnly(True)
+    tail.setTabChangesFocus(True)
+    tail.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+    tail.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+    tail.setAccessibleName(t("backup.confirm_warning_accessible"))
+    tail.setPlainText(warning)
+    layout.addWidget(tail, 1)
     buttons = QHBoxLayout()
     buttons.addStretch(1)
     no = QPushButton(t("backup.confirm_cancel"))
