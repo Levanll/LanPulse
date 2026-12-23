@@ -34,6 +34,7 @@ from core.wifi_availability import WifiAvailability, display_lines as wifi_avail
 from core.scenarios import all_scenarios, get_scenario
 from core.network_profile_hint import ProfileSnapshot, ProfileCategory, validate_profile_snapshot
 from core.smb_client_policy import SmbClientPolicy, valid_result as valid_smb_policy, display_lines as smb_policy_lines
+from core.protocol_bindings import BindingSnapshot, valid_result as valid_binding_snapshot, display_lines as binding_lines, status_key as binding_status_key
 from app.ui.theme import T, ui_font
 from app.ui.widgets import Panel
 
@@ -141,6 +142,8 @@ class ScenarioPage(QWidget):
     network_profiles_stop_requested = Signal()
     smb_policy_requested = Signal()
     smb_policy_stop_requested = Signal()
+    protocol_bindings_requested = Signal()
+    protocol_bindings_stop_requested = Signal()
 
     def __init__(self, state, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -187,6 +190,10 @@ class ScenarioPage(QWidget):
         self._smb_owner = None
         self._smb_state = 'idle'
         self._smb_dialog: QDialog | None = None
+        self._bindings = None
+        self._binding_owner = None
+        self._binding_state = "idle"
+        self._binding_dialog: QDialog | None = None
         self._build()
 
     def _build(self) -> None:
@@ -503,6 +510,31 @@ class ScenarioPage(QWidget):
         self.ip_states_result.setTextFormat(Qt.TextFormat.PlainText)
         ip_states.body.addWidget(self.ip_states_result)
         lay.addWidget(ip_states)
+
+        bindings = Panel()
+        self.protocol_bindings_hint = QLabel("")
+        self.protocol_bindings_hint.setWordWrap(True)
+        self.protocol_bindings_hint.setTextFormat(Qt.TextFormat.PlainText)
+        bindings.body.addWidget(self.protocol_bindings_hint)
+        self.btn_protocol_bindings = QPushButton("")
+        self.btn_binding_stop = QPushButton("")
+        self.btn_binding_details = QPushButton("")
+        self.btn_binding_clear = QPushButton("")
+        for button in (self.btn_protocol_bindings, self.btn_binding_stop, self.btn_binding_details, self.btn_binding_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            bindings.body.addWidget(button)
+        self.btn_protocol_bindings.clicked.connect(self.protocol_bindings_requested.emit)
+        self.btn_binding_stop.clicked.connect(self.protocol_bindings_stop_requested.emit)
+        self.btn_binding_details.clicked.connect(self._view_protocol_bindings)
+        self.btn_binding_clear.clicked.connect(self.clear_protocol_bindings)
+        self.protocol_bindings_status = QLabel("")
+        self.protocol_bindings_status.setWordWrap(True)
+        self.protocol_bindings_status.setTextFormat(Qt.TextFormat.PlainText)
+        bindings.body.addWidget(self.protocol_bindings_status)
+        self._binding_panel = bindings
+        lay.addWidget(bindings, 0, Qt.AlignmentFlag.AlignLeft)
+        self._fit_bounded_panels()
 
         profiles = Panel()
         self.network_profiles_hint = QLabel("")
@@ -871,6 +903,8 @@ class ScenarioPage(QWidget):
         self._resume_panel.setMaximumWidth(width)
         if hasattr(self, "_smb_panel"):
             self._smb_panel.setMaximumWidth(width)
+        if hasattr(self, "_binding_panel"):
+            self._binding_panel.setMaximumWidth(width)
 
     def eventFilter(self, watched, event) -> bool:  # noqa: N802
         if (hasattr(self, "_resume_panel") and watched is self._scenario_scroll.viewport()
@@ -1109,6 +1143,81 @@ class ScenarioPage(QWidget):
         self.smb_policy_status.setText(text)
         self.smb_policy_status.setVisible(bool(text))
 
+    def begin_protocol_bindings(self, owner: object) -> bool:
+        if owner is None or self._binding_owner is not None:
+            return False
+        self._binding_owner = owner
+        self._bindings = None
+        self._binding_state = "reading"
+        self._render_protocol_bindings()
+        return True
+
+    def stop_protocol_bindings(self, owner: object) -> None:
+        if owner is self._binding_owner and owner is not None:
+            self._binding_state = "stopping"
+            self._render_protocol_bindings()
+
+    def finish_protocol_bindings(self, owner: object, result: BindingSnapshot | None) -> None:
+        if owner is not self._binding_owner or owner is None:
+            return
+        self._binding_owner = None
+        if self._binding_state == "stopping" or result is None:
+            self._bindings = None
+            self._binding_state = "cancelled"
+        else:
+            self._bindings = result if valid_binding_snapshot(result) else BindingSnapshot("malformed")
+            self._binding_state = "result"
+        self._render_protocol_bindings()
+
+    def clear_protocol_bindings(self) -> None:
+        if self._binding_owner is not None:
+            return
+        self._bindings = None
+        self._binding_state = "idle"
+        self._render_protocol_bindings()
+
+    def _view_protocol_bindings(self) -> None:
+        if self._binding_dialog is not None or self._binding_owner is not None or self._bindings is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("protocol_bindings.details"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("protocol_bindings.details"))
+        details.setPlainText("\n".join(binding_lines(self._bindings)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._binding_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._binding_dialog is dialog:
+                self._binding_dialog = None
+            dialog.deleteLater()
+
+    def _render_protocol_bindings(self) -> None:
+        if self._binding_dialog is not None:
+            self._binding_dialog.reject()
+        self._fit_bounded_panels()
+        busy = self._binding_owner is not None
+        self.btn_protocol_bindings.setEnabled(not busy)
+        self.btn_binding_stop.setEnabled(self._binding_state == "reading")
+        self.btn_binding_details.setEnabled(not busy and self._bindings is not None)
+        self.btn_binding_clear.setEnabled(not busy and self._binding_state != "idle")
+        key = self._binding_state
+        if key == "result":
+            key = binding_status_key(self._bindings)
+        text = "" if key == "idle" else t("protocol_bindings." + key)
+        self.protocol_bindings_status.setText(text)
+        self.protocol_bindings_status.setVisible(bool(text))
+
     def begin_network_profiles(self) -> None:
         self._network_profiles = None
         self._network_profiles_state = "reading"
@@ -1182,6 +1291,12 @@ class ScenarioPage(QWidget):
         self.btn_smb_details.setText(t("smb_policy.details"))
         self.btn_smb_clear.setText(t("smb_policy.clear"))
         self._render_smb_policy()
+        self.protocol_bindings_hint.setText(t("protocol_bindings.hint"))
+        self.btn_protocol_bindings.setText(t("protocol_bindings.read"))
+        self.btn_binding_stop.setText(t("protocol_bindings.stop"))
+        self.btn_binding_details.setText(t("protocol_bindings.details"))
+        self.btn_binding_clear.setText(t("protocol_bindings.clear"))
+        self._render_protocol_bindings()
         self.adapter_counter_hint.setText(t("adapter_counter.hint"))
         self.btn_adapter_counter.setText(t("adapter_counter.start"))
         self.btn_adapter_counter_stop.setText(t("adapter_counter.stop"))
