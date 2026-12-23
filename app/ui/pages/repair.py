@@ -15,7 +15,7 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel,
     QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QScrollArea,
-    QVBoxLayout, QWidget,
+    QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from core.action_ids import ACTIONS, ActionMeta
@@ -71,6 +71,38 @@ def requires_recovery_ack(ids: list[str]) -> bool:
     return not _RECOVERY_IDS.isdisjoint(ids)
 
 
+class _AckLabel(QLabel):
+    """Wrapping visible text for a native, keyboard-accessible check box."""
+
+    def __init__(self, text: str, checkbox: QCheckBox, parent: QWidget) -> None:
+        super().__init__(text, parent)
+        self._checkbox = checkbox
+        self._left_pressed = False
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setWordWrap(True)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setBuddy(checkbox)
+
+    def mousePressEvent(self, event) -> None:
+        self._left_pressed = event.button() == Qt.MouseButton.LeftButton
+        if self._left_pressed:
+            event.accept()
+        else:
+            super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event) -> None:
+        pressed = self._left_pressed
+        self._left_pressed = False
+        if (pressed and event.button() == Qt.MouseButton.LeftButton
+                and self.rect().contains(event.position().toPoint())
+                and self._checkbox.isEnabled()):
+            self._checkbox.setFocus(Qt.FocusReason.MouseFocusReason)
+            self._checkbox.click()
+            event.accept()
+        else:
+            super().mouseReleaseEvent(event)
+
+
 class RepairConfirmationDialog(QDialog):
     """Scrollable confirmation with acknowledgement and Cancel always outside the body."""
 
@@ -87,12 +119,10 @@ class RepairConfirmationDialog(QDialog):
         self.body.setPlainText(text)
         self.body.setAccessibleName(t("page.repair.confirm_title"))
         layout.addWidget(self.body, 1)
-        self.recovery_ack = QCheckBox(t("page.repair.confirm_recovery_ack"), self) if recovery else None
-        self.high_ack = QCheckBox(t("page.repair.confirm_high_ack"), self) if high_ack else None
+        self._ack_labels: dict[QCheckBox, QLabel] = {}
+        self.recovery_ack = self._add_ack(layout, "page.repair.confirm_recovery_ack") if recovery else None
+        self.high_ack = self._add_ack(layout, "page.repair.confirm_high_ack") if high_ack else None
         self._acks = tuple(cb for cb in (self.recovery_ack, self.high_ack) if cb is not None)
-        for cb in self._acks:
-            cb.setChecked(False)
-            layout.addWidget(cb)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Yes | QDialogButtonBox.StandardButton.No, parent=self)
         self.yes_btn = buttons.button(QDialogButtonBox.StandardButton.Yes)
         self.no_btn = buttons.button(QDialogButtonBox.StandardButton.No)
@@ -118,6 +148,19 @@ class RepairConfirmationDialog(QDialog):
         else:
             self.resize(700, 620)
         self.no_btn.setFocus()
+
+    def _add_ack(self, layout: QVBoxLayout, key: str) -> QCheckBox:
+        text = t(key)
+        cb = QCheckBox(self)
+        cb.setAccessibleName(text)
+        cb.setChecked(False)
+        label = _AckLabel(text, cb, self)
+        row = QHBoxLayout()
+        row.addWidget(cb, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(label, 1)
+        layout.addLayout(row)
+        self._ack_labels[cb] = label
+        return cb
 
     def ready(self) -> bool:
         return all(cb.isChecked() for cb in self._acks)

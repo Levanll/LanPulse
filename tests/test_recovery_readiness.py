@@ -109,9 +109,20 @@ def test_actual_repair_confirmation_gate(language, ids, extra, needs_recovery):
             for checkbox in acks:
                 assert checkbox.isVisible() and not checkbox.isChecked()
                 key = "page.repair.confirm_recovery_ack" if checkbox is box.recovery_ack else "page.repair.confirm_high_ack"
-                assert checkbox.text() == i18n.t(key)
-                assert box.rect().contains(checkbox.mapTo(box, checkbox.rect().topLeft()))
-                assert box.rect().contains(checkbox.mapTo(box, checkbox.rect().bottomRight()))
+                label = box._ack_labels[checkbox]
+                assert checkbox.accessibleName() == label.text() == i18n.t(key)
+                assert not checkbox.text() and label.wordWrap() and label.buddy() is checkbox
+                assert label.height() >= label.heightForWidth(label.width())
+                for control in (checkbox, label):
+                    assert control.isVisible()
+                    assert box.rect().contains(control.mapTo(box, control.rect().topLeft()))
+                    assert box.rect().contains(control.mapTo(box, control.rect().bottomRight()))
+                QTest.mouseClick(label, Qt.MouseButton.RightButton)
+                assert not checkbox.isChecked()
+                QTest.mouseClick(label, Qt.MouseButton.LeftButton)
+                assert checkbox.isChecked()
+                QTest.mouseClick(label, Qt.MouseButton.LeftButton)
+                assert not checkbox.isChecked()
             QTest.mouseClick(yes, Qt.MouseButton.LeftButton)
             assert box.isVisible() and not yes.isEnabled()
             box.body.setFocus()
@@ -193,7 +204,9 @@ def test_repair_page_cancel_and_dry_run_do_not_start_repair(language):
             assert not box.recovery_ack.isChecked()
             assert box.parent() is page
             assert box.width() <= 700 and box.height() <= 620
-            for control in (box.body, box.recovery_ack, box.yes_btn, box.no_btn):
+            label = box._ack_labels[box.recovery_ack]
+            assert label.height() >= label.heightForWidth(label.width())
+            for control in (box.body, box.recovery_ack, label, box.yes_btn, box.no_btn):
                 assert control.isVisible()
                 assert box.rect().contains(control.mapTo(box, control.rect().bottomRight()))
 
@@ -252,3 +265,74 @@ def test_unchecked_accept_result_is_rejected(monkeypatch):
     monkeypatch.setattr(RepairConfirmationDialog, "exec", lambda _dialog: QDialog.DialogCode.Accepted)
     assert not confirm_repair_actions(None, [RENEW], backup_root="synthetic", extra_confirm_high_risk=False)
     assert not confirm_repair_actions(None, ["hosts.restore_default"], backup_root="synthetic", extra_confirm_high_risk=True)
+
+
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_acknowledgement_wraps_for_large_font_without_growing_dialog(language, monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QAccessible, QFont, QFontMetrics
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QCheckBox, QWidget
+    from app.ui.pages.repair import RepairConfirmationDialog, confirm_repair_actions
+
+    app = QApplication.instance() or QApplication(["recovery-wrap", "-platform", "offscreen"])
+    prev = i18n.get_language()
+    i18n.set_language(language)
+    parent = QWidget()
+    parent.resize(1080, 700)
+    parent.show()
+    # Force each actual label's font metrics beyond the intended dialog width.
+    # A top-level child dialog does not necessarily inherit its parent's font.
+    original_init = RepairConfirmationDialog.__init__
+    def large_ack_labels(dialog, *args, **kwargs):
+        original_init(dialog, *args, **kwargs)
+        for label in dialog._ack_labels.values():
+            font = QFont(label.font())
+            for size in range(10, 81):
+                font.setPointSize(size)
+                if QFontMetrics(font).horizontalAdvance(label.text()) > 760:
+                    break
+            label.setFont(font)
+    monkeypatch.setattr(RepairConfirmationDialog, "__init__", large_ack_labels)
+    app.processEvents()
+
+    def inspect(box):
+        assert box.width() <= 700 and box.height() <= 620
+        assert box.no_btn.isDefault() and not box.yes_btn.isEnabled()
+        assert box.body.verticalScrollBar().maximum() > 0
+        for cb in (box.recovery_ack, box.high_ack):
+            assert isinstance(cb, QCheckBox)
+            label = box._ack_labels[cb]
+            assert label.wordWrap() and label.height() >= label.heightForWidth(label.width())
+            assert label.text() == cb.accessibleName()
+            assert QFontMetrics(label.font()).horizontalAdvance(label.text()) > 760
+            accessible = QAccessible.queryAccessibleInterface(cb)
+            assert accessible.role() == QAccessible.Role.CheckBox
+            assert accessible.text(QAccessible.Text.Name) == label.text()
+            for control in (cb, label, box.yes_btn, box.no_btn):
+                assert control.isVisible()
+                assert box.rect().contains(control.mapTo(box, control.rect().topLeft()))
+                assert box.rect().contains(control.mapTo(box, control.rect().bottomRight()))
+            assert not cb.isChecked()
+        label = box._ack_labels[box.recovery_ack]
+        assert QFontMetrics(label.font()).horizontalAdvance(label.text()) > label.width()
+        assert label.height() >= 2 * QFontMetrics(label.font()).lineSpacing() - 2
+        QTest.mouseClick(label, Qt.MouseButton.LeftButton)
+        assert box.recovery_ack.isChecked() and not box.high_ack.isChecked()
+        assert not box.yes_btn.isEnabled()
+        box.high_ack.setFocus()
+        QTest.keyClick(box.high_ack, Qt.Key.Key_Space)
+        assert box.yes_btn.isEnabled()
+        QTest.mouseClick(label, Qt.MouseButton.LeftButton)
+        assert not box.yes_btn.isEnabled()
+
+    try:
+        errors = _dialog_action(app, inspect, lambda box: QTest.keyClick(box, Qt.Key.Key_Escape))
+        result = confirm_repair_actions(parent, ALL_ACTIONS, backup_root="synthetic", extra_confirm_high_risk=True)
+        assert not errors, errors
+        assert not result
+    finally:
+        parent.close()
+        parent.deleteLater()
+        app.processEvents()
+        i18n.set_language(prev)

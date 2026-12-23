@@ -3,7 +3,7 @@
 > 面向：接手继续开发的新会话
 > 2026-12-22 新路线（当前开发候选）：从实际用户网络故障和同类工具出发。微软 NCSI 文档说明系统报告的连接状态可能与实际连通性不同；新增 Windows 显示未联网场景，将本地系统状态与独立探测分开显示，不据此改变评分或自动修复。后续优先评估间歇断网时间线及用户指定目标的分层诊断。当前实际发布状态始终以 GitHub 最新正式版为准。
 > 2026-12-22：v1.7.1 已发布，含只读本机近期 Wi-Fi 连接记录摘要。下一候选仅在用户手动请求且允许联网探测时，对单个完整 ASCII 主机名使用系统名称解析；不直接连接网站，不更改设置、不保存域名或地址、不改变报告或评分。系统解析可能使用 HOSTS 或缓存，浏览器安全 DNS/代理可能走不同路径；等待超时不证明 DNS 故障。合成测试验证限时等待、单个未结束系统请求、取消与迟到结果隔离，真实 Windows 系统解析行为未实测。
-> 2026-12-23：DHCP 续租与两条 TCP/IP / Winsock 重置动作增加独立恢复途径确认，受管理电脑先咨询 IT、保存工作并避免依赖将被中断的当前远程连接。只在用户已经选择上述动作后，于执行前统一弹窗强制勾选，与既有可选高风险确认独立；取消默认、Esc 安全，演练不更改设置。续租可能丢失原租约且地址层验证不证明联网；协议栈重置需要重启，重启前仅可尝试恢复备份的注册表参数，不是完整恢复保障。统一弹窗现为限宽限高初始尺寸、可滚动只读正文，全部动作/警告、两个确认框和按钮分离；不新增远程会话检测、联网探测或改变修复/回滚引擎及命令。合成 Qt 测试覆盖双语、全选、大段滚动、按键、独立勾选及取消，未执行真实修复。依据：[ipconfig](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ipconfig)、[TCP/IP 重置](https://learn.microsoft.com/troubleshoot/windows-server/networking/reset-tcp-ip-net-shell)、[Winsock 重置](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-winsock)。
+> 2026-12-23：DHCP 续租与两条 TCP/IP / Winsock 重置动作增加独立恢复途径确认，受管理电脑先咨询 IT、保存工作并避免依赖将被中断的当前远程连接。只在用户已经选择上述动作后，于执行前统一弹窗强制勾选，与既有可选高风险确认独立；取消默认、Esc 安全，演练不更改设置。续租可能丢失原租约且地址层验证不证明联网；协议栈重置需要重启，重启前仅可尝试恢复备份的注册表参数，不是完整恢复保障。统一弹窗现为限宽限高初始尺寸、可滚动只读正文，全部动作/警告、两个确认框和按钮分离；确认框保留原生可访问控件，完整可点击说明另行自动换行，避免英文宽度溢出；不新增远程会话检测、联网探测或改变修复/回滚引擎及命令。合成 Qt 测试覆盖双语、全选、大段滚动、按键、独立勾选及取消，未执行真实修复。依据：[ipconfig](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ipconfig)、[TCP/IP 重置](https://learn.microsoft.com/troubleshoot/windows-server/networking/reset-tcp-ip-net-shell)、[Winsock 重置](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-winsock)。
 > 2026-12-23：新增 NAS/共享可见但访问拒绝时的本机 SMB 客户端配置摘要。仅用户显式读取一次 Get-SmbClientConfiguration（5 秒时限），限定单一 MSFT_SmbClientConfiguration CIM 对象、Root/Microsoft/Windows/Smb 命名空间，仅严格确认 RequireSecuritySignature 与 EnableInsecureGuestLogons 布尔属性，缺失/错误独立标未确认。签名要求或拒绝访客并非故障，允许访客也不证明共享可访问；核实目标设备固件、服务器端签名、认证账户及权限，受管理网络咨询 IT，不关闭签名、不启用不安全访客、不关闭防火墙。不枚举共享、会话、凭据或地址，不连接目标、不持久化、不改评分/修复/配置。详情为只读滚动弹窗；合成 CIM、语法和离屏 Qt 测试未查询真实提供程序。依据：[SMB 签名](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing)、[不安全访客说明](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/guest-access-in-smb2-is-disabled-by-default)、[Get-SmbClientConfiguration](https://learn.microsoft.com/en-us/powershell/module/smbshare/get-smbclientconfiguration?view=windowsserver2025-ps)、[CIM 类型](https://learn.microsoft.com/previous-versions/windows/desktop/smb/msft-smbclientconfiguration)。
 > 2026-12-23：新增休眠前/唤醒后手动无探测对照，用户自己完成休眠与唤醒、分别主动采集。每次顺序复用现有接口/NCSI 基础汇总（不读取 WinRT 格数）及现存 Net 类设备代码，每项 5 秒时限；两次结果仅进程内存，字段独立比较，未知不可比较。停止丢弃本次结果，重新采集基线清除旧基线/对照（失败不恢复旧值），清除/退出丢弃结果。对照详情使用独立只读弹窗、按实际场景可见宽度限制新控件，窗口重开详情不触发任何采集。无实际睡眠检测、设备身份、位置/名称/地址、网络探测、自动修复、持久化或健康结论，不保证同一网卡或同一网络；字段非同时采集。仅合成数据与离屏 Qt 验证。
 > 2026-12-23：在既有约一分钟本地连接状态观察中增加首选 Wi-Fi 信号格数。沿用显式启动/停止、最多六次采样及每次同一 PowerShell 进程 5 秒上限（任一读取超时可能导致整个样本不可用）；仅调用 Windows PowerShell 5.1 WinRT 首选连接、Wi-Fi 类型及 0–5 格数（或空）接口。区分没有首选连接、非 Wi-Fi、格数未返回及无法确认；独立显示每次读回，不比较不同首选连接的趋势。首选连接可能改变，不表示所有网卡或互联网可达性。无 SSID/BSSID、位置数据、额外联网探测、持久化或系统配置修改；不回退至其它 WLAN API。仅以合成测试验证，不代表实际 WinRT 提供程序、驱动或权限行为已验收。
@@ -88,7 +88,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2016 条双语文案 / 948 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2016 条双语文案 / 950 项测试。
 
 ---
 
@@ -102,7 +102,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（948 项）
+# 全量测试（950 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -167,7 +167,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     948 项
+├── tests/                     950 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -378,7 +378,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 948 项 |
+| 单元 | `pytest tests -q` | 950 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
