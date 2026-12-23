@@ -1,0 +1,307 @@
+"""Synthetic SMB client configuration only; never enumerate or contact shares."""
+from itertools import product
+from threading import Event
+from types import SimpleNamespace
+from unittest.mock import Mock
+import base64
+import json
+import subprocess
+
+import pytest
+
+from app import i18n_en,i18n_zh
+from core import i18n,platform_win as pw,smb_client_policy as smb
+
+
+def test_independent_boolean_fields_strict_envelope():
+    for signing,guest in product((True,False,None),repeat=2):
+        policy=smb.SmbClientPolicy(signing,guest)
+        assert smb.valid_result(policy)
+        assert smb.validate_result({"signing":signing,"guest":guest})==policy
+    for bad in (True,False,0,[],{},None,{"signing":True},
+                {"signing":False,"guest":False,"server":"PRIVATE"}):
+        assert smb.validate_result(bad)==smb.SmbClientPolicy()
+    for bad in (0,1,"true","false",[],{}):
+        assert smb.validate_result({"signing":bad,"guest":False})==smb.SmbClientPolicy(None,False)
+        assert smb.validate_result({"signing":True,"guest":bad})==smb.SmbClientPolicy(True,None)
+        assert not smb.valid_result(smb.SmbClientPolicy(bad,False))
+    assert not smb.valid_result(SimpleNamespace(signing=True,guest=False))
+
+
+def test_read_exact_fixed_local_query_timeout_and_no_raw_output(monkeypatch):
+    run=Mock(return_value={"signing":True,"guest":False})
+    monkeypatch.setattr(pw,"run_ps_json",run)
+    owner=object()
+    assert smb.read_owned_policy(owner=owner)==smb.SmbReadResult(owner,smb.SmbClientPolicy(True,False))
+    run.assert_called_once_with(smb._READ_PS,timeout=5.0,require_output=True)
+    script=run.call_args.args[0]
+    assert script.count("Get-SmbClientConfiguration -ErrorAction Stop | Select-Object -First 2")==1
+    assert "RequireSecuritySignature" in script and "EnableInsecureGuestLogons" in script
+    for forbidden in ("Get-SmbConnection","Get-SmbMapping","Get-SmbSession","Get-SmbShare","Set-Smb",
+                      "Reset-Smb","CimSession","ComputerName","Credential","New-CimSession","ServerName",
+                      "Test-NetConnection","Invoke-WebRequest","Get-WinEvent","net use","EnableSecuritySignature"):
+        assert forbidden not in script
+    run.side_effect=RuntimeError("PRIVATE")
+    assert smb.read_policy()==smb.SmbClientPolicy()
+    monkeypatch.undo()
+    timeout=Mock(return_value=(-1,json.dumps({"signing":True,"guest":False})))
+    monkeypatch.setattr(pw,"run_ps",timeout)
+    assert smb.read_policy()==smb.SmbClientPolicy()
+    timeout.assert_called_once()
+    assert timeout.call_args.kwargs=={"timeout":5.0,"merge_stderr":False}
+    assert "Get-SmbClientConfiguration" in timeout.call_args.args[0]
+    assert "ConvertTo-Json" in timeout.call_args.args[0]
+
+
+@pytest.mark.skipif(not pw.IS_WINDOWS,reason="Windows synthetic CIM and parser only")
+def test_windows_synthetic_cim_projection_no_provider(monkeypatch):
+    run=Mock(return_value=(0,'{"signing":true,"guest":false}'))
+    with monkeypatch.context() as patch:
+        patch.setattr(pw,"run_ps",run)
+        assert smb.read_policy()==smb.SmbClientPolicy(True,False)
+    run.assert_called_once()
+    script,=run.call_args.args
+    payload=base64.b64encode((pw._PS_PREFIX+script).encode()).decode()
+    parser=("$src=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('"+payload+"'));"
+            "$tokens=$null;$errors=$null;[void][System.Management.Automation.Language.Parser]::ParseInput($src,[ref]$tokens,[ref]$errors);"
+            "if($errors.Count -ne 0){exit 1};exit 0")
+    exe=pw._powershell_exe()
+    assert exe
+    parsed=subprocess.run([exe,"-NoProfile","-NonInteractive","-Command",parser],
+                          capture_output=True,text=True,timeout=15)
+    assert parsed.returncode==0
+    fixture=r"""
+$ErrorActionPreference='Stop'
+function Get-SmbClientConfiguration { throw 'live provider forbidden' }
+function New-Row {
+    param($Signing=$true,$Guest=$false,$Class='MSFT_SmbClientConfiguration',
+          $Namespace='root/Microsoft/Windows/Smb',$MissingSigning=$false,$MissingGuest=$false,
+          $WrongSigning=$false,$WrongGuest=$false)
+    $o=[Microsoft.Management.Infrastructure.CimInstance]::new($Class,$Namespace)
+    $f=[Microsoft.Management.Infrastructure.CimFlags]::None
+    if(-not $MissingSigning){
+        if($WrongSigning){[void]$o.CimInstanceProperties.Add([Microsoft.Management.Infrastructure.CimProperty]::Create('RequireSecuritySignature','PRIVATE','String',$f))}
+        else{[void]$o.CimInstanceProperties.Add([Microsoft.Management.Infrastructure.CimProperty]::Create('RequireSecuritySignature',$Signing,'Boolean',$f))}
+    }
+    if(-not $MissingGuest){
+        if($WrongGuest){[void]$o.CimInstanceProperties.Add([Microsoft.Management.Infrastructure.CimProperty]::Create('EnableInsecureGuestLogons',([uint32]1),'UInt32',$f))}
+        else{[void]$o.CimInstanceProperties.Add([Microsoft.Management.Infrastructure.CimProperty]::Create('EnableInsecureGuestLogons',$Guest,'Boolean',$f))}
+    }
+    [void]$o.CimInstanceProperties.Add([Microsoft.Management.Infrastructure.CimProperty]::Create('OtherField','PRIVATE','String',$f))
+    $o
+}
+function Check($row,$a,$b){
+    $r=Project-SmbClientPolicy @($row)
+    if(@($r.PSObject.Properties).Count -ne 2 -or
+        ($null -eq $a -and $null -ne $r.signing) -or
+        ($null -eq $b -and $null -ne $r.guest) -or
+        ($null -ne $a -and ($r.signing -isnot [bool] -or $r.signing -ne $a)) -or
+        ($null -ne $b -and ($r.guest -isnot [bool] -or $r.guest -ne $b))){
+        throw 'Unexpected projection'
+    }
+}
+foreach($a in @($true,$false)) {foreach($b in @($true,$false)) {
+    Check (New-Row -Signing $a -Guest $b) $a $b
+}}
+Check (New-Row -MissingSigning $true) $null $false
+Check (New-Row -MissingGuest $true) $true $null
+Check (New-Row -WrongSigning $true) $null $false
+Check (New-Row -WrongGuest $true) $true $null
+Check (New-Row -MissingSigning $true -MissingGuest $true) $null $null
+$cases=@(
+    @{rows=@()},
+    @{rows=@((New-Row),(New-Row))},
+    @{rows=@((New-Row -Class 'MSFT_Other'))},
+    @{rows=@((New-Row -Namespace 'root/Other'))},
+    @{rows=@([pscustomobject]@{RequireSecuritySignature=$true;EnableInsecureGuestLogons=$false})}
+)
+foreach($case in $cases){
+    $rejected=$false
+    try{$null=Project-SmbClientPolicy $case.rows}catch{$rejected=$true}
+    if(-not $rejected){throw 'Invalid row accepted'}
+}
+'OK'
+"""
+    result=subprocess.run([exe,"-NoProfile","-NonInteractive","-Command",smb._PROJECT_PS+fixture],
+                          capture_output=True,text=True,timeout=15)
+    assert result.returncode==0 and result.stdout.strip()=="OK"
+
+
+def test_all_bilingual_policy_combinations_no_fault_or_downgrade_claim():
+    i18n.register_all({"zh":i18n_zh.CATALOG,"en":i18n_en.CATALOG})
+    old=i18n.get_language()
+    try:
+        for lang in ("zh","en"):
+            i18n.set_language(lang)
+            for signing,guest in product((True,False,None),repeat=2):
+                lines=smb.display_lines(smb.SmbClientPolicy(signing,guest))
+                assert lines[0]==i18n.t("smb_policy.signing_row",state=i18n.t("smb_policy."+("unknown" if signing is None else "required" if signing else "not_required")))
+                assert lines[1]==i18n.t("smb_policy.guest_row",state=i18n.t("smb_policy."+("unknown" if guest is None else "allowed" if guest else "not_allowed")))
+                assert (i18n.t("smb_policy.signing_help") in lines)==(signing is True)
+                assert (i18n.t("smb_policy.not_required_help") in lines)==(signing is False)
+                assert (i18n.t("smb_policy.guest_blocked_help") in lines)==(guest is False)
+                assert (i18n.t("smb_policy.guest_allowed_help") in lines)==(guest is True)
+                assert lines[-1]==i18n.t("smb_policy.caution")
+                assert not any("Set-Smb" in x for x in lines)
+                assert ("不要为排障关闭签名、启用不安全访客" if lang=="zh" else
+                        "Do not disable signing, enable insecure guest logons") in lines[-1]
+            assert smb.display_lines(smb.SmbClientPolicy("PRIVATE",False))==smb.display_lines(smb.SmbClientPolicy())
+    finally:
+        i18n.set_language(old)
+
+
+def _inspect_dialog(page,expected,*,clear=False):
+    from PySide6.QtCore import QPoint,QTimer
+    from PySide6.QtGui import QTextCursor
+    from PySide6.QtWidgets import QApplication,QPlainTextEdit
+    app=QApplication.instance();errors=[];seen=[]
+    assert page.btn_smb_details.isEnabled()
+    def inspect():
+        seen.append(True)
+        try:
+            dialog=app.activeModalWidget();assert dialog is page._smb_dialog
+            view=dialog.findChild(QPlainTextEdit)
+            assert view.isReadOnly() and view.isVisible()
+            assert view.toPlainText()==expected and view.accessibleName()==i18n.t("smb_policy.details")
+            assert dialog.width()<=max(570,page.window().width())
+            assert dialog.height()<=max(400,page.window().height())
+            assert dialog.rect().contains(view.mapTo(dialog,QPoint(0,0)))
+            assert dialog.rect().contains(view.mapTo(dialog,QPoint(view.width()-1,view.height()-1)))
+            assert view.horizontalScrollBar().maximum()==0
+            view.moveCursor(QTextCursor.MoveOperation.End);app.processEvents()
+            assert view.verticalScrollBar().value()==view.verticalScrollBar().maximum()
+            if clear:page.clear_smb_policy()
+        except BaseException as exc:errors.append(exc)
+        finally:
+            dialog=app.activeModalWidget()
+            if dialog is not None:dialog.reject()
+    QTimer.singleShot(0,inspect)
+    page.btn_smb_details.click()
+    assert seen==[True] and page._smb_dialog is None and not errors,errors
+
+
+def test_qt_explicit_read_partial_stale_cancel_clear_and_language(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    from PySide6.QtTest import QSignalSpy
+    from app.ui.pages.scenario import ScenarioPage
+    forbidden=Mock(side_effect=AssertionError("no live read"));monkeypatch.setattr(pw,"run_ps_json",forbidden)
+    app=QApplication.instance() or QApplication(["smb","-platform","offscreen"])
+    i18n.register_all({"zh":i18n_zh.CATALOG,"en":i18n_en.CATALOG})
+    old=i18n.get_language();sentinel=object();page=ScenarioPage(SimpleNamespace(report=sentinel))
+    try:
+        page.resize(813,700);page.show();app.processEvents()
+        reads=QSignalSpy(page.smb_policy_requested);stops=QSignalSpy(page.smb_policy_stop_requested)
+        assert reads.count()==0 and not page.btn_smb_details.isEnabled()
+        page.btn_smb_policy.click();assert reads.count()==1
+        owner=object();assert page.begin_smb_policy(owner)
+        assert not page.btn_smb_policy.isEnabled() and page.btn_smb_stop.isEnabled()
+        page.finish_smb_policy(object(),smb.SmbClientPolicy(True,True))
+        assert page._smb_policy is None
+        page.finish_smb_policy(owner,smb.SmbClientPolicy(True,None))
+        for lang in ("zh","en"):
+            i18n.set_language(lang);page.retranslate();app.processEvents()
+            assert page.smb_policy_status.text()==i18n.t("smb_policy.partial")
+            _inspect_dialog(page,"\n".join(smb.display_lines(smb.SmbClientPolicy(True,None))))
+            assert reads.count()==1
+        owner=object();assert page.begin_smb_policy(owner)
+        assert page._smb_policy is None and not page.btn_smb_details.isEnabled()
+        page.btn_smb_stop.click();assert stops.count()==1
+        page.stop_smb_policy(owner);page.finish_smb_policy(owner,smb.SmbClientPolicy(True,False))
+        assert page._smb_policy is None and page.smb_policy_status.text()==i18n.t("smb_policy.cancelled")
+        owner=object();assert page.begin_smb_policy(owner)
+        page.finish_smb_policy(owner,smb.SmbClientPolicy())
+        assert page.smb_policy_status.text()==i18n.t("smb_policy.unavailable")
+        _inspect_dialog(page,"\n".join(smb.display_lines(smb.SmbClientPolicy())),clear=True)
+        assert not page.btn_smb_details.isEnabled() and page._smb_policy is None
+        page.finish_smb_policy(owner,smb.SmbClientPolicy(True,False))
+        assert page._smb_policy is None and page.state.report is sentinel
+        forbidden.assert_not_called()
+    finally:page.close();page.deleteLater();i18n.set_language(old);app.processEvents()
+
+
+def test_shared_runner_busy_refusal_and_owner_mismatch():
+    from app.ui import main_window as mw
+    runner=Mock(busy=True);runner.run.return_value=True;runner.cancel.return_value=True
+    page=Mock();page.begin_smb_policy.return_value=True
+    w=SimpleNamespace(_closing=False,_runner=runner,_pending_kind="repair",_smb_owner=None,scenario_page=page,toast=Mock())
+    w._finish_smb_policy=lambda *a,**k:mw.MainWindow._finish_smb_policy(w,*a,**k)
+    mw.MainWindow._on_smb_policy_requested(w)
+    page.begin_smb_policy.assert_not_called();runner.run.assert_not_called()
+    runner.busy=False
+    mw.MainWindow._on_smb_policy_requested(w)
+    owner=w._smb_owner
+    runner.run.assert_called_once_with(mw.read_owned_policy,owner=owner)
+    mw.MainWindow._on_smb_policy_stop_requested(w)
+    page.stop_smb_policy.assert_called_once_with(owner)
+    runner.cancel.assert_called_once()
+    mw.MainWindow._dispatch_task_done(w,smb.SmbReadResult(object(),smb.SmbClientPolicy(True,False)))
+    page.finish_smb_policy.assert_called_once_with(owner,smb.SmbClientPolicy())
+    runner.run.return_value=False
+    mw.MainWindow._on_smb_policy_requested(w)
+    assert w._smb_owner is None and w._pending_kind==""
+    assert page.finish_smb_policy.call_args.args[1]==smb.SmbClientPolicy()
+
+
+def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,monkeypatch):
+    import socket
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QSignalSpy
+    from PySide6.QtWidgets import QApplication,QMessageBox
+    from app.ui import main_window as mw,state as st
+    from core.settings import Settings
+    app=QApplication.instance() or QApplication(["smb-main","-platform","offscreen"])
+    monkeypatch.setattr(pw,"app_data_dir",lambda:str(tmp_path))
+    monkeypatch.setattr(mw.HostsPage,"reload",lambda self:None)
+    monkeypatch.setattr(mw.MainWindow,"_maybe_check_updates",lambda self:None)
+    monkeypatch.setattr(QMessageBox,"exec",lambda self:QMessageBox.StandardButton.Yes)
+    forbidden=Mock(side_effect=AssertionError("network/native call"))
+    for obj,attr in ((pw,"run_ps_json"),(socket,"socket"),(socket,"getaddrinfo")):
+        monkeypatch.setattr(obj,attr,forbidden)
+    entered=Event();release=Event();calls=[]
+    expected=smb.SmbClientPolicy(True,False)
+    def fake_read(*,owner):
+        calls.append(owner)
+        if len(calls)>1:
+            entered.set()
+            assert release.wait(5)
+        return smb.SmbReadResult(owner,expected)
+    monkeypatch.setattr(mw,"read_owned_policy",fake_read)
+    prefs=Settings(str(tmp_path/"prefs.json"),{"auto_scan_on_start":False,"allow_network_probe":False,"check_updates":False})
+    state=st.AppState(settings=prefs);window=mw.MainWindow(state,settings=prefs)
+    window.show();window.switch_page(window.PAGE_SCENARIO);window.resize(1080,700)
+    page=window.scenario_page;finished=QSignalSpy(window._runner.finished);cancelled=QSignalSpy(window._runner.cancelled)
+    old=i18n.get_language()
+    try:
+        assert not calls
+        page.btn_smb_policy.click()
+        assert window._runner.wait(1000);app.processEvents()
+        assert page._smb_policy==expected and finished.count()==1
+        scroll=page._scenario_scroll
+        for lang in ("zh","en"):
+            i18n.set_language(lang);page.retranslate();app.processEvents()
+            prior=scroll.widget().minimumWidth()
+            scroll.widget().setMinimumWidth(scroll.viewport().width()+80);app.processEvents()
+            assert scroll.widget().width()>scroll.viewport().width()
+            scroll.horizontalScrollBar().setValue(0)
+            for control in (page.smb_policy_hint,page.btn_smb_policy,page.btn_smb_stop,
+                            page.btn_smb_details,page.btn_smb_clear,page.smb_policy_status):
+                scroll.ensureWidgetVisible(control);app.processEvents()
+                assert control.isVisible()
+                assert control.mapTo(scroll.viewport(),QPoint(0,0)).x()>=0
+                assert control.mapTo(scroll.viewport(),QPoint(control.width()-1,0)).x()<scroll.viewport().width()
+            _inspect_dialog(page,"\n".join(smb.display_lines(expected)))
+            assert len(calls)==1
+            scroll.widget().setMinimumWidth(prior);app.processEvents()
+        page.btn_smb_policy.click();assert entered.wait(5)
+        page.btn_smb_stop.click();release.set()
+        assert window._runner.wait(1000);app.processEvents()
+        assert cancelled.count()==1 and page._smb_policy is None
+        entered.clear();release.clear();page.btn_smb_policy.click();assert entered.wait(5)
+        assert not window.close()
+        release.set();assert window._runner.wait(1000);app.processEvents()
+        assert cancelled.count()==2 and not window.isVisible() and page._smb_policy is None
+        assert len(calls)==3 and state.report is None and not prefs.get_bool("allow_network_probe")
+        forbidden.assert_not_called()
+    finally:
+        release.set();window._runner.wait();app.processEvents();window.close();window.deleteLater()
+        i18n.set_language(old);app.processEvents()
