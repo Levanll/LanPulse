@@ -12,6 +12,7 @@ from typing import Any
 
 from .. import platform_win as pw
 from ..models import ActionState, ActionResult, ChangePreview
+from ..i18n import t
 from .base import (
     BaseAction,
     FIREWALL_PROFILES,
@@ -67,7 +68,14 @@ class FirewallEnsureEnabledAction(BaseAction):
     def apply(self, ctx: Any) -> ActionResult:
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        before = read_firewall_profiles()
+        try:
+            before = read_firewall_profiles()
+        except (RuntimeError, OSError):
+            result.state = ActionState.FAILED
+            result.verified = False
+            result.message = t("repair.firewall.read_unconfirmed")
+            result.finished_at = pw.now()
+            return result
         already_on = [p for p, state in before.items() if state == "ON"]
 
         if len(already_on) == len(before):
@@ -76,28 +84,33 @@ class FirewallEnsureEnabledAction(BaseAction):
             result.finished_at = pw.now()
             return result
 
-        # 逐个 profile 设置而不是 `set allprofiles`：单个 profile 失败时，
-        # 其余两个仍能生效，且能准确报告是哪个失败。
+        # 逐个 profile 设置，遇失败停止；先前成功返回的命令可能已改变状态。
         for profile in before:
             if before[profile] == "ON":
                 continue
-            out = netsh_firewall_set(profile, True)
-            result.detail.append(f"{_label(profile)}: {before[profile]} -> ON")
-            if out:
-                result.detail.extend(line for line in out.splitlines() if line.strip())
+            try:
+                netsh_firewall_set(profile, True)
+            except (RuntimeError, OSError):
+                result.state = ActionState.FAILED
+                result.verified = False
+                result.message = t("repair.firewall.write_unconfirmed", profile=t("profile." + profile))
+                result.finished_at = pw.now()
+                return result
+            result.detail.append(t("repair.firewall.command_returned", profile=t("profile." + profile)))
         result.finished_at = pw.now()
-        result.message = (
-            "防火墙已开启：" + "、".join(_label(p) for p in before if before[p] != "ON")
-        )
+        result.message = t("repair.firewall.commands_done")
         result.detail.append("提示：如有程序被防火墙拦下，可在「允许应用通过防火墙」中放行")
         return result
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
-        profiles = read_firewall_profiles()
+        try:
+            profiles = read_firewall_profiles()
+        except (RuntimeError, OSError):
+            return False, t("repair.firewall.read_unconfirmed")
         off = [p for p, state in profiles.items() if state != "ON"]
         if off:
             return False, f"仍有配置文件未开启：{'、'.join(_label(p) for p in off)}"
-        return True, "域 / 专用 / 公用 三个配置文件均为 ON"
+        return True, t("repair.firewall.readback_on")
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
         from .rollback import rollback_items_of_kind

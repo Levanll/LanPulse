@@ -23,10 +23,12 @@ from .. import platform_win as pw
 from ..backup import BackupItem, validate_registry_export
 from ..models import ActionState, ActionResult
 from ..i18n import t
+from ..firewall_repair_evidence import FIREWALL_SNAPSHOT_KEY, snapshot_profiles
 from .base import (
     netsh_dns_dhcp,
     netsh_dns_static,
     netsh_firewall_set,
+    read_firewall_profiles,
     netsh_mtu_set,
     netsh_tcp_set,
     reg_import,
@@ -53,7 +55,9 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
     非管理员时对需要提权的项直接标 SKIPPED 而非 FAILED——"权限不够"和
     "备份坏了"是两件事，混在一起会误导用户。
     """
-    result = ActionResult(action_id=f"rollback:{item.key}", started_at=pw.now())
+    firewall_item = item.kind == KIND_FIREWALL or item.key == FIREWALL_SNAPSHOT_KEY
+    result = ActionResult(action_id=f"rollback:{FIREWALL_SNAPSHOT_KEY if firewall_item else item.key}",
+                          started_at=pw.now())
     if elevated is None:
         elevated = pw.is_elevated()
     try:
@@ -63,10 +67,12 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
             result.message = skipped_reason
             result.finished_at = pw.now()
             return result
+        if firewall_item and item.kind != KIND_FIREWALL:
+            raise ValueError(t("repair.firewall.snapshot_unconfirmed"))
         detail = _dispatch(store, session, ctx, item, result)
     except Exception as exc:  # noqa: BLE001 - 逐项容错是刻意设计，但必须记录
         result.state = ActionState.ROLLBACK_FAILED
-        if item.kind in (KIND_HOSTS, KIND_DNS):
+        if firewall_item or item.kind in (KIND_HOSTS, KIND_DNS):
             result.verified = False
         result.message = f"恢复「{item.label}」失败"
         result.error = f"{type(exc).__name__}: {exc}"
@@ -382,16 +388,24 @@ def _rollback_mtu(ctx: Any, item: BackupItem, result: ActionResult) -> str:
 
 
 def _rollback_firewall(item: BackupItem, result: ActionResult) -> str:
-    profiles = (item.payload or {}).get("profiles") or {}
-    if not profiles or any(k not in {"domain", "private", "public"} or v not in ("ON", "OFF")
-                           for k, v in profiles.items()):
-        raise RuntimeError("防火墙备份中没有配置文件状态，无法恢复")
-    restored: list[str] = []
+    try:
+        profiles = snapshot_profiles(item.kind, item.key, item.payload)
+    except ValueError:
+        raise ValueError(t("repair.firewall.snapshot_unconfirmed")) from None
+    # Refuse to start restoration unless all three current states are readable.
+    read_firewall_profiles()
     for profile, state in profiles.items():
-        wanted = str(state).upper() == "ON"
-        netsh_firewall_set(profile, wanted)
-        restored.append(f"{profile}={'ON' if wanted else 'OFF'}")
-    return "防火墙已恢复：" + "、".join(restored)
+        try:
+            netsh_firewall_set(profile, state == "ON")
+        except (RuntimeError, OSError):
+            raise RuntimeError(t("repair.firewall.write_unconfirmed", profile=t("profile." + profile))) from None
+    try:
+        current = read_firewall_profiles()
+    except (RuntimeError, OSError):
+        raise RuntimeError(t("repair.firewall.restore_unconfirmed")) from None
+    if current != profiles:
+        raise RuntimeError(t("repair.firewall.restore_unconfirmed"))
+    return t("repair.firewall.restore_readback")
 
 
 def _rollback_tcp(item: BackupItem, result: ActionResult) -> str:

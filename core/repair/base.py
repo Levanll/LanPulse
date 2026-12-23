@@ -21,6 +21,7 @@ from typing import Any, Callable, Protocol, Sequence
 from .. import platform_win as pw
 from ..action_ids import ACTIONS
 from ..i18n import t
+from ..firewall_repair_evidence import parse_firewall_profiles_strict
 from ..models import ActionState, ActionResult, ChangePreview, RiskLevel
 
 # --------------------------------------------------------------------------- #
@@ -551,47 +552,17 @@ FIREWALL_PROFILES: tuple[tuple[str, str, str], ...] = (
     ("public", "公用配置文件", "Public Profile"),
 )
 
-_ON_WORDS = ("on", "启用", "开启", "yes", "是")
-_OFF_WORDS = ("off", "关闭", "禁用", "no", "否")
-
-
 def read_firewall_profiles() -> dict[str, str]:
-    """解析 `netsh advfirewall show allprofiles`，返回 {profile: ON/OFF}。
-
-    不做"解析失败就当 OFF"的兜底：错误的备份会导致回滚把本来开着的防火墙
-    关掉，这比不备份更危险，所以解析不全一律抛异常。
-    """
-    out = run_or_raise(
-        ["netsh", "advfirewall", "show", "allprofiles"],
-        timeout=25,
-        what="读取防火墙配置",
-    )
-    profiles: dict[str, str] = {}
-    current: str | None = None
-    for line in out.splitlines():
-        for key, zh, en in FIREWALL_PROFILES:
-            if zh in line or en.lower() in line.lower():
-                current = key
-                break
-        else:
-            if current is None:
-                continue
-            stripped = line.strip()
-            matched = re.match(r"^(?:State|状态)\s*[:：]?\s*(\S+)", stripped, re.IGNORECASE)
-            if not matched:
-                continue
-            token = matched.group(1).strip().lower()
-            if token in _ON_WORDS:
-                profiles[current] = "ON"
-            elif token in _OFF_WORDS:
-                profiles[current] = "OFF"
-    missing = [key for key, _, _ in FIREWALL_PROFILES if key not in profiles]
-    if missing:
-        raise RuntimeError(
-            f"无法从 netsh 输出解析防火墙配置文件 {', '.join(missing)} 的开关状态，"
-            f"为避免生成错误备份已中止。原始输出：\n{out[:800]}"
+    """Require one unambiguous ON/OFF observation of each fixed profile."""
+    try:
+        out = run_or_raise(
+            ["netsh", "advfirewall", "show", "allprofiles"],
+            timeout=25,
+            what="读取防火墙配置",
         )
-    return profiles
+        return parse_firewall_profiles_strict(out)
+    except (RuntimeError, OSError, ValueError, TypeError, AttributeError):
+        raise RuntimeError(t("repair.firewall.read_unconfirmed")) from None
 
 
 def netsh_firewall_set(profile: str, enabled: bool) -> str:
