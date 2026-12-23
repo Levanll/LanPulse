@@ -38,6 +38,7 @@ from core.lan_route_hint import RouteHint, normalize_private_ipv4, read_lan_rout
 from core.portal_hint import PortalHint, read_hint
 from core.network_profile_hint import ProfileSnapshot, ProfileStatus, read_profiles
 from core.smb_client_policy import SmbClientPolicy, SmbReadResult, read_owned_policy, valid_result as valid_smb_policy
+from core.network_discovery_services import DiscoveryServiceSnapshot, DiscoveryReadResult, read_owned_discovery_services, valid_result as valid_discovery_services
 from core.protocol_bindings import BindingSnapshot, BindingReadResult, read_owned_bindings, valid_result as valid_binding_snapshot
 from core.firewall_profile_hint import FirewallPolicySnapshot, FirewallPolicyReadResult, read_owned_firewall_policy, valid_result as valid_firewall_snapshot
 from core.wired_link_rates import WiredSnapshot, WiredReadResult, read_owned_wired_rates, valid_result as valid_wired_snapshot
@@ -127,6 +128,7 @@ class MainWindow(QMainWindow):
         self._observation_stop: Event | None = None
         self._resume_owner: object | None = None
         self._smb_owner: object | None = None
+        self._discovery_owner: object | None = None
         self._binding_owner: object | None = None
         self._firewall_owner: object | None = None
         self._wired_owner: object | None = None
@@ -378,6 +380,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.network_profiles_stop_requested.connect(self._on_network_profiles_stop_requested)
         self.scenario_page.smb_policy_requested.connect(self._on_smb_policy_requested)
         self.scenario_page.smb_policy_stop_requested.connect(self._on_smb_policy_stop_requested)
+        self.scenario_page.discovery_services_requested.connect(self._on_discovery_services_requested)
+        self.scenario_page.discovery_services_stop_requested.connect(self._on_discovery_services_stop_requested)
         self.scenario_page.protocol_bindings_requested.connect(self._on_protocol_bindings_requested)
         self.scenario_page.protocol_bindings_stop_requested.connect(self._on_protocol_bindings_stop_requested)
         self.scenario_page.firewall_policy_requested.connect(self._on_firewall_policy_requested)
@@ -882,6 +886,37 @@ class MainWindow(QMainWindow):
         else:
             result = None
         self.scenario_page.finish_smb_policy(owner, result)
+
+    def _on_discovery_services_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("discovery_services.busy"))
+            return
+        owner = object()
+        if not self.scenario_page.begin_discovery_services(owner):
+            return
+        self._discovery_owner = owner
+        self._pending_kind = "discovery_services"
+        if not self._runner.run(read_owned_discovery_services, owner=owner):
+            self._pending_kind = ""
+            self._finish_discovery_services(None, failed=True)
+
+    def _on_discovery_services_stop_requested(self) -> None:
+        if self._pending_kind == "discovery_services" and self._runner.cancel():
+            self.scenario_page.stop_discovery_services(self._discovery_owner)
+
+    def _finish_discovery_services(self, value, *, failed: bool = False) -> None:
+        owner, self._discovery_owner = self._discovery_owner, None
+        if owner is None:
+            return
+        if self._closing:
+            result = None
+        elif type(value) is DiscoveryReadResult and value.owner is owner and valid_discovery_services(value.snapshot):
+            result = value.snapshot
+        elif failed or value is not None:
+            result = DiscoveryServiceSnapshot()
+        else:
+            result = None
+        self.scenario_page.finish_discovery_services(owner, result)
 
     def _on_protocol_bindings_requested(self) -> None:
         if self._closing or self._runner.busy:
@@ -1536,6 +1571,9 @@ class MainWindow(QMainWindow):
         if kind == "smb_policy":
             self._finish_smb_policy(value)
             return
+        if kind == "discovery_services":
+            self._finish_discovery_services(value)
+            return
         if kind == "protocol_bindings":
             self._finish_protocol_bindings(value)
             return
@@ -1701,6 +1739,9 @@ class MainWindow(QMainWindow):
         if kind == "smb_policy":
             self._finish_smb_policy(None)
 
+        if kind == "discovery_services":
+            self._finish_discovery_services(None)
+
         if kind == "protocol_bindings":
             self._finish_protocol_bindings(None)
 
@@ -1763,6 +1804,9 @@ class MainWindow(QMainWindow):
         kind, self._pending_kind = self._pending_kind, ""
         if kind == "smb_policy":
             self._finish_smb_policy(None, failed=True)
+            return
+        if kind == "discovery_services":
+            self._finish_discovery_services(None, failed=True)
             return
         if kind == "protocol_bindings":
             self._finish_protocol_bindings(None, failed=True)
