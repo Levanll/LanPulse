@@ -7,7 +7,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .models import RiskLevel
+from .models import ActionResult, ActionState, RiskLevel
+
+
+STACK_RESET_IDS = frozenset(("tcp.reset_stack", "adapter.reset_stack"))
+
+
+def stack_restart_pending(result: ActionResult) -> bool:
+    """A successful reset command receipt is not an observed effect."""
+    return (result.action_id in STACK_RESET_IDS
+            and result.state is ActionState.APPLIED and result.verified is None)
 
 
 @dataclass(frozen=True)
@@ -162,4 +171,4 @@ def describe(action_id: str) -> str:
     return m.title if m else action_id
 
 
-__all__ = ["ActionMeta", "ACTIONS", "meta", "describe"]
+__all__ = ["ActionMeta", "ACTIONS", "meta", "describe", "STACK_RESET_IDS", "stack_restart_pending"]

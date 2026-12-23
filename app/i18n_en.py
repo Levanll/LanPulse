@@ -2696,6 +2696,16 @@ CATALOG: dict[str, str] = {
     'update.up_to_date': "You're up to date",
     'settings.update.title': 'Check for updates',
     'settings.update.desc': 'Requests only a version file from the official site; nothing is uploaded',
+    "repair.stack.dispatched": "Reset commands dispatched",
+    "repair.stack.pending_detail": "The reset commands returned success and the existing read command ran. The reset effect is unverified. Restart Windows yourself when convenient, then run a checkup or retest the affected app; restarting alone does not prove recovery.",
+    "repair.stack.pending_row": "Restart & retest",
+    "repair.stack.summary": "Execution ended: {completed} other successful; {pending} dispatched, restart and retest required",
+    "repair.stack.backup_hint": "Backup session: {session}; actions awaiting restart and retest do not have a verified effect.",
+    "repair.stack.backup_caveat": "The backup records prior registry parameters; it does not guarantee reversal of an effective stack change.",
+    "repair.stack.pre_backup_only": "Only pre-reset registry parameters were recorded; restoration of the effective stack is not guaranteed.",
+    "repair.stack.partial_backup_hint": "Some actions failed. Review the specific errors and backup session {session}; the backup records prior parameters only and does not guarantee restoration of the effective stack.",
+    "repair.stack.pending_title": "Execution ended; restart and retest required",
+    "repair.stack.audit": "Other successful {completed}, dispatched awaiting restart/retest {pending}, failed {failed}, skipped {skipped}",
 }
 
 __all__ = ["CATALOG"]

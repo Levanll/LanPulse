@@ -25,6 +25,7 @@ from typing import Any, Callable, Iterable, Sequence
 from .. import platform_win as pw
 from ..backup import BackupSession, BackupStore, rollback_confirmation_fingerprint, valid_rollback_fingerprint
 from ..models import ActionState, ActionResult, ChangePreview
+from ..action_ids import STACK_RESET_IDS, stack_restart_pending
 from ..i18n import t
 from .base import REGISTRY, RepairAction, conflict_pairs, _order_key
 from .rollback import rollback_item
@@ -84,7 +85,23 @@ class RepairReport:
 
     @property
     def ok_count(self) -> int:
+        """Legacy executed count (also used to invalidate a previous checkup)."""
         return sum(1 for r in self.results if r.state is ActionState.APPLIED)
+
+    @property
+    def pending_restart_count(self) -> int:
+        return sum(1 for r in self.results if stack_restart_pending(r))
+
+    @property
+    def completed_count(self) -> int:
+        """Preserve other actions' existing result semantics."""
+        return self.ok_count - self.pending_restart_count
+
+    @property
+    def verified_count(self) -> int:
+        """Existing per-action verification, not proof of Internet recovery."""
+        return sum(1 for r in self.results if r.state is ActionState.APPLIED
+                   and r.verified is True and r.action_id not in STACK_RESET_IDS)
 
     @property
     def fail_count(self) -> int:
@@ -193,13 +210,18 @@ def repair_summary_lines(report: RepairReport) -> list[str]:
             lines.extend(["", f"备份会话：{report.session_id}"])
         return lines
 
-    lines = [f"执行完成：成功 {report.ok_count} 项"]
+    pending = report.pending_restart_count
+    lines = ([t("repair.stack.summary", completed=report.completed_count, pending=pending)]
+             if pending else [f"执行完成：成功 {report.ok_count} 项"])
     if report.fail_count:
         lines.append(f"失败 {report.fail_count} 项")
     if report.skipped_count:
         lines.append(f"跳过 {report.skipped_count} 项")
         lines.extend(f"• {r.message}" for r in report.results
                      if r.state is ActionState.SKIPPED and r.message)
+    if pending:
+        lines.append(t("repair.stack.pending_detail"))
+        lines.append(t("repair.stack.backup_caveat"))
     if any(r.action_id == "dns.flush_cache" and r.state is not ActionState.SKIPPED
            for r in report.results):
         # A cache-only session contains no restorable cache entries. For a
@@ -215,7 +237,8 @@ def repair_summary_lines(report: RepairReport) -> list[str]:
         return lines
     if report.partial:
         lines.append("")
-        lines.append("⚠ 部分动作未成功，建议到「备份与回滚」回滚本次会话。")
+        lines.append(t("repair.stack.partial_backup_hint", session=report.session_id)
+                     if pending else "⚠ 部分动作未成功，建议到「备份与回滚」回滚本次会话。")
     if _has_dhcp_receipt(report):
         lines.append(t("msg.renew.mixed_caveat"))
     lines.append("")
@@ -559,9 +582,13 @@ class RepairEngine:
             applied.action_id = action_id
             try:
                 verified, message = action.verify(ctx)
-                applied.verified = bool(verified)
+                # None is a supported receipt only for the two restart-bound
+                # resets after both writes and the existing show succeeded.
+                deferred = (action_id in STACK_RESET_IDS and verified is None
+                            and applied.state is ActionState.APPLIED)
+                applied.verified = None if deferred else bool(verified)
                 applied.detail.append(f"校验：{message}")
-                if not verified:
+                if not verified and not deferred:
                     # 命令成功了但读回不对：如实记为失败，不掩饰
                     applied.state = ActionState.FAILED
                     applied.error = f"校验未通过：{message}"
@@ -583,12 +610,16 @@ class RepairEngine:
             report.rollback_hint = t(key, session=session.session_id)
         elif _dhcp_only_receipt(report):
             report.rollback_hint = t("msg.renew.receipt", session=session.session_id)
+        elif report.partial and report.pending_restart_count:
+            report.rollback_hint = t("repair.stack.partial_backup_hint", session=report.session_id)
         elif report.partial:
             report.rollback_hint = (
                 f"本轮有 {failures} 个动作未能完成或校验未通过，"
                 f"建议回滚本次备份会话 {session.session_id} 以恢复原状。"
                 f"备份路径：{session.path}"
             )
+        elif report.pending_restart_count:
+            report.rollback_hint = t("repair.stack.backup_hint", session=report.session_id)
         elif report.skipped_count:
             report.rollback_hint = f"成功 {report.ok_count} 项，跳过 {report.skipped_count} 项。备份会话 {session.session_id}"
         else:

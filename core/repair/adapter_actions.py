@@ -262,15 +262,15 @@ class AdapterResetStackAction(BaseAction):
             result.detail.append(f"⚠ {_RESTART_NOTE}")
             return result
 
-        result.message = "Winsock 与 IP 协议栈已重置，需要重启计算机才能完全生效"
-        result.detail.append("已在 reset 前后记录注册表快照；相关安全软件的 LSP 组件建议重装")
+        result.message = t("repair.stack.dispatched")
+        result.detail.append(t("repair.stack.pre_backup_only"))
         return result
 
-    def verify(self, ctx: Any) -> tuple[bool, str]:
+    def verify(self, ctx: Any) -> tuple[bool | None, str]:
         rc, out = pw.run_cmd(["netsh", "winsock", "show", "catalog"], timeout=30)
         if rc != 0:
             return False, f"重置后 `netsh winsock show catalog` 返回 {rc}：{out[:300]}"
-        return True, "已下发，需重启生效（Winsock 目录仅重启后重建完成）"
+        return None, t("repair.stack.pending_detail")
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
         from .rollback import rollback_items_of_kind

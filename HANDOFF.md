@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2192 条双语文案 / 1063 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2202 条双语文案 / 1086 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1063 项）
+# 全量测试（1086 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -174,11 +174,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 2192 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 2202 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1063 项
+├── tests/                     1086 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -290,7 +290,7 @@ checks（测量） → rootcause（解释） → repair（动作） → backup�
 | 15 个修复动作 | 已实现，**8 个**做过真实闭环 |
 | 备份回滚 | 已实现，含 ADS 路径修复 |
 | 跨区域自适应 | 12 套剖面，设置页显示识别依据 |
-| 中英双语 | 2192 条，key 集合完全一致 |
+| 中英双语 | 2202 条，key 集合完全一致 |
 | 报告导出 | HTML / JSON / TXT |
 | CI + Release 工作流 | 四道门禁已强制，失败即阻断发布 |
 | GitHub 发布 | v1.1.0 / v1.2.0 / v1.2.1 / v1.2.2 / v1.3.0 / v1.3.1 / v1.3.2 均已发布 |
@@ -389,7 +389,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1063 项 |
+| 单元 | `pytest tests -q` | 1086 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -811,6 +811,20 @@ document.elementFromPoint(cx, b.top + 15)   // 必须命中 IMG，不是 DIV.wra
 6. 补 `action.<id>.title` 与 `.description` 文案
 7. 若需重启才能生效，设 `needs_restart=True` 并在描述里写明回滚边界
 8. 同步 `localized_meta()`（它逐字段重建元数据，会丢新字段）
+
+#### 协议栈重置的待重启回执（仅两个既有 reset ID）
+
+`tcp.reset_stack` 与 `adapter.reset_stack` 在两条原命令返回成功、原有 show
+读取命令返回成功后保留 `ActionState.APPLIED`，但 `verified=None`，仅表示已下发、
+效果待重启复测。命令、读取失败或异常仍按原失败路径；不新增探测、不自动重启、
+不改变备份、回滚、命令顺序或超时。其他动作的语义不变。旧 `RepairReport.ok_count`
+仍为 APPLIED 数量（历史体检作废仍使用该口径）；`pending_restart_count`、
+`completed_count` 与 `verified_count` 为运行时派生属性，不增加持久化字段。
+混合结果汇总单列待重启项；待重启且无失败使用中立的审计状态（None），存在失败仍为失败。回执仅承认重置前备份的注册表参数，不建议无证据重装安全软件、不保证恢复实际状态。恢复联网需用户在合适时机
+自行重启并复测体检或受影响应用，不能据此证明修复因果。实际 Windows reset 未调用，
+仅合成命令、备份与 UI 回归测试。
+
+注：#287 首次正式 Windows CI 的 pytest 实际结果为 1086 passed + 192 subtests；原静态计数器把间接参数列表后的函数正文误算。候选仅把同样的参数组合改为显式列表，门禁算法不变；修正后仍需完整正式 CI，子测试不计入上述静态主用例数量。
 
 ### 新增区域剖面
 

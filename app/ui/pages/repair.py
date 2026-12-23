@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from core.action_ids import ACTIONS, ActionMeta
+from core.action_ids import ACTIONS, ActionMeta, STACK_RESET_IDS, stack_restart_pending
 from core.models import ActionResult, ActionState, ChangePreview, RiskLevel
 from core.i18n import t
 from app.ui.theme import T, mono_font, ui_font
@@ -62,7 +62,7 @@ def extract_best_mtu(report: Any) -> int | None:
     return None
 
 
-_STACK_RESET_IDS = frozenset(("tcp.reset_stack", "adapter.reset_stack"))
+_STACK_RESET_IDS = STACK_RESET_IDS
 _RECOVERY_IDS = _STACK_RESET_IDS | {"adapter.renew_dhcp"}
 
 
@@ -341,7 +341,9 @@ class ActionRow(QWidget):
         text, color = mapping.get(action.state, ("", T.TEXT_FAINT))
         if action.state == ActionState.APPLIED and action.verified is False:
             text, color = "已执行（校验未通过）", T.WARN
-        if (action.action_id == "dns.flush_cache" and action.state is ActionState.APPLIED
+        if stack_restart_pending(action):
+            text, color = t("repair.stack.pending_row"), T.WARN
+        elif (action.action_id == "dns.flush_cache" and action.state is ActionState.APPLIED
                 and action.verified is not False):
             # A successful command return does not establish an empty cache.
             text = action.message or t("msg.dns_flush.done")
@@ -349,7 +351,8 @@ class ActionRow(QWidget):
             text = f"{text}｜{action.message}"
         self.state_label.setText(text)
         self.state_label.setStyleSheet(f"color:{color};")
-        self.state_label.setToolTip(action.error or action.message)
+        self.state_label.setToolTip(t("repair.stack.pending_detail") if stack_restart_pending(action)
+                                    else action.error or action.message)
 
     def selected(self) -> bool:
         return self.check.isChecked()
