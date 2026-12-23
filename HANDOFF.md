@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2225 条双语文案 / 1093 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2250 条双语文案 / 1102 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1093 项）
+# 全量测试（1102 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -174,11 +174,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 2225 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 2250 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1093 项
+├── tests/                     1102 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -290,7 +290,7 @@ checks（测量） → rootcause（解释） → repair（动作） → backup�
 | 15 个修复动作 | 已实现，**8 个**做过真实闭环 |
 | 备份回滚 | 已实现，含 ADS 路径修复 |
 | 跨区域自适应 | 12 套剖面，设置页显示识别依据 |
-| 中英双语 | 2225 条，key 集合完全一致 |
+| 中英双语 | 2250 条，key 集合完全一致 |
 | 报告导出 | HTML / JSON / TXT |
 | CI + Release 工作流 | 四道门禁已强制，失败即阻断发布 |
 | GitHub 发布 | v1.1.0 / v1.2.0 / v1.2.1 / v1.2.2 / v1.3.0 / v1.3.1 / v1.3.2 均已发布 |
@@ -389,7 +389,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1093 项 |
+| 单元 | `pytest tests -q` | 1102 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -829,6 +829,23 @@ document.elementFromPoint(cx, b.top + 15)   // 必须命中 IMG，不是 DIV.wra
 ### 网络发现服务状态观察（#289）
 
 资源管理器「网络」设备列表缺失与已知 SMB 共享访问不同。按需本机读取固定 fdPHost / FDResPub 两项服务状态，仅接受唯一真实 ServiceController 实例、精确服务名及 ServiceControllerStatus 枚举（1–7），独立未知；两次固定 Get-Service 读取共享同一 5 秒 PowerShell 时限，每项仅检查最多 2 个返回对象（不保证底层枚举量/原子性）。输出仅两项闭合状态，超时或无效输出不得推断服务缺失。停止/过渡未必故障，运行不证明发现、共享访问或故障原因。仅在预期可信网络核对设置，受管理电脑咨询 IT；不启停服务、不更改启动方式、不关闭防火墙、不启用 SMB1/不安全访客。无设备/邻居/共享枚举、发现请求、主动探测、自动建议、评分、报告或持久化。引用：https://support.microsoft.com/en-us/windows/experience/connectivity-networking/file-sharing-over-a-network-in-windows 、https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/cannot-turn-on-network-discovery 、https://learn.microsoft.com/en-us/dotnet/api/system.serviceprocess.servicecontrollerstatus?view=netframework-4.8.1 、https://learn.microsoft.com/powershell/module/microsoft.powershell.management/get-service?view=powershell-5.1 。合成枚举、拒绝伪造对象、真实 PowerShell 解析器（不执行服务查询）、共享时限与双语 Qt 所有权/最小窗口回归；不声称已测试实际服务提供程序。#289 正式 Windows PR CI（51416134554）通过 1093 passed + 192 subtests、静态用例 1093、双语各 2225 个键；发布前仍须通过合并主分支与版本发布门禁。
+
+### 全局 IPv6 注册表配置观察候选
+
+针对网卡 IPv6 绑定仍显示启用、但 WSL/VPN/个别应用网络异常的情形，独立按需观察
+HKLM SYSTEM CurrentControlSet Services Tcpip6 Parameters 下固定 DisabledComponents。
+仅本机 KEY_QUERY_VALUE 打开并一次 QueryValueEx，严格 REG_DWORD/int（拒绝布尔/子类/超范围），
+查值缺失且成功关闭句柄才表示未显式配置，打开失败/权限/异常为无法确认。
+仅解释微软文档六个精确示例值；其他掩码与超出文档范围均中性不解释，不返回或显示原始数值。
+异常原生类型可能在 QueryValueEx 类型核对前被分配，不能宣称底层内存/调用时间有界。
+单槽保留至实际读取及关闭结束，界面等待两秒，超时不强制中断；明确读取/停止丢弃/清除，
+所有权与旧结果隔离。当前配置不等于已生效的前缀策略、网卡绑定、IPv6 连通性、WSL/VPN/应用路径或故障原因；
+值缺失不证明实际默认，广泛禁用仍可能有内部环回。受管理电脑咨询 IT/应用支持，
+不据此编辑注册表、启停/解绑 IPv6 或改变策略。无新探测、系统修改、修复建议、评分、报告、日志或持久化。
+依据：[Microsoft KB929852](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/configure-ipv6-in-windows)、
+[WSL 排障](https://learn.microsoft.com/en-us/windows/wsl/troubleshooting)、
+[WOW64 共享注册表](https://learn.microsoft.com/en-us/windows/win32/winprog64/shared-registry-keys)；
+合成 256 掩码、类型/异常/关闭、单槽迟到结果与双语 Qt 所有权/窄窗回归；未读取实际 Windows 注册表。
 
 ### 新增区域剖面
 
