@@ -812,6 +812,18 @@ document.elementFromPoint(cx, b.top + 15)   // 必须命中 IMG，不是 DIV.wra
 7. 若需重启才能生效，设 `needs_restart=True` 并在描述里写明回滚边界
 8. 同步 `localized_meta()`（它逐字段重建元数据，会丢新字段）
 
+#### 协议栈重置的待重启回执（仅两个既有 reset ID）
+
+`tcp.reset_stack` 与 `adapter.reset_stack` 在两条原命令返回成功、原有 show
+读取命令返回成功后保留 `ActionState.APPLIED`，但 `verified=None`，仅表示已下发、
+效果待重启复测。命令、读取失败或异常仍按原失败路径；不新增探测、不自动重启、
+不改变备份、回滚、命令顺序或超时。其他动作的语义不变。旧 `RepairReport.ok_count`
+仍为 APPLIED 数量（历史体检作废仍使用该口径）；`pending_restart_count`、
+`completed_count` 与 `verified_count` 为运行时派生属性，不增加持久化字段。
+混合结果汇总单列待重启项；待重启且无失败使用中立的审计状态（None），存在失败仍为失败。回执仅承认重置前备份的注册表参数，不建议无证据重装安全软件、不保证恢复实际状态。恢复联网需用户在合适时机
+自行重启并复测体检或受影响应用，不能据此证明修复因果。实际 Windows reset 未调用，
+仅合成命令、备份与 UI 回归测试。
+
 ### 新增区域剖面
 
 1. 在 `core/region.py` 加常量 + 加进 `ALL_REGIONS`（顺序即设置页下拉顺序）

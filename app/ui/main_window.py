@@ -1894,6 +1894,7 @@ class MainWindow(QMainWindow):
             return
 
         ok = report.ok_count
+        pending = report.pending_restart_count
         fail = report.fail_count
         skipped = report.skipped_count
         self.backup_page.refresh()
@@ -1902,11 +1903,16 @@ class MainWindow(QMainWindow):
         lines = repair_engine.repair_summary_lines(report)
         write_audit(event="repair", target="一键修复",
                     detail=(f"中止：{getattr(report, 'abort_reason', '')}" if aborted
+                            else t("repair.stack.audit", completed=report.completed_count,
+                                   pending=pending, failed=fail, skipped=skipped) if pending
                             else f"成功 {ok}，失败 {fail}，跳过 {skipped}"),
-                    ok=not aborted and ok > 0 and fail == skipped == 0,
+                    ok=(None if pending and not aborted and fail == 0
+                        else not aborted and ok > 0 and fail == skipped == 0),
                     session_id=report.session_id)
         if aborted:
             QMessageBox.warning(self, "修复已中止", "\n".join(lines))
+        elif pending:
+            QMessageBox.warning(self, t("repair.stack.pending_title"), "\n".join(lines))
         else:
             QMessageBox.information(self, "修复完成", "\n".join(lines))
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any
 
 from .. import platform_win as pw
+from ..i18n import t
 from ..models import ActionState, ActionResult, ChangePreview
 from .base import (
     BaseAction,
@@ -312,20 +313,16 @@ class TcpResetStackAction(BaseAction):
             result.detail.append(f"⚠ {_RESTART_NOTE}")
             return result
 
-        result.message = "TCP/IP 协议栈与 Winsock 已重置，需要重启计算机才能完全生效"
-        result.detail.append(f"⚠ 回滚只能恢复注册表参数，已生效的协议栈状态需重启后才能被备份覆盖")
+        result.message = t("repair.stack.dispatched")
+        result.detail.append(t("repair.stack.pre_backup_only"))
         return result
 
-    def verify(self, ctx: Any) -> tuple[bool, str]:
-        """只核对"命令已成功下发"，不谎称"已生效"。
-
-        netsh ip reset 的生效时机在下次启动，当前进程无论如何都读不到变化。
-        把"需要重启"写成 verified 的说明，比给一个假的 True 更有用。
-        """
+    def verify(self, ctx: Any) -> tuple[bool | None, str]:
+        """Existing show command can be read, not proof of reset effect."""
         rc, out = pw.run_cmd(["netsh", "int", "ip", "show", "global"], timeout=20)
         if rc != 0:
             return False, f"协议栈重置后 `netsh int ip show global` 返回 {rc}：{out[:300]}"
-        return True, "已下发，需重启生效（当前进程无法观测生效结果）"
+        return None, t("repair.stack.pending_detail")
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
         from .rollback import rollback_items_of_kind

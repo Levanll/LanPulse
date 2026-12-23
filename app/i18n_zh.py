@@ -2532,6 +2532,16 @@ CATALOG: dict[str, str] = {
     'update.up_to_date': '已是最新版本',
     'settings.update.title': '检查更新',
     'settings.update.desc': '仅向官网请求一个版本号文件，不上传任何信息',
+    "repair.stack.dispatched": "重置命令已下发",
+    "repair.stack.pending_detail": "重置命令返回成功且原有读取命令可运行，尚未验证重置效果。请在合适时机由您重启 Windows，再运行体检或复测实际应用；重启本身不证明问题已修复。",
+    "repair.stack.pending_row": "待重启复测",
+    "repair.stack.summary": "执行结束：其他成功 {completed} 项；已下发、待重启复测 {pending} 项",
+    "repair.stack.backup_hint": "备份会话：{session}；待重启复测的动作不代表效果已验证。",
+    "repair.stack.backup_caveat": "备份只记录原注册表参数，不保证撤销已生效的协议栈状态。",
+    "repair.stack.pre_backup_only": "仅记录重置前的注册表参数；不保证恢复已生效的协议栈状态。",
+    "repair.stack.partial_backup_hint": "存在失败项，请查看具体错误及备份会话 {session}；备份仅记录原参数，不保证恢复已生效的协议栈状态。",
+    "repair.stack.pending_title": "执行结束，存在待重启复测项",
+    "repair.stack.audit": "其他成功 {completed}，已下发待重启复测 {pending}，失败 {failed}，跳过 {skipped}",
 }
 
 __all__ = ["CATALOG"]
