@@ -34,6 +34,7 @@ from core.wifi_availability import WifiAvailability, display_lines as wifi_avail
 from core.scenarios import all_scenarios, get_scenario
 from core.network_profile_hint import ProfileSnapshot, ProfileCategory, validate_profile_snapshot
 from core.smb_client_policy import SmbClientPolicy, valid_result as valid_smb_policy, display_lines as smb_policy_lines
+from core.network_discovery_services import DiscoveryServiceSnapshot, valid_result as valid_discovery_services, display_lines as discovery_services_lines
 from core.protocol_bindings import BindingSnapshot, valid_result as valid_binding_snapshot, display_lines as binding_lines, status_key as binding_status_key
 from core.wired_link_rates import WiredSnapshot, valid_result as valid_wired_snapshot, display_lines as wired_lines, status_key as wired_status_key
 from core.tcpip_conflict_history import ConflictSnapshot, valid_result as valid_conflict_snapshot, display_lines as conflict_lines, status_key as conflict_status_key
@@ -148,6 +149,8 @@ class ScenarioPage(QWidget):
     network_profiles_stop_requested = Signal()
     smb_policy_requested = Signal()
     smb_policy_stop_requested = Signal()
+    discovery_services_requested = Signal()
+    discovery_services_stop_requested = Signal()
     protocol_bindings_requested = Signal()
     protocol_bindings_stop_requested = Signal()
     firewall_policy_requested = Signal()
@@ -208,6 +211,10 @@ class ScenarioPage(QWidget):
         self._smb_owner = None
         self._smb_state = 'idle'
         self._smb_dialog: QDialog | None = None
+        self._discovery_services = None
+        self._discovery_owner = None
+        self._discovery_state = 'idle'
+        self._discovery_dialog: QDialog | None = None
         self._bindings = None
         self._binding_owner = None
         self._binding_state = "idle"
@@ -777,6 +784,31 @@ class ScenarioPage(QWidget):
         lay.addWidget(smb, 0, Qt.AlignmentFlag.AlignLeft)
         self._fit_bounded_panels()
 
+        discovery = Panel()
+        self.discovery_services_hint = QLabel("")
+        self.discovery_services_hint.setWordWrap(True)
+        self.discovery_services_hint.setTextFormat(Qt.TextFormat.PlainText)
+        discovery.body.addWidget(self.discovery_services_hint)
+        self.btn_discovery_services = QPushButton("")
+        self.btn_discovery_stop = QPushButton("")
+        self.btn_discovery_details = QPushButton("")
+        self.btn_discovery_clear = QPushButton("")
+        for button in (self.btn_discovery_services, self.btn_discovery_stop, self.btn_discovery_details, self.btn_discovery_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            discovery.body.addWidget(button)
+        self.btn_discovery_services.clicked.connect(self.discovery_services_requested.emit)
+        self.btn_discovery_stop.clicked.connect(self.discovery_services_stop_requested.emit)
+        self.btn_discovery_details.clicked.connect(self._view_discovery_services)
+        self.btn_discovery_clear.clicked.connect(self.clear_discovery_services)
+        self.discovery_services_status = QLabel("")
+        self.discovery_services_status.setWordWrap(True)
+        self.discovery_services_status.setTextFormat(Qt.TextFormat.PlainText)
+        discovery.body.addWidget(self.discovery_services_status)
+        self._discovery_panel = discovery
+        lay.addWidget(discovery, 0, Qt.AlignmentFlag.AlignLeft)
+        self._fit_bounded_panels()
+
         # 完整体检单独一条，视觉上区分
         full = get_scenario("full")
         full_card = ScenarioCard(full)
@@ -1092,6 +1124,8 @@ class ScenarioPage(QWidget):
         self._resume_panel.setMaximumWidth(width)
         if hasattr(self, "_smb_panel"):
             self._smb_panel.setMaximumWidth(width)
+        if hasattr(self, "_discovery_panel"):
+            self._discovery_panel.setMaximumWidth(width)
         if hasattr(self, "_binding_panel"):
             self._binding_panel.setMaximumWidth(width)
         if hasattr(self, "_firewall_panel"):
@@ -1343,6 +1377,83 @@ class ScenarioPage(QWidget):
         text = "" if key == "idle" else t("smb_policy." + key)
         self.smb_policy_status.setText(text)
         self.smb_policy_status.setVisible(bool(text))
+
+    def begin_discovery_services(self, owner: object) -> bool:
+        if owner is None or self._discovery_owner is not None:
+            return False
+        self._discovery_owner = owner
+        self._discovery_services = None
+        self._discovery_state = "reading"
+        self._render_discovery_services()
+        return True
+
+    def stop_discovery_services(self, owner: object) -> None:
+        if owner is self._discovery_owner and owner is not None:
+            self._discovery_state = "stopping"
+            self._render_discovery_services()
+
+    def finish_discovery_services(self, owner: object, result: DiscoveryServiceSnapshot | None) -> None:
+        if owner is not self._discovery_owner or owner is None:
+            return
+        self._discovery_owner = None
+        if self._discovery_state == "stopping" or result is None:
+            self._discovery_services = None
+            self._discovery_state = "cancelled"
+        else:
+            self._discovery_services = result if valid_discovery_services(result) else DiscoveryServiceSnapshot()
+            self._discovery_state = "result"
+        self._render_discovery_services()
+
+    def clear_discovery_services(self) -> None:
+        if self._discovery_owner is not None:
+            return
+        self._discovery_services = None
+        self._discovery_state = "idle"
+        self._render_discovery_services()
+
+    def _view_discovery_services(self) -> None:
+        if self._discovery_dialog is not None or self._discovery_owner is not None or self._discovery_services is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("discovery_services.details"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("discovery_services.details"))
+        details.setPlainText("\n".join(discovery_services_lines(self._discovery_services)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._discovery_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._discovery_dialog is dialog:
+                self._discovery_dialog = None
+            dialog.deleteLater()
+
+    def _render_discovery_services(self) -> None:
+        if self._discovery_dialog is not None:
+            self._discovery_dialog.reject()
+        self._fit_bounded_panels()
+        busy = self._discovery_owner is not None
+        self.btn_discovery_services.setEnabled(not busy)
+        self.btn_discovery_stop.setEnabled(self._discovery_state == "reading")
+        self.btn_discovery_details.setEnabled(not busy and self._discovery_services is not None)
+        self.btn_discovery_clear.setEnabled(not busy and self._discovery_state != "idle")
+        key = self._discovery_state
+        if key == "result":
+            key = ("unavailable" if self._discovery_services.host is None and self._discovery_services.publication is None
+                   else "partial" if self._discovery_services.host is None or self._discovery_services.publication is None
+                   else "result")
+        text = "" if key == "idle" else t("discovery_services." + key)
+        self.discovery_services_status.setText(text)
+        self.discovery_services_status.setVisible(bool(text))
 
     def begin_protocol_bindings(self, owner: object) -> bool:
         if owner is None or self._binding_owner is not None:
@@ -1945,6 +2056,12 @@ class ScenarioPage(QWidget):
         self.btn_smb_details.setText(t("smb_policy.details"))
         self.btn_smb_clear.setText(t("smb_policy.clear"))
         self._render_smb_policy()
+        self.discovery_services_hint.setText(t("discovery_services.hint"))
+        self.btn_discovery_services.setText(t("discovery_services.read"))
+        self.btn_discovery_stop.setText(t("discovery_services.stop"))
+        self.btn_discovery_details.setText(t("discovery_services.details"))
+        self.btn_discovery_clear.setText(t("discovery_services.clear"))
+        self._render_discovery_services()
         self.protocol_bindings_hint.setText(t("protocol_bindings.hint"))
         self.btn_protocol_bindings.setText(t("protocol_bindings.read"))
         self.btn_binding_stop.setText(t("protocol_bindings.stop"))
