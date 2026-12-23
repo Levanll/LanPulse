@@ -83,7 +83,7 @@ def test_legacy_web_action_ids_never_default_select_others_unchanged(gateway):
     dns=result("dns_resolve",Severity.WARN,action_ids=["dns.flush_cache","dns.set_public"],
                evidence={"avg_ms":250,"thresholds":{"normal":150}})
     assert suggested_repair_actions(DiagnosticReport(results=[link,gw,dns,stale]))==(
-        ["dns.flush_cache","dns.set_public"] if gateway is Severity.OK else ["dns.flush_cache"])
+        ["dns.flush_cache"])
     assert Analysis(root_causes=[RootCause("web_break","x","x","x",action_ids=["dns.flush_cache"])]).actions()==[]
 
 

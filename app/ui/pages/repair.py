@@ -77,6 +77,8 @@ def confirm_repair_actions(
         lines.append(f"  • [{risk_label(m.risk.value)}] {m.title}")
     if "dns.flush_cache" in ids:
         lines.append(t("page.repair.confirm_dns_flush"))
+    if "dns.set_public" in ids:
+        lines.append(t("page.repair.confirm_public_dns"))
     if "adapter.renew_dhcp" in ids:
         lines.append(localized_meta(action_meta_safe("adapter.renew_dhcp")).description)
     if any(action_meta_safe(aid).needs_restart for aid in ids):
@@ -369,7 +371,7 @@ class RepairPage(QWidget):
             return
         for row in self._rows.values():
             row.set_selected(row.meta.risk is not RiskLevel.HIGH
-                             and row.meta.action_id != "hosts.clean_bad_lines")
+                             and row.meta.action_id not in ("hosts.clean_bad_lines", "dns.set_public"))
         self._refresh_info()
 
     def selected_ids(self) -> list[str]:

@@ -121,8 +121,8 @@ def _dns_upstream_severities(
         if result is None or result.failed:
             return Severity.SKIP
         if check_id == "connectivity" and result.severity in (Severity.OK, Severity.INFO):
-            # Partial positive samples do not establish the prerequisites for
-            # suggesting a change to the user's DNS settings.
+            # Partial positive samples do not establish a healthy upstream
+            # link for diagnosis.
             incomplete_tcp = result.evidence.get("tcp_budget_incomplete")
             if (type(incomplete_tcp) is int and incomplete_tcp > 0
                     or result.evidence.get("dns_budget_limited") is True):
@@ -181,10 +181,6 @@ def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
     allow_dhcp_renew = _verified_dhcp_renew_target(results)
     allow_hosts_cleanup = (sum(r.check_id == "hosts" for r in report.results) == 1
                            and _verified_hosts_cleanup(results))
-    allow_slow_dns_switch = (
-        _dns_upstream_is_healthy(_dns_upstream_severities(results))
-        and not _has_ambiguous_ipv4_default_routes(results)
-    )
     seen: dict[str, None] = {}
     for result in report.problems():
         # Current or historical web samples cannot establish which DNS,
@@ -208,9 +204,10 @@ def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
             if action == "adapter.renew_dhcp" and (
                     not allow_dhcp_renew or result.check_id not in ("ip", "adapter") or result.failed):
                 continue
-            if (result.check_id == "dns_resolve" and action == "dns.set_public"
-                    and (not allow_slow_dns_switch or result.failed or result.evidence.get("hijacked")
-                         or result.evidence.get("dns_budget_incomplete"))):
+            # Even healthy public samples cannot establish that private/domain/VPN
+            # names are safe with public DNS. Keep replacement explicitly manual,
+            # including for a suggestion from another check or an older report.
+            if action == "dns.set_public":
                 continue
             seen.setdefault(action, None)
     return list(seen)
@@ -241,15 +238,15 @@ def _rule_dns_slow(results: dict[str, CheckResult]) -> RootCause | None:
     if r.detail:
         evidence.append(r.detail.splitlines()[0])
     if _dns_upstream_is_healthy(upstream) and _has_ambiguous_ipv4_default_routes(results):
-        # 多个候选、直连或不明条目不能确认实际出口，因此不扩大公共 DNS 建议。
+        # 多个候选、直连或不明条目不能确认实际出口，因此保留原置信度限制。
         confidence = Confidence.MEDIUM
         excluded = []
         action_ids = []
     elif _dns_upstream_is_healthy(upstream):
         confidence = Confidence.HIGH
         excluded = ["链路与网关均正常，可排除物理链路问题"]
-        # 链路正常时，换公共 DNS 是有效且低风险的手段。
-        action_ids = ["dns.flush_cache", "dns.set_public"]
+        # 链路正常也不能证明公共 DNS 符合内网、域或 VPN 的要求。
+        action_ids = ["dns.flush_cache"]
     elif upstream_bad:
         confidence = Confidence.MEDIUM
         excluded = ["链路或网关同时存在异常，DNS 慢可能是其结果而非原因"]
@@ -503,7 +500,7 @@ class Analysis:
             if rc.rule_id == "web_break":
                 continue
             for a in rc.action_ids:
-                if (a != "mtu.optimize" and a not in seen
+                if (a not in ("mtu.optimize", "dns.set_public") and a not in seen
                         and (a != "hosts.clean_bad_lines" or (self.hosts_cleanup_eligible is True
                              and rc.rule_id == "hosts_hijack"))):
                     seen.append(a)
@@ -545,7 +542,8 @@ def analyze(results: list[CheckResult]) -> Analysis:
             continue
         # Legacy results can carry arbitrary stale action IDs even in other
         # rules. Do not offer this persistent setting change through analysis.
-        rc.action_ids = [aid for aid in rc.action_ids if aid != "mtu.optimize"
+        rc.action_ids = [aid for aid in rc.action_ids
+                         if aid not in ("mtu.optimize", "dns.set_public")
                          and (aid != "hosts.clean_bad_lines" or (hosts_cleanup_eligible
                               and rc.rule_id == "hosts_hijack"))]
         causes.append(rc)
