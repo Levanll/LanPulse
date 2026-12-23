@@ -2754,6 +2754,15 @@ CATALOG: dict[str, str] = {
     "ipv6_global_policy.state.malformed": "Malformed value",
     "ipv6_global_policy.state.unavailable": "Unconfirmed",
     "ipv6_global_policy.caution": "This is a snapshot of the local DisabledComponents registry configuration; no raw value appears in the UI, reports or logs. Adapter IPv6 binding differs from this global configuration and may still appear enabled; configuration changes normally require a restart to take effect. Neither an absent value nor an explicit default proves effective state. This does not establish current address preference, IPv6 reachability, WSL/VPN/application path or the cause of a fault. Other masks are not interpreted; unconfirmed does not mean unset. The local wait is bounded to about two seconds; an already-started read may finish later and is not forcibly interrupted. Do not edit the registry, enable/disable/unbind IPv6 or change policy based on this observation; consult IT for managed computers or the affected app's support. No probing, system changes or automatic repair.",
+    "repair.proxy_scope.machine": "The observed proxy scope is machine-wide. This HKCU-only action is not applicable; no change was made. Consult IT on managed computers.",
+    "repair.proxy_scope.unknown": "The local proxy scope could not be confirmed. The HKCU-only action was blocked; no change was made.",
+    "repair.proxy_scope.no_change": "No settings changed",
+    "repair.proxy_scope.caution": "Only HKCU proxy configuration is targeted. Not observing a machine-wide policy does not establish absence of all policies or actual app routing. Consult IT on managed computers; do not change scope or machine policy.",
+    "repair.proxy_scope.drift_before": "The proxy scope observation changed or became unconfirmed before the write. Skipped without changing settings.",
+    "repair.proxy_scope.drift_after": "The proxy scope observation changed or became unconfirmed after modification began. HKCU may be partially changed; remaining operations were stopped without automatic rollback, and effect is unverified. Review any existing backup first.",
+    "repair.proxy_scope.verify_unconfirmed": "The current proxy scope or a matching write receipt could not be confirmed. If a write was attempted, HKCU may have changed. Verification failed and does not establish an application's proxy path.",
+    "repair.proxy_scope.partial_backup_hint": "A proxy action failed or could not be confirmed after a change. Review the current proxy scope and backup session {session}, consult IT on managed computers, then decide whether to explicitly restore; the backup does not guarantee restoration of actual proxy routing or prior state.",
+    "repair.proxy_scope.mixed_other": "Other actions also failed: review each error and decide whether to restore within its own backup limits.",
 }
 
 __all__ = ["CATALOG"]

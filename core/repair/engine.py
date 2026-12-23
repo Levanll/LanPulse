@@ -195,6 +195,20 @@ def _has_dhcp_receipt(report: RepairReport) -> bool:
                for result in report.results)
 
 
+_PROXY_HKCU_IDS = frozenset(("proxy.reset", "proxy.restore_auto"))
+
+
+def _has_proxy_failure(report: RepairReport) -> bool:
+    return any(r.action_id in _PROXY_HKCU_IDS and r.state is ActionState.FAILED
+               for r in report.results)
+
+
+def _has_other_failure(report: RepairReport) -> bool:
+    return any(r.action_id not in _PROXY_HKCU_IDS
+               and r.state in (ActionState.FAILED, ActionState.ROLLBACK_FAILED)
+               for r in report.results)
+
+
 def repair_summary_lines(report: RepairReport) -> list[str]:
     """把修复结果组织成给人看的几行文字。
 
@@ -231,14 +245,26 @@ def repair_summary_lines(report: RepairReport) -> list[str]:
         lines.extend(["", hint])
         if _has_dhcp_receipt(report) and caveat not in hint:
             lines.append(caveat)
+        if _has_proxy_failure(report):
+            proxy_caution = t("repair.proxy_scope.partial_backup_hint", session=report.session_id)
+            if proxy_caution not in hint:
+                lines.append(proxy_caution)
+            if _has_other_failure(report):
+                lines.append(t("repair.proxy_scope.mixed_other"))
         return lines
     if _dhcp_only_receipt(report):
         lines.extend(["", t("msg.renew.receipt", session=report.session_id)])
         return lines
     if report.partial:
         lines.append("")
-        lines.append(t("repair.stack.partial_backup_hint", session=report.session_id)
-                     if pending else "⚠ 部分动作未成功，建议到「备份与回滚」回滚本次会话。")
+        if pending:
+            lines.append(t("repair.stack.partial_backup_hint", session=report.session_id))
+        if _has_proxy_failure(report):
+            lines.append(t("repair.proxy_scope.partial_backup_hint", session=report.session_id))
+            if _has_other_failure(report):
+                lines.append(t("repair.proxy_scope.mixed_other"))
+        elif not pending:
+            lines.append("⚠ 部分动作未成功，建议到「备份与回滚」回滚本次会话。")
     if _has_dhcp_receipt(report):
         lines.append(t("msg.renew.mixed_caveat"))
     lines.append("")
@@ -612,6 +638,8 @@ class RepairEngine:
             report.rollback_hint = t("msg.renew.receipt", session=session.session_id)
         elif report.partial and report.pending_restart_count:
             report.rollback_hint = t("repair.stack.partial_backup_hint", session=report.session_id)
+        elif report.partial and _has_proxy_failure(report):
+            report.rollback_hint = t("repair.proxy_scope.partial_backup_hint", session=report.session_id)
         elif report.partial:
             report.rollback_hint = (
                 f"本轮有 {failures} 个动作未能完成或校验未通过，"
@@ -629,6 +657,10 @@ class RepairEngine:
             )
         if _has_dhcp_receipt(report) and not _dhcp_only_receipt(report):
             report.rollback_hint += "\n" + t("msg.renew.mixed_caveat")
+        if _has_proxy_failure(report):
+            caution = t("repair.proxy_scope.partial_backup_hint", session=report.session_id)
+            if caution not in report.rollback_hint:
+                report.rollback_hint += "\n" + caution
         return report
 
     @staticmethod

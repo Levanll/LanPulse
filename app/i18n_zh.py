@@ -2590,6 +2590,15 @@ CATALOG: dict[str, str] = {
     "ipv6_global_policy.state.malformed": "值格式异常",
     "ipv6_global_policy.state.unavailable": "无法确认",
     "ipv6_global_policy.caution": "仅观察当前本机 DisabledComponents 注册表配置，不读出原始值到界面、报告或日志。网卡 IPv6 绑定与全局配置不同，可能仍显示已开启；配置更改通常需重启才生效。未显式配置或显式默认均不证明实际生效状态，不能确认当前地址优先策略、IPv6 连通性、WSL/VPN/应用路径或故障原因。其他掩码不作解释，无法确认不等于未配置。本机等待最多约 2 秒，已开始的读取可能在之后完成；不强制中断底层读取。不据此修改注册表、启用/禁用/解绑 IPv6 或更改策略；受管理电脑请向 IT 核对，应用问题也可咨询其支持。无探测、系统修改或自动修复。",
+    "repair.proxy_scope.machine": "本机配置为按计算机范围代理，不适用于仅修改 HKCU 的动作；未执行修改。受管理电脑请咨询 IT。",
+    "repair.proxy_scope.unknown": "无法确认本机代理范围，已阻止仅修改 HKCU 的动作；未执行修改。",
+    "repair.proxy_scope.no_change": "不修改任何设置",
+    "repair.proxy_scope.caution": "只处理 HKCU 代理配置；未观察到按计算机策略不代表所有策略均不存在，也不证明实际应用路径。受管理电脑核对 IT，不更改代理范围或计算机策略。",
+    "repair.proxy_scope.drift_before": "执行前代理范围观察发生变化或无法确认，已跳过，未执行修改。",
+    "repair.proxy_scope.drift_after": "代理范围观察在修改开始后发生变化或无法确认；HKCU 可能已部分修改，已停止后续操作，不自动回滚，未验证效果。若存在备份，请先核对。",
+    "repair.proxy_scope.verify_unconfirmed": "当前代理范围或与本次写入匹配的回执无法确认；若曾尝试写入，HKCU 可能已修改。未通过校验，不证明应用代理路径。",
+    "repair.proxy_scope.partial_backup_hint": "代理动作失败或改动后无法确认。请先核对当前代理范围及备份会话 {session}，受管理电脑咨询 IT，再决定是否明确回滚；备份不保证恢复实际代理路径或原状。",
+    "repair.proxy_scope.mixed_other": "另有其他失败项：查看逐项错误，并按各自备份边界判断是否恢复。",
 }
 
 __all__ = ["CATALOG"]

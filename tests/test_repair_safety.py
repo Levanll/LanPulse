@@ -192,6 +192,7 @@ def test_dhcp_unsafe_target_never_runs_commands(store):
 
 def test_winhttp_preserved(store, monkeypatch):
     state = {"ProxyEnable": 1, "ProxyServer": "localhost:8080"}
+    monkeypatch.setattr(proxy_actions, "read_proxy_scope", lambda: proxy_actions.ProxyScope.PER_USER)
     monkeypatch.setattr(proxy_actions, "read_proxy_state", lambda: dict(state))
     monkeypatch.setattr(proxy_actions, "_write_dword", state.__setitem__)
     monkeypatch.setattr(proxy_actions, "notify_proxy_changed", lambda: (True, "ok"))
