@@ -671,7 +671,7 @@ class MainWindow(QMainWindow):
 
     def _suggested_with_params(self) -> tuple[list[str], dict]:
         """Use only report suggestions; never infer a persistent MTU change."""
-        return [aid for aid in self.state.suggested_actions() if aid not in ("mtu.optimize", "hosts.clean_bad_lines")], {}
+        return [aid for aid in self.state.suggested_actions() if aid not in ("mtu.optimize", "hosts.clean_bad_lines", "netbios.disable_public")], {}
 
     # ------------------------------------------------------------------ #
     # 体检

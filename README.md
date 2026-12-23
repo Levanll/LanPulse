@@ -255,7 +255,7 @@ Windows 防火墙处于关闭状态            [置信度 高]
 | `adapter.reset_stack` | 重置 Winsock 目录与 TCP/IP 协议栈（**需重启**） | **高** | ⬜ |
 | `mtu.optimize` | 持久修改网卡 MTU（兼容高级调用，不自动推荐；需 `target_mtu`） | 中 | ✅ |
 | `firewall.ensure_enabled` | 重新启用 Windows 防火墙 | 中 | ✅ |
-| `netbios.disable_public` | 公网网卡上禁用 NetBIOS over TCP/IP | 低 | ✅ |
+| `netbios.disable_public` | 持久禁用 NetBIOS over TCP/IP（高级兼容动作，可能影响旧式名称、共享及打印机） | 中 | 不自动推荐 |
 
 代理检测无法确认预期或受管控的代理路径，因此不自动推荐上述两项代理修复动作。本机 TCP 连接尝试失败仅为警告，并不证明完全断网。如果有意使用个人代理/VPN 软件，请重新打开并重试；单位或学校网络请联系 IT。仅当确认是个人已弃用的手动代理时，才检查 Windows 手动代理设置；保留自动检测、PAC、VPN 和受管控设置。 对当前代理警告的诊断详情，可主动点击「打开 Windows 代理设置」来请求系统打开该页；LanPulse 不更改配置，也不保证设置页可用。
 

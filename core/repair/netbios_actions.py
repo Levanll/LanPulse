@@ -1,9 +1,7 @@
 r"""NetBIOS over TCP/IP 修复动作。
 
-为什么要关：NetBIOS 名字服务会在局域网内广播主机名，在咖啡厅 / 酒店等公共
-Wi-Fi 上等于主动外泄"这台机器叫什么、开着哪些共享"，而它对接入互联网毫无帮助
-（上网只依赖 IP + DNS）。
-
+历史动作 ID 保留为显式高级兼容调用，不由 IP 地址或体检推断配置适用性。
+旧式名称解析及共享访问可能依赖 NBT，受管理环境应由 IT 核实。
 写的是 `NetbiosOptions` DWORD：
     0 = 由 DHCP 决定（默认）
     1 = 启用
@@ -17,11 +15,25 @@ from typing import Any
 
 from .. import platform_win as pw
 from ..models import ActionState, ActionResult, ChangePreview
+from ..i18n import t
 from .base import BaseAction, register_action, require_primary, virtual_primary_blocked
 
 NETBT_ROOT = r"SYSTEM\CurrentControlSet\Services\NetBT\Parameters\Interfaces"
 # 写注册表用 HKLM 缩写形式；读用 winreg 常量。
 NETBIOS_DISABLED = 2
+
+
+def _canonical_guid(raw: object) -> str | None:
+    """Normalize only a parseable adapter GUID, never invent an identity."""
+    from uuid import UUID
+
+    if type(raw) is not str or not raw.strip():
+        return None
+    try:
+        value = UUID(raw.strip())
+        return str(value) if value.int else None
+    except ValueError:
+        return None
 
 
 def _interface_key(guid: str) -> str:
@@ -67,9 +79,16 @@ def _write_options(guid: str, value: int) -> None:
 
 @register_action("netbios.disable_public")
 class NetbiosDisablePublicAction(BaseAction):
-    """在公网网卡上禁用 NetBIOS over TCP/IP。"""
+    """持久设置 NetbiosOptions；不判断 Windows 网络类别或实际生效状态。"""
 
     action_id = "netbios.disable_public"
+
+    def __init__(self) -> None:
+        # Prepared backup and applied identity are per attempt on the existing
+        # action instance. No new provider query, persisted state or schema.
+        self._backup_attempted = False
+        self._prepared_guid: str | None = None
+        self._applied_guid: str | None = None
 
     def available(self, ctx: Any) -> tuple[bool, str]:
         # NetBIOS 是网卡级配置；往 VPN / 虚拟机网卡上写会破坏其名字解析配置。
@@ -77,87 +96,93 @@ class NetbiosDisablePublicAction(BaseAction):
 
     def preview(self, ctx: Any) -> ChangePreview:
         primary = require_primary(ctx)
-        is_public = _looks_public(primary.primary_ipv4)
         current = _read_options(primary.interface_guid)
         if current is None:
-            before = "未配置（等同由 DHCP 决定，通常为启用）"
+            before = t("preview.netbios.before_unset")
         else:
-            before = {0: "0（由 DHCP 决定）", 1: "1（启用）", 2: "2（已禁用）"}.get(
-                current, str(current)
-            )
+            before = {0: t("preview.netbios.value_dhcp"), 1: t("preview.netbios.value_on"),
+                      2: t("preview.netbios.value_off")}.get(current, str(current))
         return ChangePreview(
             target=f"{primary.name} / NetBIOS over TCP/IP",
             before=before,
-            after=f"{NETBIOS_DISABLED}（禁用）",
-            note="仅影响局域网名字广播，不影响上网、DNS 与现代 SMB 文件共享；"
-                 + ("当前地址看起来是公网地址" if is_public else
-                    "当前是内网地址，若依赖「网上邻居」按名字访问共享请谨慎"),
+            after=t("preview.netbios.after", value=NETBIOS_DISABLED),
+            note=t("preview.netbios.note"),
         )
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
+        self._backup_attempted = True
+        self._prepared_guid = None
+        self._applied_guid = None
         primary = require_primary(ctx)
         guid = primary.interface_guid
+        canonical = _canonical_guid(guid)
+        if canonical is None:
+            raise ValueError(t("err.netbios_guid_empty"))
         original = _read_options(guid)
         key = "reg:netbt.snapshot"
         store.capture_state(session, key=key, kind="netbios", label="NetBIOS 网卡配置",
                             payload={"interface_guid": guid, "existed": original is not None,
                                      "original": original})
+        self._prepared_guid = canonical
         return [key]
 
     def apply(self, ctx: Any) -> ActionResult:
+        # Consume the prepared attempt before any read/write. An explicit
+        # legacy direct apply may have no backup, but a failed or stale
+        # prepared attempt cannot silently fall back to that path.
+        prepared = self._prepared_guid
+        self._prepared_guid = None
+        self._applied_guid = None
         primary = require_primary(ctx)
+        guid = primary.interface_guid
+        canonical = _canonical_guid(guid)
+        if canonical is None:
+            raise ValueError(t("err.netbios_guid_empty"))
+        if self._backup_attempted and prepared != canonical:
+            raise RuntimeError(t("err.netbios_target_changed"))
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        before = _read_options(primary.interface_guid)
+        before = _read_options(guid)
         if before == NETBIOS_DISABLED:
             result.state = ActionState.SKIPPED
-            result.message = "该网卡的 NetBIOS 已是禁用状态，无需修改"
+            result.message = t("msg.netbios_already")
             result.finished_at = pw.now()
             return result
 
-        _write_options(primary.interface_guid, NETBIOS_DISABLED)
+        _write_options(guid, NETBIOS_DISABLED)
+        self._applied_guid = canonical
         result.finished_at = pw.now()
-        result.message = f"已在「{primary.name}」上禁用 NetBIOS over TCP/IP"
+        result.message = t("msg.netbios_done", adapter=primary.name)
         result.detail.append(
-            f"NetbiosOptions: {before if before is not None else '未配置'} -> {NETBIOS_DISABLED}"
+            t("detail.netbios_value", before=before if before is not None else t("preview.netbios.before_unset"),
+              after=NETBIOS_DISABLED)
         )
-        result.detail.append(f"注册表项：HKLM\\{_full_path(primary.interface_guid)}")
-        result.detail.append("该改动对当前连接即时生效，无需重启")
+        result.detail.append(t("detail.netbios_path", path=_full_path(guid)))
+        result.detail.append(t("detail.netbios_takes_effect"))
         return result
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
-        primary = require_primary(ctx)
-        current = _read_options(primary.interface_guid)
+        if self._applied_guid is None:
+            return False, t("msg.netbios_verify_target")
+        try:
+            primary = require_primary(ctx)
+            guid = primary.interface_guid
+        except (RuntimeError, AttributeError):
+            return False, t("msg.netbios_verify_target")
+        if _canonical_guid(guid) != self._applied_guid:
+            return False, t("msg.netbios_verify_target")
+        current = _read_options(guid)
         if current == NETBIOS_DISABLED:
-            return True, f"读回 NetbiosOptions={current}（已禁用）"
+            return True, t("msg.netbios_verify_ok", value=current)
         if current is None:
-            return False, "读回时注册表值不存在，写入可能被安全软件拦截"
-        return False, f"读回 NetbiosOptions={current}，期望 {NETBIOS_DISABLED}"
+            return False, t("msg.netbios_verify_missing")
+        return False, t("msg.netbios_verify_fail", value=current, expected=NETBIOS_DISABLED)
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
         from .rollback import rollback_items_of_kind
 
         return rollback_items_of_kind(store, session, ctx, kind="netbios",
                                       action_id=self.action_id)
-
-
-def _looks_public(ip: str) -> bool:
-    """粗判是否是公网地址。只用于 preview 文案，不参与任何决策。"""
-    if not ip:
-        return False
-    parts = ip.split(".")
-    if len(parts) != 4 or not all(p.isdigit() for p in parts):
-        return False
-    a, b = int(parts[0]), int(parts[1])
-    if a == 10 or a == 127:
-        return False
-    if a == 172 and 16 <= b <= 31:
-        return False
-    if a == 192 and b == 168:
-        return False
-    if a == 169 and b == 254:
-        return False
-    return True
 
 
 __all__ = ["NETBIOS_DISABLED", "NETBT_ROOT", "NetbiosDisablePublicAction"]
