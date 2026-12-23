@@ -13,7 +13,7 @@ from __future__ import annotations
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from core.i18n import t
@@ -48,6 +48,11 @@ class ScenarioCard(QPushButton):
         self.setObjectName("Card")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(104)
+        # QPushButton's default horizontal Minimum policy prevents the grid
+        # shrinking to the scroll viewport when wrapped labels have wide hints.
+        policy = QSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAutoDefault(False)
         self.clicked.connect(lambda _checked: self.chosen.emit(self.scenario.scenario_id))
@@ -69,6 +74,7 @@ class ScenarioCard(QPushButton):
         texts = QVBoxLayout()
         texts.setSpacing(3)
         self.title = QLabel(t(scenario.name_key))
+        self.title.setWordWrap(True)
         self.title.setFont(ui_font(11, QFont.Weight.DemiBold))
         self.title.setStyleSheet(f"color:{T.TEXT};")
         self.desc = QLabel(t(scenario.desc_key))
@@ -94,6 +100,9 @@ class ScenarioCard(QPushButton):
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return self.layout().totalMinimumSize()
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        return max(self.minimumHeight(), self.layout().totalHeightForWidth(width))
 
     def retranslate(self) -> None:
         self.title.setText(t(self.scenario.name_key))
@@ -331,7 +340,7 @@ class ScenarioPage(QWidget):
         self.resume_hint.setWordWrap(True)
         self.resume_hint.setTextFormat(Qt.TextFormat.PlainText)
         resume.body.addWidget(self.resume_hint)
-        row = QHBoxLayout()
+        row = QVBoxLayout()
         self.btn_resume_baseline = QPushButton("")
         self.btn_resume_after = QPushButton("")
         for button in (self.btn_resume_baseline, self.btn_resume_after):
@@ -341,7 +350,7 @@ class ScenarioPage(QWidget):
         self.btn_resume_baseline.clicked.connect(lambda: self.resume_requested.emit("baseline"))
         self.btn_resume_after.clicked.connect(lambda: self.resume_requested.emit("after"))
         resume.body.addLayout(row)
-        row = QHBoxLayout()
+        row = QVBoxLayout()
         self.btn_resume_stop = QPushButton("")
         self.btn_resume_clear = QPushButton("")
         for button in (self.btn_resume_stop, self.btn_resume_clear):

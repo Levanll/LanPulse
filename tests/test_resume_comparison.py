@@ -272,3 +272,57 @@ def test_real_main_window_close_and_probe_disabled(tmp_path,monkeypatch):
     finally:
         if window._resume_stop is not None:window._resume_stop.set()
         window._runner.wait();app.processEvents();window.close();window.deleteLater();i18n.set_language(original_language);app.processEvents()
+
+
+def test_scaled_narrow_scenario_grid_and_resume_panel_fit(monkeypatch):
+    import re
+    from PySide6.QtCore import QPoint,Qt
+    from PySide6.QtTest import QSignalSpy,QTest
+    from PySide6.QtWidgets import QApplication
+    from app.ui.pages.scenario import ScenarioPage
+    from app.ui.theme import QSS
+    forbidden=Mock(side_effect=AssertionError("no native read"))
+    monkeypatch.setattr(pw,"run_ps_json",forbidden)
+    app=QApplication.instance() or QApplication(["resume-scaled","-platform","offscreen"])
+    i18n.register_all({"zh":i18n_zh.CATALOG,"en":i18n_en.CATALOG})
+    old=i18n.get_language()
+    try:
+        for lang in ("en","zh"):
+            i18n.set_language(lang)
+            for scale in (1.0,1.4,1.6):
+                page=ScenarioPage(SimpleNamespace(report=None))
+                try:
+                    # Deliberately stress minimum-width behavior with larger
+                    # stylesheet font metrics; not a Windows font emulation.
+                    page.setStyleSheet(re.sub(r"font-size: ([0-9.]+)pt",
+                        lambda m:f"font-size: {float(m[1])*scale}pt",QSS))
+                    page.resize(813,700);page.show()
+                    owner=object()
+                    assert page.begin_resume("baseline",owner)
+                    page.finish_resume(owner,rc.ResumeSnapshot(((64,0,0),)*4,"internet",(256,250,1,1,1,1,1,1)))
+                    owner=object()
+                    assert page.begin_resume("after",owner)
+                    page.finish_resume(owner,rc.ResumeSnapshot(((0,0,64),)*4,"not_reported",(256,1,250,1,1,1,1,1)))
+                    app.processEvents()
+                    scroll=page._scenario_scroll
+                    scroll.ensureWidgetVisible(page.resume_result);app.processEvents()
+                    assert scroll.horizontalScrollBar().maximum()==0
+                    assert page.resume_result.mapTo(scroll.viewport(),QPoint(0,0)).x()>=0
+                    assert page.resume_result.mapTo(scroll.viewport(),QPoint(page.resume_result.width()-1,0)).x()<scroll.viewport().width()
+                    assert page.resume_result.height()<=230 and page.resume_result.isVisible()
+                    for card in page._cards:
+                        assert card.title.wordWrap()
+                        for label in (card.title,card.desc):
+                            assert label.height()>=label.heightForWidth(label.width())
+                            assert card.rect().contains(label.mapTo(card,QPoint(0,0)))
+                            assert card.rect().contains(label.mapTo(card,QPoint(label.width()-1,label.height()-1)))
+                    card=page._cards[0]
+                    scroll.ensureWidgetVisible(card);card.setFocus();app.processEvents()
+                    chosen=QSignalSpy(page.scenario_chosen)
+                    QTest.keyClick(card,Qt.Key.Key_Space)
+                    assert chosen.count()==1 and chosen.at(0)==[card.scenario.scenario_id]
+                    forbidden.assert_not_called()
+                finally:
+                    page.close();page.deleteLater();app.processEvents()
+    finally:
+        i18n.set_language(old)
