@@ -772,7 +772,7 @@ def test_collect_adapters_keeps_real_gateway_over_on_link_route(monkeypatch):
 
 
 # ---- 3. DNS 劫持检测：报文解析、UDP 校验、回环首选 DNS ------------------- #
-def _dns_packet(txid, *, flags=0x8180, answer_name=b"\x03www\xc0\x0c",
+def _dns_packet(txid, *, flags=0x8180, answer_name=b"\x03www\xc0\x10",
                 rdata=b"\xcb\x00\x71\x05", rtype=1, rclass=1):
     header = struct.pack(">HHHHHH", txid, flags, 1, 1, 0, 0)
     question = b"\x03www\x07example\x03com\x00" + struct.pack(">HH", 1, 1)
@@ -781,16 +781,18 @@ def _dns_packet(txid, *, flags=0x8180, answer_name=b"\x03www\xc0\x0c",
 
 
 def test_dns_answers_parse_mixed_labels_and_reject_error_responses():
-    """标签 + 压缩指针混合的 Answer 名称要正确跳过；非 NOERROR 一律不采信。"""
-    assert hijack._parse_answers(_dns_packet(0x1234)) == ["203.0.113.5"]
+    """混合标签+压缩指针须实际指向问题名称；错误响应不提供 A 证据。"""
+    query = hijack._build_query("www.example.com", 0x1234)
+    # Offset 16 points to the example.com suffix, not www.example.com.
+    assert hijack._parse_answers(_dns_packet(0x1234), query) == ["203.0.113.5"]
 
     # 纯标签的 Answer 名称同样要能解析
     full = _dns_packet(0x1234, answer_name=b"\x03www\x07example\x03com\x00")
-    assert hijack._parse_answers(full) == ["203.0.113.5"]
+    assert hijack._parse_answers(full, query) == ["203.0.113.5"]
 
-    assert hijack._parse_answers(_dns_packet(0x1234, flags=0x8183)) == []  # NXDOMAIN
-    assert hijack._parse_answers(_dns_packet(0x1234, flags=0x0100)) == []  # 不是响应
-    assert hijack._parse_answers(_dns_packet(0x1234, rclass=3)) == []      # 非 IN 类
+    assert hijack._parse_answers(_dns_packet(0x1234, flags=0x8183), query) == []  # NXDOMAIN
+    assert hijack._parse_answers(_dns_packet(0x1234, flags=0x0100), query) is None  # 不是响应
+    assert hijack._parse_answers(_dns_packet(0x1234, rclass=3), query) == []      # 非 IN 类
 
 
 class _FakeSock:

@@ -73,66 +73,126 @@ def _build_query(domain: str, txid: int) -> bytes:
     return header + question
 
 
-def _parse_answers(payload: bytes) -> list[str]:
-    """从响应里提取 A 记录 IP。解析失败返回空列表（不抛异常）。"""
-    if len(payload) < 12:
-        return []
+_DNS_RECEIVE_LIMIT = 2048
+
+
+def _dns_name(data: bytes, offset: int,
+              names: dict[int, tuple[bytes, ...]]) -> tuple[tuple[bytes, ...], int]:
+    """Read a bounded DNS label sequence and remember confirmed label boundaries.
+
+    Compression may refer only to an earlier, already decoded label boundary.
+    This intentionally rejects unconfirmed pointers (including into opaque RDATA)
+    rather than guessing names, following cycles or interpreting arbitrary bytes.
+    """
+    labels: list[bytes] = []
+    positions: list[int] = []
+    while offset < len(data):
+        pos = offset
+        length = data[offset]
+        offset += 1
+        if length == 0:
+            suffix: tuple[bytes, ...] = ()
+            break
+        if length & 0xC0 == 0xC0:
+            if offset >= len(data):
+                raise ValueError("Incomplete DNS pointer")
+            pointer = ((length & 0x3F) << 8) | data[offset]
+            offset += 1
+            if pointer >= pos or pointer not in names:
+                raise ValueError("Unconfirmed DNS pointer")
+            suffix = names[pointer]
+            break
+        if length > 63 or offset + length > len(data):
+            raise ValueError("Incomplete DNS label")
+        positions.append(pos)
+        labels.append(data[offset:offset + length].lower())
+        offset += length
+    else:
+        raise ValueError("Unterminated DNS name")
+    result = tuple(labels) + suffix
+    if 1 + sum(1 + len(label) for label in result) > 255:
+        raise ValueError("Oversized DNS name")
+    # Only publish boundaries after the whole name is confirmed.
+    names[pos] = suffix
+    for i, pos in enumerate(positions):
+        names[pos] = result[i:]
+    return result, offset
+
+
+def _parse_answers(payload: bytes, query: bytes) -> list[str] | None:
+    """Bound observations to the exact standard IN/A question and answer chain.
+
+    None means unconfirmed/malformed/truncated data; [] is a confirmed response
+    with no usable A records. Nothing here authenticates the server or DNS data.
+    """
+    # A full receive buffer may be the prefix of an oversized datagram.
+    if (type(payload) is not bytes or len(payload) < 12
+            or len(payload) >= _DNS_RECEIVE_LIMIT or type(query) is not bytes
+            or not 17 <= len(query) <= 271):
+        return None
     try:
-        _txid, flags, qdcount, ancount, _nscount, _arcount = struct.unpack(
-            ">HHHHHH", payload[:12]
-        )
-    except struct.error:
-        return []
-    # 只接受真正的「响应且成功」：QR 必须为 1，RCODE 必须为 NOERROR。
-    # 否则错误响应里可能带着无关记录，或被伪造的查询回包会被当成解析结果。
-    if not flags & 0x8000 or (flags & 0x000F) != 0:
-        return []
-    if ancount == 0:
-        return []
-
-    offset = 12
-    # 跳过问题段
-    for _ in range(qdcount):
-        while offset < len(payload):
-            length = payload[offset]
-            if length == 0:
-                offset += 1
-                break
-            if length & 0xC0 == 0xC0:      # 压缩指针
-                offset += 2
-                break
-            offset += 1 + length
-        offset += 4                          # QTYPE + QCLASS
-
-    ips: list[str] = []
-    for _ in range(ancount):
-        if offset >= len(payload):
-            break
-        # 跳过 name。真实响应里常见的形态是「若干标签 + 压缩指针」混合
-        # （例如 www.example.com 之后跟 C0 0C），只判断首字节是不是指针会
-        # 把后面的标签当成记录内容，跳过错误字节后 A 记录全部丢失。
-        # 因此复用与问题段完全相同的循环：遇到 0 结束，遇到指针走 2 字节。
-        while offset < len(payload):
-            length = payload[offset]
-            if length == 0:
-                offset += 1
-                break
-            if length & 0xC0 == 0xC0:
-                offset += 2
-                break
-            offset += 1 + length
-        if offset + 10 > len(payload):
-            break
-        try:
-            rtype, rclass, _ttl, rdlength = struct.unpack(">HHIH", payload[offset:offset + 10])
-        except struct.error:
-            break
-        offset += 10
-        # 只要 IN 类的 A 记录；CH/HS 类记录里的 4 字节不是 IPv4 地址。
-        if rtype == 1 and rclass == 1 and rdlength == 4 and offset + 4 <= len(payload):
-            ips.append(".".join(str(b) for b in payload[offset:offset + 4]))
-        offset += rdlength
-    return ips
+        txid, flags, qd, an, ns, ar = struct.unpack_from(">HHHHHH", payload)
+        expected_id, qflags, eqd, ean, ens, ear = struct.unpack_from(">HHHHHH", query)
+        if (txid != expected_id or qflags != 0x0100 or (eqd, ean, ens, ear) != (1, 0, 0, 0)
+                or not flags & 0x8000 or flags & 0x7A40 or qd != 1):
+            return None
+        expected, qend = _dns_name(query, 12, {})
+        if not expected or qend + 4 != len(query) or query[qend:] != b"\x00\x01\x00\x01":
+            return None
+        names: dict[int, tuple[bytes, ...]] = {}
+        question, offset = _dns_name(payload, 12, names)
+        if (question != expected or offset + 4 > len(payload)
+                or payload[offset:offset + 4] != query[qend:]):
+            return None
+        offset += 4
+        # All declared resource records need at least root owner + 10-byte header.
+        count = an + ns + ar
+        if count > (len(payload) - offset) // 11:
+            return None
+        addresses: dict[tuple[bytes, ...], list[str]] = {}
+        aliases: dict[tuple[bytes, ...], set[tuple[bytes, ...]]] = {}
+        for index in range(count):
+            owner, offset = _dns_name(payload, offset, names)
+            if offset + 10 > len(payload):
+                return None
+            rtype, rclass, _ttl, rdlength = struct.unpack_from(">HHIH", payload, offset)
+            offset += 10
+            end = offset + rdlength
+            if end > len(payload):
+                return None
+            # The existing query has no EDNS OPT; reject unexpected OPT rather
+            # than overlooking its extended response-code semantics.
+            if rtype == 41:
+                return None
+            if rtype == 5 and rclass == 1:  # CNAME, including name boundaries
+                target, name_end = _dns_name(payload, offset, names)
+                if not target or name_end != end:
+                    return None
+                if index < an:
+                    aliases.setdefault(owner, set()).add(target)
+            elif rtype == 1 and rclass == 1:
+                if rdlength != 4:
+                    return None
+                if index < an:
+                    addresses.setdefault(owner, []).append(".".join(str(b) for b in payload[offset:end]))
+            offset = end
+        # No trailing bytes outside the declared message framing are accepted.
+        if offset != len(payload):
+            return None
+        if flags & 0x000F:
+            return []
+        # Only A records for the questioned owner or its single unambiguous
+        # CNAME chain in the Answer section can contribute to the comparison.
+        owner = expected
+        seen: set[tuple[bytes, ...]] = set()
+        while owner in aliases:
+            if owner in seen or owner in addresses or len(aliases[owner]) != 1:
+                return None
+            seen.add(owner)
+            owner = next(iter(aliases[owner]))
+        return addresses.get(owner, [])
+    except (ValueError, struct.error):
+        return None
 
 
 def query_dns(server: str, domain: str, timeout: float = QUERY_TIMEOUT) -> tuple[list[str], float | None]:
@@ -153,16 +213,25 @@ def query_dns(server: str, domain: str, timeout: float = QUERY_TIMEOUT) -> tuple
                 return [], None
             sock.settimeout(remaining)
             try:
-                data, addr = sock.recvfrom(2048)
+                data, addr = sock.recvfrom(_DNS_RECEIVE_LIMIT)
+                received = time.perf_counter()
             except socket.timeout:
                 return [], None
-            # 只接受来自被查询服务器的回包：UDP 没有连接状态，局域网里
-            # 任何主机（或伪造源地址的包）都可能抢先回一个"答案"。
-            if isinstance(addr, tuple) and addr and addr[0] != server:
+            if received > deadline:
+                return [], None
+            # Bind to the exact IPv4 source endpoint, then the sent question.
+            # Unconfirmed datagrams never contribute evidence or cause retransmission.
+            if (type(addr) is not tuple or len(addr) != 2
+                    or type(addr[0]) is not str or type(addr[1]) is not int
+                    or addr != (server, 53)):
                 continue
-            if len(data) >= 2 and struct.unpack(">H", data[:2])[0] == txid:
-                elapsed = (time.perf_counter() - start) * 1000.0
-                return _parse_answers(data), elapsed
+            answers = _parse_answers(data, packet)
+            if answers is not None:
+                # Parser work must finish within the same total budget, but
+                # must not inflate the observed receive RTT used by Bufferbloat.
+                if time.perf_counter() > deadline:
+                    return [], None
+                return answers, (received - start) * 1000.0
     except OSError:
         return [], None
     finally:
