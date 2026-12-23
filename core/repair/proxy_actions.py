@@ -16,6 +16,8 @@ import ctypes
 from typing import Any
 
 from .. import platform_win as pw
+from ..i18n import t
+from ..proxy_scope import ProxyScope, permits_hkcu, read_proxy_scope
 from ..models import ActionState, ActionResult, ChangePreview
 from .base import BaseAction, register_action
 
@@ -123,16 +125,88 @@ def _describe(state: dict[str, Any]) -> str:
     return "手动代理设置：" + "、".join(parts)
 
 
+class _ScopedProxyAction(BaseAction):
+    """Guard HKCU-only repairs with a fresh local scope observation per attempt."""
+
+    def __init__(self) -> None:
+        self._bound_scope: ProxyScope | None = None
+        self._receipt_ready = False
+
+    @staticmethod
+    def _blocked_reason(scope: object) -> str:
+        return t("repair.proxy_scope.machine" if scope is ProxyScope.PER_MACHINE
+                 else "repair.proxy_scope.unknown")
+
+    def available(self, ctx: Any) -> tuple[bool, str]:
+        scope = read_proxy_scope()
+        return (True, "") if permits_hkcu(scope) else (False, self._blocked_reason(scope))
+
+    def _blocked_preview(self, target: str) -> ChangePreview | None:
+        scope = read_proxy_scope()
+        if permits_hkcu(scope):
+            return None
+        return ChangePreview(target=target, before=self._blocked_reason(scope),
+                             after=t("repair.proxy_scope.no_change"),
+                             note=t("repair.proxy_scope.caution"))
+
+    def _start_attempt(self, result: ActionResult) -> bool:
+        self._bound_scope = None
+        self._receipt_ready = False
+        scope = read_proxy_scope()
+        if not permits_hkcu(scope):
+            self._skip(result, self._blocked_reason(scope))
+            return False
+        self._bound_scope = scope
+        return True
+
+    def _scope_is_current(self) -> bool:
+        return permits_hkcu(self._bound_scope) and read_proxy_scope() is self._bound_scope
+
+    def _skip(self, result: ActionResult, message: str) -> ActionResult:
+        self._bound_scope = None
+        self._receipt_ready = False
+        result.state = ActionState.SKIPPED
+        result.message = message
+        result.finished_at = pw.now()
+        return result
+
+    def _drift(self, result: ActionResult) -> ActionResult:
+        # A prior HKCU write may have committed. Never compensate, continue
+        # mutation or notify after detecting drift; retain the old backup.
+        self._bound_scope = None
+        self._receipt_ready = False
+        result.state = ActionState.FAILED
+        result.verified = False
+        result.message = result.error = t("repair.proxy_scope.drift_after")
+        result.finished_at = pw.now()
+        return result
+
+    def _verify_state(self) -> dict[str, Any] | None:
+        # A successful apply binds the exact observed mode; not an atomic
+        # lock on Windows policy. Consume it so an old receipt can't be reused.
+        try:
+            if not self._receipt_ready or not self._scope_is_current():
+                return None
+            state = read_proxy_state()
+            return state if self._scope_is_current() else None
+        finally:
+            self._bound_scope = None
+            self._receipt_ready = False
+
+
 # --------------------------------------------------------------------------- #
 # proxy.reset
 # --------------------------------------------------------------------------- #
 @register_action("proxy.reset")
-class ProxyResetAction(BaseAction):
+class ProxyResetAction(_ScopedProxyAction):
     """关闭 WinINET 手动代理并删除服务器地址，不判断实际浏览器代理路径。"""
 
     action_id = "proxy.reset"
 
     def preview(self, ctx: Any) -> ChangePreview:
+        blocked = self._blocked_preview("WinINET 手动代理（HKCU Internet Settings）")
+        if blocked is not None:
+            return blocked
         state = read_proxy_state()
         keep = state.get("ProxyOverride")
         return ChangePreview(
@@ -140,7 +214,8 @@ class ProxyResetAction(BaseAction):
             before=_describe(state),
             after="关闭手动代理（ProxyEnable=0，ProxyServer 删除）"
                   + (f"；保留例外列表 {keep}" if keep else ""),
-            note="保留 PAC、自动检测和 WinHTTP；备份原注册表配置，但未验证浏览器路径或互联网连通性",
+            note="保留 PAC、自动检测和 WinHTTP；备份原注册表配置，但未验证浏览器路径或互联网连通性。"
+                 + t("repair.proxy_scope.caution"),
         )
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
@@ -154,16 +229,26 @@ class ProxyResetAction(BaseAction):
     def apply(self, ctx: Any) -> ActionResult:
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
+        if not self._start_attempt(result):
+            return result
         before = read_proxy_state()
+        if not self._scope_is_current():
+            return self._skip(result, t("repair.proxy_scope.drift_before"))
 
         # 先写 ProxyEnable=0 再删 ProxyServer：顺序反过来的话，中间那一瞬
         # 可能出现"代理启用但服务器为空"，某些客户端会直接判定网络不可用。
         _write_dword("ProxyEnable", 0)
+        result.detail.append(f"ProxyEnable: {before.get('ProxyEnable')} -> 0")
+        if not self._scope_is_current():
+            return self._drift(result)
         deleted = _delete_value("ProxyServer")
+        if not self._scope_is_current():
+            return self._drift(result)
         after = read_proxy_state()
+        if not self._scope_is_current():
+            return self._drift(result)
         result.finished_at = pw.now()
 
-        result.detail.append(f"ProxyEnable: {before.get('ProxyEnable')} -> 0")
         result.detail.append(
             f"ProxyServer: {before.get('ProxyServer')} -> 已删除" if deleted
             else "ProxyServer: 原本就不存在"
@@ -171,21 +256,29 @@ class ProxyResetAction(BaseAction):
         if before.get("ProxyOverride"):
             result.detail.append(f"保留 ProxyOverride={before.get('ProxyOverride')}")
 
+        if not self._scope_is_current():
+            return self._drift(result)
         ok, message = notify_proxy_changed()
         result.detail.append(("代理设置刷新：" if ok else "代理设置刷新失败（不影响本次修改）：") + message)
+        if not self._scope_is_current():
+            return self._drift(result)
 
         if after.get("ProxyEnable") != 0:
+            self._bound_scope = None
             result.state = ActionState.FAILED
             result.message = "写入 ProxyEnable=0 后读回仍不为 0"
             result.error = f"读回 ProxyEnable={after.get('ProxyEnable')}"
             return result
 
-        result.message = "WinINET 手动代理已关闭；已尝试删除服务器地址，未验证浏览器路径或互联网连通性"
+        result.message = "HKCU 手动代理配置已关闭；已尝试删除服务器地址，未验证浏览器路径或互联网连通性"
+        self._receipt_ready = True
         result.verified = None  # 由 engine 在 verify 阶段回填
         return result
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
-        state = read_proxy_state()
+        state = self._verify_state()
+        if state is None:
+            return False, t("repair.proxy_scope.verify_unconfirmed")
         if state.get("ProxyEnable") != 0:
             return False, f"ProxyEnable 读回为 {state.get('ProxyEnable')}，期望 0"
         if state.get("ProxyServer"):
@@ -203,15 +296,18 @@ class ProxyResetAction(BaseAction):
 # proxy.restore_auto
 # --------------------------------------------------------------------------- #
 @register_action("proxy.restore_auto")
-class ProxyRestoreAutoAction(BaseAction):
+class ProxyRestoreAutoAction(_ScopedProxyAction):
     """保留历史动作 ID。WinHTTP 无可靠回滚时不修改它。"""
 
     action_id = "proxy.restore_auto"
 
     def preview(self, ctx: Any) -> ChangePreview:
+        blocked = self._blocked_preview("WinINET 静态代理（HKCU Internet Settings）")
+        if blocked is not None:
+            return blocked
         return ChangePreview(target="WinINET 静态代理", before=_describe(read_proxy_state()),
                              after="关闭静态代理并保留服务器地址",
-                             note="不更改 WinHTTP、PAC 或自动检测开关")
+                             note="不更改 WinHTTP、PAC 或自动检测开关。" + t("repair.proxy_scope.caution"))
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
         store.capture_registry(session, WININET_KEY_FULL, key="reg:wininet",
@@ -221,19 +317,30 @@ class ProxyRestoreAutoAction(BaseAction):
     def apply(self, ctx: Any) -> ActionResult:
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        if read_proxy_state().get("ProxyEnable") in (0, None):
-            result.state = ActionState.SKIPPED
-            result.message = "静态代理未开启，未修改任何配置"
-        else:
-            _write_dword("ProxyEnable", 0)
-            _, message = notify_proxy_changed()
-            result.detail.append(message)
-            result.message = "已关闭静态代理，保留服务器地址、WinHTTP、PAC 和自动检测设置"
+        if not self._start_attempt(result):
+            return result
+        before = read_proxy_state()
+        if not self._scope_is_current():
+            return self._skip(result, t("repair.proxy_scope.drift_before"))
+        if before.get("ProxyEnable") in (0, None):
+            return self._skip(result, "静态代理未开启，未修改任何配置")
+        _write_dword("ProxyEnable", 0)
+        if not self._scope_is_current():
+            return self._drift(result)
+        _, message = notify_proxy_changed()
+        result.detail.append(message)
+        if not self._scope_is_current():
+            return self._drift(result)
+        result.message = "已关闭 HKCU 静态代理配置，保留服务器地址、WinHTTP、PAC 和自动检测设置"
         result.finished_at = pw.now()
+        self._receipt_ready = True
         return result
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
-        value = read_proxy_state().get("ProxyEnable")
+        state = self._verify_state()
+        if state is None:
+            return False, t("repair.proxy_scope.verify_unconfirmed")
+        value = state.get("ProxyEnable")
         return value == 0, f"ProxyEnable={value}"
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:

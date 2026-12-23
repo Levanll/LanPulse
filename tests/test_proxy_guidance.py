@@ -134,6 +134,7 @@ def test_failed_and_legacy_aggregate_preservation():
 
 def test_bilingual_guidance_and_preview_receipt(monkeypatch, isolated):
     old = get_language()
+    monkeypatch.setattr(actions, "read_proxy_scope", lambda: actions.ProxyScope.PER_USER)
     monkeypatch.setattr(actions, "read_proxy_state", Mock(return_value={
         "ProxyEnable": 1, "ProxyServer": "127.0.0.1:80", "ProxyOverride": "synthetic",
     }))

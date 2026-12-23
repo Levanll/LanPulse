@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2250 条双语文案 / 1102 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2259 条双语文案 / 1112 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1102 项）
+# 全量测试（1112 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -174,11 +174,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 2250 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 2259 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1102 项
+├── tests/                     1112 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -290,7 +290,7 @@ checks（测量） → rootcause（解释） → repair（动作） → backup�
 | 15 个修复动作 | 已实现，**8 个**做过真实闭环 |
 | 备份回滚 | 已实现，含 ADS 路径修复 |
 | 跨区域自适应 | 12 套剖面，设置页显示识别依据 |
-| 中英双语 | 2250 条，key 集合完全一致 |
+| 中英双语 | 2259 条，key 集合完全一致 |
 | 报告导出 | HTML / JSON / TXT |
 | CI + Release 工作流 | 四道门禁已强制，失败即阻断发布 |
 | GitHub 发布 | v1.1.0 / v1.2.0 / v1.2.1 / v1.2.2 / v1.3.0 / v1.3.1 / v1.3.2 均已发布 |
@@ -389,7 +389,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1102 项 |
+| 单元 | `pytest tests -q` | 1112 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -846,6 +846,25 @@ HKLM SYSTEM CurrentControlSet Services Tcpip6 Parameters 下固定 DisabledCompo
 [WSL 排障](https://learn.microsoft.com/en-us/windows/wsl/troubleshooting)、
 [WOW64 共享注册表](https://learn.microsoft.com/en-us/windows/win32/winprog64/shared-registry-keys)；
 合成 256 掩码、类型/异常/关闭、单槽迟到结果与双语 Qt 所有权/窄窗回归；未读取实际 Windows 注册表。正式 Windows PR CI（51421991185）通过 1102 passed + 192 subtests、双语各 2250 个键；发布前仍须通过合并主分支与版本发布门禁。
+
+### HKCU 代理修复的本机范围保护候选
+
+仅针对现有 `proxy.reset` 和 `proxy.restore_auto`。按计算机范围的代理与当前用户 HKCU 配置不同；
+固定本机 HKLM Software Policies Microsoft Windows CurrentVersion Internet Settings 之
+ProxySettingsPerUser，KEY_QUERY_VALUE 单值读取，仅严格 REG_DWORD/int 的 0（计算机）或 1（用户）有效；
+键/值确认缺失各自区分，其他值（含 2）、权限/类型/关闭/超时/异常为无法确认。
+不显示原始策略值，不读取实际 HKLM 代理/PAC/其他用户，不修改策略或扩大写入范围。
+单槽保留至实际读取及关闭，等待两秒，异常原生类型可能在类型检查前分配，不能保证底层调用时间有界。
+计算机或无法确认范围阻止预览读取 HKCU、规划及实际写入；每次执行绑定初始精确的允许类别，
+读取 HKCU 后立即重新检查，首次写前范围漂移则跳过；已开始写后、第二次删除前、读回前后及通知前后发现漂移，
+停止后续操作并明确失败、可能已部分修改，不自动回滚或继续通知；引擎已有备份不做改动，直接调用不保证存在备份。独立校验也重新检查绑定类别，
+不能重复使用此前回执，不保证原子性或应用代理路径；值缺失不代表所有策略均不存在。
+手工备份及回滚现有实现不变；失败时先核对当前范围、逐项错误及备份，受管理电脑咨询 IT，再决定是否明确回滚，
+不保证恢复实际代理路径或原状。其他代理检测、探测、建议、评分、配置流程不变。
+依据：[Teams Rooms](https://learn.microsoft.com/en-us/microsoftteams/rooms/rooms-prep)、
+[NetworkProxy CSP](https://learn.microsoft.com/en-us/windows/client-management/mdm/networkproxy-csp)、
+[Delivery Optimization](https://learn.microsoft.com/en-us/windows/deployment/do/delivery-optimization-proxy)。
+仅合成范围读取、时限/异常、规划/预览/写入边界、回执/混合汇总及双语回归；未执行真实注册表查询或修改。
 
 ### 新增区域剖面
 
