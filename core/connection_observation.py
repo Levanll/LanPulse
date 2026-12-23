@@ -37,7 +37,7 @@ function Get-PreferredWifiSignal($preferred) {
 }
 """
 
-_SAMPLE_PS = r"""
+_BASIC_PS = r"""
 & {
     $ErrorActionPreference='Stop'
     $interfaces=$null
@@ -82,7 +82,14 @@ _SAMPLE_PS = r"""
         }
         if ($reported) { $profile='internet' } else { $profile='not_reported' }
     } catch { $profile='unknown' }
-""" + _WIFI_PS + r"""
+"""
+# Shared basic projection: the before/after workflow intentionally does not
+# invoke WinRT signal bars or retain any Wi-Fi profile detail.
+_BASIC_SAMPLE_PS = _BASIC_PS + r"""
+    [pscustomobject]@{interfaces=$interfaces;profile=$profile}
+}
+"""
+_SAMPLE_PS = _BASIC_PS + _WIFI_PS + r"""
     $wifiSignal=[pscustomobject]@{state='unknown';bars=$null}
     try {
         # Windows PowerShell 5.1 projects WinRT through .NET Framework.
@@ -145,8 +152,16 @@ def validate_sample(raw: object) -> Sample:
 
 
 def read_sample() -> Sample:
+    return _read_sample(_SAMPLE_PS)
+
+
+def read_basic_sample() -> Sample:
+    return _read_sample(_BASIC_SAMPLE_PS)
+
+
+def _read_sample(script: str) -> Sample:
     try:
-        raw = pw.run_ps_json(_SAMPLE_PS, timeout=_READ_TIMEOUT, require_output=True)
+        raw = pw.run_ps_json(script, timeout=_READ_TIMEOUT, require_output=True)
         return validate_sample(raw)
     except Exception:
         # No exception details may reach TaskRunner's generic error logger.

@@ -32,6 +32,7 @@ from core.net_device_codes import NetDeviceCodes, read_net_device_codes, valid_r
 from core.wifi_availability import WifiAvailability, read_wifi_availability, valid_result as valid_wifi_availability
 from core.adapter_counter_hint import AdapterCounterHint, read_adapter_counter_hint, valid_result as valid_adapter_counter
 from core.connection_observation import observe, valid_observation
+from core.resume_comparison import CaptureResult, capture as capture_resume, valid_snapshot as valid_resume_snapshot
 from core.destination_lookup import LookupResult, lookup_hostname, normalize_hostname
 from core.lan_route_hint import RouteHint, normalize_private_ipv4, read_lan_route, valid_hint as valid_lan_route
 from core.portal_hint import PortalHint, read_hint
@@ -116,6 +117,8 @@ class MainWindow(QMainWindow):
         self._scan_context = None
         self._destination_cancel = None
         self._observation_stop: Event | None = None
+        self._resume_owner: object | None = None
+        self._resume_stop: Event | None = None
         self._portal_hint_cancel: Event | None = None
         self._scan_scenario: str | None = None
         self._report_scenario: str | None = None
@@ -361,6 +364,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.adapter_counter_stop_requested.connect(self._on_adapter_counter_stop_requested)
         self.scenario_page.observation_requested.connect(self._on_observation_requested)
         self.scenario_page.observation_stop_requested.connect(self._on_observation_stop_requested)
+        self.scenario_page.resume_requested.connect(self._on_resume_requested)
+        self.scenario_page.resume_stop_requested.connect(self._on_resume_stop_requested)
         self.scenario_page.destination_requested.connect(self._on_destination_requested)
         self.scenario_page.lan_route_requested.connect(self._on_lan_route_requested)
         self.scenario_page.lan_route_cancel_requested.connect(self._on_lan_route_cancel_requested)
@@ -784,6 +789,37 @@ class MainWindow(QMainWindow):
             self._observation_stop.set()
             self.scenario_page.stop_observation()
 
+    def _on_resume_requested(self, kind: str) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("resume.busy"))
+            return
+        owner = object()
+        if not self.scenario_page.begin_resume(kind, owner):
+            return
+        self._resume_owner, self._resume_stop = owner, Event()
+        self._pending_kind = "resume"
+        if not self._runner.run(capture_resume, owner=owner, stop=self._resume_stop):
+            self._pending_kind = ""
+            self._finish_resume(None, failed=True)
+
+    def _on_resume_stop_requested(self) -> None:
+        if self._pending_kind == "resume" and self._resume_stop is not None:
+            self._resume_stop.set()
+            self.scenario_page.stop_resume(self._resume_owner)
+
+    def _finish_resume(self, value, *, failed: bool = False) -> None:
+        owner, stop = self._resume_owner, self._resume_stop
+        self._resume_owner = self._resume_stop = None
+        if owner is None:
+            return
+        if self._closing or (stop is not None and stop.is_set()):
+            self.scenario_page.finish_resume(owner, None, closing=self._closing)
+            return
+        valid = (type(value) is CaptureResult and value.owner is owner
+                 and valid_resume_snapshot(value.snapshot))
+        self.scenario_page.finish_resume(owner, value.snapshot if valid else None,
+                                         failed=failed or not valid)
+
     def _on_network_profiles_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("network_profiles.busy"))
@@ -1203,6 +1239,9 @@ class MainWindow(QMainWindow):
 
     def _dispatch_task_done(self, value) -> None:
         kind, self._pending_kind = self._pending_kind, ""
+        if kind == "resume":
+            self._finish_resume(value)
+            return
         if kind == "network_profiles":
             self.scenario_page.finish_network_profiles(None if self._closing else value)
             return
@@ -1341,6 +1380,10 @@ class MainWindow(QMainWindow):
         if kind == "observation":
             self._observation_stop = None
             self.scenario_page.finish_observation(None)
+        if kind == "resume":
+            if self._resume_stop is not None:
+                self._resume_stop.set()
+            self._finish_resume(None)
         if kind == "network_profiles":
             self.scenario_page.finish_network_profiles(None)
         if kind == "adapter_counter":
@@ -1382,6 +1425,9 @@ class MainWindow(QMainWindow):
 
     def _dispatch_task_failed(self, msg: str) -> None:
         kind, self._pending_kind = self._pending_kind, ""
+        if kind == "resume":
+            self._finish_resume(None, failed=True)
+            return
         if kind == "network_profiles":
             self.scenario_page.finish_network_profiles(None if self._closing else ProfileSnapshot(ProfileStatus.UNAVAILABLE))
             return
@@ -1597,6 +1643,8 @@ class MainWindow(QMainWindow):
             if box.exec() != QMessageBox.StandardButton.Yes:
                 return
             if self._runner.busy:
+                if self._pending_kind == "resume" and self._resume_stop is not None:
+                    self._resume_stop.set()
                 if self._pending_kind == "observation" and self._observation_stop is not None:
                     self._observation_stop.set()
                 if self._pending_kind == "destination":
