@@ -47,8 +47,18 @@ def synthetic_store(tmp_path, monkeypatch):
     return store, hives
 
 
-@pytest.mark.parametrize("aid", IDS)
-@pytest.mark.parametrize("outcome", ["pending", "first_fail", "second_fail", "show_fail", "show_exception"])
+@pytest.mark.parametrize("aid,outcome", [
+    ("tcp.reset_stack", "pending"),
+    ("adapter.reset_stack", "pending"),
+    ("tcp.reset_stack", "first_fail"),
+    ("adapter.reset_stack", "first_fail"),
+    ("tcp.reset_stack", "second_fail"),
+    ("adapter.reset_stack", "second_fail"),
+    ("tcp.reset_stack", "show_fail"),
+    ("adapter.reset_stack", "show_fail"),
+    ("tcp.reset_stack", "show_exception"),
+    ("adapter.reset_stack", "show_exception"),
+])
 def test_real_action_engine_receipt(tmp_path, monkeypatch, forbidden_native, aid, outcome):
     store, hives = synthetic_store(tmp_path, monkeypatch)
     ctx = SimpleNamespace(refresh_adapters=Mock(), invalidate_snapshot=Mock())
@@ -106,7 +116,7 @@ def test_real_action_engine_receipt(tmp_path, monkeypatch, forbidden_native, aid
         assert i18n.t("repair.stack.pending_detail") not in E.repair_summary_lines(report)
 
 
-@pytest.mark.parametrize("aid", IDS)
+@pytest.mark.parametrize("aid", ["tcp.reset_stack", "adapter.reset_stack"])
 def test_dry_run_does_not_issue_reset_or_show(tmp_path, monkeypatch, forbidden_native, aid):
     store, hives = synthetic_store(tmp_path, monkeypatch)
     report = E.RepairEngine(store=store, dry_run=True).execute(
@@ -133,7 +143,7 @@ def test_missing_other_verifier_is_still_failure(tmp_path, monkeypatch, forbidde
     forbidden_native.assert_not_called()
 
 
-@pytest.mark.parametrize("aid", IDS)
+@pytest.mark.parametrize("aid", ["tcp.reset_stack", "adapter.reset_stack"])
 def test_actual_mixed_failure_backup_hint(tmp_path, monkeypatch, forbidden_native, aid):
     class FakeFailure:
         def backup(self, *args): return []
@@ -160,8 +170,12 @@ def test_actual_mixed_failure_backup_hint(tmp_path, monkeypatch, forbidden_nativ
     assert report.results[0].state is S.FAILED and report.results[1].verified is None
 
 
-@pytest.mark.parametrize("lang", ["zh", "en"])
-@pytest.mark.parametrize("dns_mixed", [False, True])
+@pytest.mark.parametrize("lang,dns_mixed", [
+    ("zh", False),
+    ("en", False),
+    ("zh", True),
+    ("en", True),
+])
 def test_mixed_summary_preserves_fail_skip_receipt(lang, dns_mixed, forbidden_native):
     previous = i18n.get_language()
     i18n.set_language(lang)
@@ -194,8 +208,12 @@ def test_mixed_summary_preserves_fail_skip_receipt(lang, dns_mixed, forbidden_na
         i18n.set_language(previous)
 
 
-@pytest.mark.parametrize("lang", ["zh", "en"])
-@pytest.mark.parametrize("aid", IDS)
+@pytest.mark.parametrize("lang,aid", [
+    ("zh", "tcp.reset_stack"),
+    ("en", "tcp.reset_stack"),
+    ("zh", "adapter.reset_stack"),
+    ("en", "adapter.reset_stack"),
+])
 def test_actual_row_and_history_audit(lang, aid, monkeypatch, forbidden_native):
     from PySide6.QtWidgets import QApplication
     from app.ui import main_window as ui, state as ui_state
