@@ -140,8 +140,13 @@ def test_real_standalone_entry_fixed_action_report_independent(window_fixture, m
             state.set_report(DiagnosticReport())
         w.repair_page.show_actions(["dns.set_public"])
         assert not w.repair_page._receipt_only
+        assert not w.repair_page.btn_run.isEnabled()
+        row = w.repair_page._rows["dns.set_public"]
+        assert row.check.isEnabled() and not row.check.isChecked()
+        w.repair_page._select_safe()
+        assert not row.check.isChecked()
+        row.check.setChecked(True)
         assert w.repair_page.btn_run.isEnabled()
-        assert w.repair_page._rows["dns.set_public"].check.isEnabled()
     finally:
         i18n.set_language(previous)
 

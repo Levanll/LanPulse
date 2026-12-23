@@ -45,6 +45,7 @@ ACTIONS: dict[str, ActionMeta] = {
         risk=RiskLevel.MEDIUM,
         description="将当前上网网卡的 DNS 改为公共 DNS（默认阿里 223.5.5.5 / 腾讯 119.29.29.29）。"
                     "原 DNS 配置会完整备份，可一键还原。",
+        default_selected=False,
     ),
     "dns.restore_dhcp": ActionMeta(
         action_id="dns.restore_dhcp",

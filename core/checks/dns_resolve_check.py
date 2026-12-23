@@ -165,13 +165,11 @@ class DnsResolveCheck:
                 problems.append(
                     t("check.dns_resolve.problem.avg_very_slow", ms=f"{avg:.0f}"))
                 advice.append(t("check.dns_resolve.advice.switch_public"))
-                actions.append("dns.set_public")
             elif not incomplete and avg is not None and avg > profile.resolve_normal_ms:
                 severity = _worse(severity, Severity.WARN)
                 problems.append(t("check.dns_resolve.problem.avg_slow",
                                   ms=f"{avg:.0f}", limit=f"{profile.resolve_normal_ms:.0f}"))
                 advice.append(t("check.dns_resolve.advice.switch_public"))
-                actions.append("dns.set_public")
             # ---- 部分失败 ----
             if failed and len(failed) < len(probes):
                 severity = _worse(severity, Severity.WARN)

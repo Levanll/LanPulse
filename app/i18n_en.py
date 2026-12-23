@@ -975,11 +975,9 @@ CATALOG: dict[str, str] = {
     "check.dns_server.summary_ok": "DNS configuration is healthy ({mode}): {head}",
     "check.dns_server.advice.restore_dhcp": "Set DNS to automatic; on a company or campus network "
                                             "ask IT for the internal DNS addresses",
-    "check.dns_server.advice.invalid_addr": "Set DNS to automatic, or enter a public server "
-                                            "(223.5.5.5)",
+    "check.dns_server.advice.invalid_addr": "Review the network’s DNS requirements. If DNS should come from DHCP, restore automatic DNS. Consult IT on managed networks.",
     "check.dns_server.advice.too_many": "Two commonly used DNS servers are enough",
-    "check.dns_server.advice.overseas": "If pages feel slow, try Alibaba 223.5.5.5 or Tencent "
-                                        "119.29.29.29",
+    "check.dns_server.advice.overseas": "Server ownership does not establish slow resolution; review measured DNS samples and the network’s DNS requirements first.",
     'metric.dns_servers_ipv4_count': 'IPv4 DNS count',
     'metric.dns_servers_ipv6': 'IPv6 DNS addresses',
     'check.dns_server.note.ipv6_unverified': '{interface}: configured addresses only; reachability not tested',
@@ -1028,12 +1026,11 @@ CATALOG: dict[str, str] = {
                                          "be broken",
     "check.dns_resolve.problem.hijacked": "{n} hostnames resolved to invalid addresses (possible "
                                           "HOSTS blocking or DNS hijacking): {names}",
-    "check.dns_resolve.advice.flush": "Try “Flush DNS cache” first; if it still fails, switch to a "
-                                      "public DNS (223.5.5.5)",
-    "check.dns_resolve.advice.switch_public": "Check the network link and gateway before changing DNS. "
-                                              "On work or VPN networks, check their DNS requirements first.",
-    "check.dns_resolve.advice.try_ali_tencent": "Compare with Alibaba 223.5.5.5 / Tencent "
-                                                "119.29.29.29",
+    "check.dns_resolve.advice.flush": "Try “Flush DNS cache” first; if it still fails, review the "
+                                      "network's DNS requirements and service status. Do not change DNS based on this result alone.",
+    "check.dns_resolve.advice.switch_public": "Check the network link, gateway and current DNS service. "
+                                              "Even a healthy link does not establish that public DNS suits private, domain or VPN names. Consult IT on managed networks.",
+    "check.dns_resolve.advice.try_ali_tencent": "Review the network’s DNS requirements first. Do not change DNS based on lookup speed alone.",
     "check.dns_resolve.advice.check_hosts": "Review HOSTS for matching local mappings. No match alone does not establish DNS hijacking; the resolver, cache or policy may also affect the answer.",
     "check.dns_resolve.note.probe_domains": "{ok} succeeded / {fail} failed",
     "check.dns_resolve.note.probe_domains_incomplete": "{ok} succeeded / {fail} failed / {n} inconclusive within the time budget",
@@ -1421,6 +1418,7 @@ CATALOG: dict[str, str] = {
     "dns.flush_changed": "The task or page changed during confirmation. No cache flush was started; confirm again.",
     "dns.flush_receipt_only": "Receipt for this standalone cache clearing action. To retry, return to the DNS page and confirm manually.",
     "dns.flush_not_started": "The task did not start; the cache flush command was not run.",
+    "page.repair.confirm_public_dns": "Replaces the selected adapter’s current IPv4 DNS configuration. Private, domain or VPN name resolution may stop working; public DNS is not guaranteed to fix the problem. Consult IT first on managed networks.",
     "page.repair.confirm_dns_flush": "Clears the entire dynamic Windows DNS client cache (including negative entries), not just one hostname. Prior cache contents cannot be backed up or restored. DNS servers and the HOSTS file are unchanged; browser or website access is not guaranteed.",
     "err.dns_servers_required": "The DNS server list is empty: at least one IPv4 address is "
                                 "required",

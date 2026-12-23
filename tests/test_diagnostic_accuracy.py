@@ -339,7 +339,7 @@ def _assert_dns_budget_results(monkeypatch, subtests):
         ("successful_shortened_attempt_counts", ((True, 2.3),) * 3 + ((True, 0.1),),
          0, Severity.OK, [], "summary_ok"),
         ("complete_slow_remains", ((True, 1.0),) * 4,
-         0, Severity.WARN, ["dns.set_public"], ""),
+         0, Severity.WARN, [], ""),
     ]
     for label, sample, incomplete, severity, actions, key in cases:
         with subtests.test(case=label), monkeypatch.context() as patch:
@@ -873,7 +873,7 @@ def test_dns_slow_confidence_respects_link_severity_and_actions():
                               "connectivity": result("connectivity"),
                               "gateway": result("gateway", Severity.INFO)})
     assert info_rc.confidence == "high"
-    assert info_rc.action_ids == ["dns.flush_cache", "dns.set_public"]
+    assert info_rc.action_ids == ["dns.flush_cache"]
     assert any("链路与网关均正常" in x for x in info_rc.excluded)
 
     broken = _rule_dns_slow({"dns_resolve": slow,

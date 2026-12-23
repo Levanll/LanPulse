@@ -64,7 +64,7 @@ def test_gateway_candidates_do_not_unlock_public_dns_suggestion():
                       severity=Severity.WARN, summary="Slow",
                       action_ids=["dns.flush_cache", "dns.set_public"])
     for second, expected_confidence, expects_switch in [
-        (None, Confidence.HIGH, True), (75, Confidence.MEDIUM, False),
+        (None, Confidence.HIGH, False), (75, Confidence.MEDIUM, False),
     ]:
         gateway = gateway_check.GatewayCheck().run(_ctx(second=second))
         report = DiagnosticReport(results=[link, gateway, dns])
