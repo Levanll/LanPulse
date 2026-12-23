@@ -11,9 +11,10 @@ from app import i18n_en, i18n_zh
 from core import connection_observation as co, i18n, platform_win as pw
 
 
-def _raw(profile="internet"):
+def _raw(profile="internet", wifi_state="unknown", wifi_bars=None):
     result = {"interfaces": {group: {"up": 0, "not_up": 0, "unknown": 0}
-                             for group in co._GROUPS}, "profile": profile}
+                             for group in co._GROUPS}, "profile": profile,
+              "wifi_signal": {"state": wifi_state, "bars": wifi_bars}}
     result["interfaces"]["ethernet"]["up"] = 1
     result["interfaces"]["wifi"]["not_up"] = 2
     result["interfaces"]["tunnel"]["unknown"] = 1
@@ -55,10 +56,16 @@ def test_read_only_sample_and_private_output_failure(monkeypatch):
                           ".GetPhysicalAddress", "SSID", "MACAddress", "Test-Connection",
                           "Invoke-WebRequest", "ping.exe", "Get-WinEvent"):
             assert forbidden not in script
-        return _raw()
+        assert script.count("::GetInternetConnectionProfile()") == 1
+        assert script.count(".GetSignalBars()") == 1
+        for forbidden in ("GetConnectionProfiles", "GetLanIdentifiers", "WlanQueryInterface",
+                          "Windows.Devices.WiFi", "Geolocator", "RequestAccessAsync", "WlanScan",
+                          "WlanConnectionProfileDetails", "NetworkAdapter", "ProfileName"):
+            assert forbidden not in script
+        return _raw(wifi_state="bars", wifi_bars=0)
 
     monkeypatch.setattr(pw, "run_ps_json", read)
-    assert co.read_sample() == co.Sample(((1, 0, 0), (0, 2, 0), (0, 0, 1), (0, 0, 0)), "internet")
+    assert co.read_sample() == co.Sample(((1, 0, 0), (0, 2, 0), (0, 0, 1), (0, 0, 0)), "internet", "bars", 0)
     assert len(calls) == 1
 
     def denied(*args, **kwargs):
@@ -67,6 +74,18 @@ def test_read_only_sample_and_private_output_failure(monkeypatch):
     assert co.read_sample() == co.Sample()
     monkeypatch.setattr(pw, "run_ps_json", Mock(side_effect=RuntimeError("private sentinel")))
     assert co.read_sample() == co.Sample()
+    # If the shared process times out, earlier fields cannot be recovered.
+    # The whole read fails closed; do not claim just the signal was unavailable.
+    timeout=Mock(return_value=(-1,json.dumps(_raw(wifi_state="bars",wifi_bars=0))))
+    # read_sample has no partial result path on the real JSON wrapper timeout.
+    monkeypatch.undo()
+    monkeypatch.setattr(pw,"run_ps",timeout)
+    assert co.read_sample()==co.Sample()
+    timeout.assert_called_once()
+    args,kwargs=timeout.call_args
+    assert kwargs=={"timeout":5.0,"merge_stderr":False}
+    assert len(args)==1 and "GetInternetConnectionProfile()" in args[0]
+    assert "ConvertTo-Json" in args[0]
 
 
 def test_validation_independent_and_unknown():
@@ -90,13 +109,45 @@ def test_validation_independent_and_unknown():
     assert co.validate_sample(zero).interfaces == ((0, 0, 0),) * 4
 
 
+
+def test_wifi_signal_strict_values_independent_of_interface_and_profile_evidence():
+    original=co.validate_sample(_raw())
+    for state in ("unknown", "no_profile", "not_wlan", "no_bars"):
+        sample=co.validate_sample(_raw(wifi_state=state))
+        assert (sample.wifi_state,sample.wifi_bars)==(state,None)
+        assert co.valid_observation(co.Observation(((0,sample),)))
+    for bars in range(6):
+        sample=co.validate_sample(_raw(wifi_state="bars",wifi_bars=bars))
+        assert (sample.wifi_state,sample.wifi_bars)==("bars",bars)
+        assert co.valid_observation(co.Observation(((0,sample),)))
+    for wifi in (None,[],0,{}, {"state":"bars"}, {"state":"bars","bars":True},
+                 {"state":"bars","bars":"0"}, {"state":"bars","bars":-1},
+                 {"state":"bars","bars":6}, {"state":"bars","bars":0.0},
+                 {"state":"bars","bars":None}, {"state":"no_bars","bars":0},
+                 {"state":"not_wlan","bars":0}, {"state":"unknown","bars":0},
+                 {"state":"no_profile","bars":0}, {"state":[],"bars":None},
+                 {"state":"other","bars":None}, {"state":"bars","bars":2,"SSID":"private"}):
+        raw=_raw()
+        raw["wifi_signal"]=wifi
+        assert co.validate_sample(raw)==original
+    raw=_raw()
+    del raw["wifi_signal"]
+    assert co.validate_sample(raw)==original
+    # A new signal result may be available while existing Windows state isn't.
+    raw=_raw(profile=None,wifi_state="bars",wifi_bars=5)
+    raw["interfaces"]=None
+    assert co.validate_sample(raw)==co.Sample(None,"unknown","bars",5)
+    for state,bars in (("bars",True),("bars",6),("bars",None),("unknown",0),
+                       ("no_bars",5),("no_profile",0),("not_wlan",0),("private",None)):
+        assert not co.valid_observation(co.Observation(((0,co.Sample(None,"unknown",state,bars)),)))
+
 def test_six_monotonic_slots_no_reuse_or_network():
     fake = FakeClock()
     called = []
     def read():
         called.append(fake.now)
         fake.now += 2
-        raw = _raw("internet" if len(called) % 2 else "not_reported")
+        raw = _raw("internet" if len(called) % 2 else "not_reported", "bars", len(called)-1)
         raw["interfaces"]["wifi"]["up"] = len(called)
         return co.validate_sample(raw)
     result = co.observe(stop=fake, reader=read, clock=fake.clock)
@@ -105,6 +156,7 @@ def test_six_monotonic_slots_no_reuse_or_network():
     assert [n for n, _ in result.samples] == called
     assert result.samples[0][1].interfaces[1][0] == 1
     assert result.samples[1][1].profile == "not_reported"
+    assert [sample.wifi_bars for _,sample in result.samples]==list(range(6))
 
 
 def test_stop_before_or_during_read_returns_only_completed_samples():
@@ -211,6 +263,55 @@ def test_windows_powershell_source_parses_without_execution(monkeypatch):
     assert result.returncode == 0, "PowerShell parser rejected the production wrapper"
 
 
+
+@pytest.mark.skipif(not pw.IS_WINDOWS, reason="Synthetic Windows PowerShell projection only")
+def test_windows_fake_wifi_profile_projection_no_native_activation():
+    script = co._WIFI_PS + r"""
+$ErrorActionPreference='Stop'
+function Make-Fake($wlan,$bars,$throwBars) {
+    $p=[pscustomobject]@{IsWlanConnectionProfile=$wlan;FakeBars=$bars;ThrowBars=$throwBars}
+    $p | Add-Member ScriptMethod GetSignalBars {
+        if ($this.ThrowBars) { throw 'Must not access bars' }
+        return $this.FakeBars
+    }
+    $p | Add-Member ScriptProperty ProfileName { throw 'Must not access name' }
+    $p | Add-Member ScriptProperty NetworkAdapter { throw 'Must not access adapter' }
+    $p
+}
+function Check-Signal($p,$state,$bars) {
+    $r=Get-PreferredWifiSignal $p
+    if ($r.state -cne $state -or $r.bars -ne $bars -or
+        @($r.PSObject.Properties).Count -ne 2) { throw 'Projection mismatch' }
+}
+Check-Signal $null 'no_profile' $null
+Check-Signal (Make-Fake $false 5 $true) 'not_wlan' $null
+Check-Signal (Make-Fake $true $null $false) 'no_bars' $null
+foreach ($n in (0..5)) {
+    Check-Signal (Make-Fake $true ([byte]$n) $false) 'bars' ([byte]$n)
+}
+foreach ($bad in @(
+    (Make-Fake $null $null $true),
+    (Make-Fake 'false' $null $true),
+    (Make-Fake 0 $null $true),
+    (Make-Fake $true 0 $false),
+    (Make-Fake $true '0' $false),
+    (Make-Fake $true $true $false),
+    (Make-Fake $true ([byte]6) $false),
+    (Make-Fake $true $null $true)
+)) {
+    $rejected=$false
+    try { $null=Get-PreferredWifiSignal $bad } catch { $rejected=$true }
+    if (-not $rejected) { throw 'Invalid projection accepted' }
+}
+'OK'
+"""
+    exe=pw._powershell_exe()
+    assert exe
+    result=subprocess.run([exe,"-NoProfile","-NonInteractive","-Command",script],
+                          capture_output=True,text=True,timeout=15)
+    assert result.returncode==0 and result.stdout.strip()=="OK", "Synthetic profile projection failed"
+
+
 def test_actual_qt_start_stop_and_bilingual_coverage(monkeypatch):
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QSignalSpy, QTest
@@ -245,15 +346,29 @@ def test_actual_qt_start_stop_and_bilingual_coverage(monkeypatch):
         assert stop.count() == 1
         page.stop_observation()
         assert not page.btn_observation.isEnabled() and not page.btn_observation_stop.isEnabled()
-        result = co.Observation(((0, co.validate_sample(_raw())), (10, co.Sample())), True)
+        result = co.Observation(((0, co.validate_sample(_raw(wifi_state="bars",wifi_bars=0))),
+                                 (10, co.Sample(None,"unknown","no_profile")),
+                                 (20, co.Sample(None,"unknown","not_wlan")),
+                                 (30, co.Sample(None,"unknown","no_bars")),
+                                 (40, co.Sample())), True)
         page.finish_observation(result)
         for language in ("zh", "en"):
             i18n.set_language(language)
             page.retranslate()
             text = page.observation_result.text()
             assert text == "\n".join(co.display_lines(result))
-            assert i18n.t("observation.coverage", n=2, total=6, interfaces=1, profiles=1) in text
+            assert i18n.t("observation.coverage", n=5, total=6, interfaces=1, profiles=1) in text
             assert i18n.t("observation.caution") in text
+            assert i18n.t("observation.wifi.bars",bars=0) in text
+            for state in ("no_profile","not_wlan","no_bars","unknown"):
+                assert i18n.t("observation.wifi."+state) in text
+            assert i18n.t("observation.wifi.caution") in text
+            if language=="zh":
+                assert "共享同一 PowerShell 进程的 5 秒时限" in text
+                assert "超时可能使整个样本无法读取" in text
+            else:
+                assert "share one five-second PowerShell process timeout" in text
+                assert "a timeout may make the entire sample unavailable" in text
         assert page.btn_observation.isEnabled() and not page.btn_observation_stop.isEnabled()
         page.begin_observation()
         page.finish_observation(None, failed=True)

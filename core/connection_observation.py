@@ -16,10 +16,26 @@ from .i18n import t
 _GROUPS = ("ethernet", "wifi", "tunnel", "other")
 _STATES = ("up", "not_up", "unknown")
 _PROFILES = ("internet", "not_reported", "unknown")
+_WIFI_STATES = ("unknown", "no_profile", "not_wlan", "no_bars", "bars")
 _MAX_INTERFACES = 256
 _MAX_SAMPLES = 6
 _INTERVAL = 10.0
 _READ_TIMEOUT = 5.0
+
+_WIFI_PS = r"""
+function Get-PreferredWifiSignal($preferred) {
+    if ($null -eq $preferred) {
+        return [pscustomobject]@{state='no_profile';bars=$null}
+    }
+    $wlan=$preferred.IsWlanConnectionProfile
+    if ($wlan -isnot [bool]) { throw 'Unknown preferred profile type' }
+    if (-not $wlan) { return [pscustomobject]@{state='not_wlan';bars=$null} }
+    $bars=$preferred.GetSignalBars()
+    if ($null -eq $bars) { return [pscustomobject]@{state='no_bars';bars=$null} }
+    if ($bars -isnot [byte] -or $bars -gt 5) { throw 'Unconfirmed signal bars' }
+    [pscustomobject]@{state='bars';bars=$bars}
+}
+"""
 
 _SAMPLE_PS = r"""
 & {
@@ -66,7 +82,18 @@ _SAMPLE_PS = r"""
         }
         if ($reported) { $profile='internet' } else { $profile='not_reported' }
     } catch { $profile='unknown' }
-    [pscustomobject]@{interfaces=$interfaces;profile=$profile}
+""" + _WIFI_PS + r"""
+    $wifiSignal=[pscustomobject]@{state='unknown';bars=$null}
+    try {
+        # Windows PowerShell 5.1 projects WinRT through .NET Framework.
+        # Never fall back to WLAN/location APIs or enumerate other profiles.
+        if ($PSVersionTable.PSEdition -eq 'Desktop' -and $PSVersionTable.PSVersion -ge [version]'5.1') {
+            $null=[Windows.Networking.Connectivity.NetworkInformation,Windows.Networking.Connectivity,ContentType=WindowsRuntime]
+            $preferred=[Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile()
+            $wifiSignal=Get-PreferredWifiSignal $preferred
+        }
+    } catch { $wifiSignal=[pscustomobject]@{state='unknown';bars=$null} }
+    [pscustomobject]@{interfaces=$interfaces;profile=$profile;wifi_signal=$wifiSignal}
 }
 """
 
@@ -76,6 +103,8 @@ class Sample:
     # Groups in _GROUPS order, counts in _STATES order; None means unavailable.
     interfaces: tuple[tuple[int, int, int], ...] | None = None
     profile: str = "unknown"
+    wifi_state: str = "unknown"
+    wifi_bars: int | None = None
 
 
 @dataclass(frozen=True)
@@ -84,8 +113,13 @@ class Observation:
     stopped: bool = False
 
 
+def _valid_wifi(state: object, bars: object) -> bool:
+    return (type(state) is str and state in _WIFI_STATES and
+            (type(bars) is int and 0 <= bars <= 5 if state == "bars" else bars is None))
+
+
 def validate_sample(raw: object) -> Sample:
-    if not isinstance(raw, dict) or set(raw) != {"interfaces", "profile"}:
+    if not isinstance(raw, dict) or set(raw) not in ({"interfaces", "profile"}, {"interfaces", "profile", "wifi_signal"}):
         return Sample()
     interfaces = raw["interfaces"]
     counts = None
@@ -103,6 +137,10 @@ def validate_sample(raw: object) -> Sample:
     profile = raw["profile"]
     if not isinstance(profile, str) or profile not in _PROFILES:
         profile = "unknown"
+    wifi = raw.get("wifi_signal")
+    if (isinstance(wifi, dict) and set(wifi) == {"state", "bars"}
+            and _valid_wifi(wifi["state"], wifi["bars"])):
+        return Sample(counts, profile, wifi["state"], wifi["bars"])
     return Sample(counts, profile)
 
 
@@ -117,6 +155,8 @@ def read_sample() -> Sample:
 
 def _valid_sample(sample: object) -> bool:
     if type(sample) is not Sample or type(sample.profile) is not str or sample.profile not in _PROFILES:
+        return False
+    if not _valid_wifi(sample.wifi_state, sample.wifi_bars):
         return False
     counts = sample.interfaces
     if counts is None:
@@ -209,11 +249,13 @@ def display_lines(result: Observation) -> list[str]:
     for elapsed, sample in rows:
         out.append(t("observation.sample", seconds=elapsed,
                      profile=t("observation.profile." + sample.profile)))
+        out.append(t("observation.wifi." + sample.wifi_state, bars=sample.wifi_bars))
         if sample.interfaces is None:
             out.append(t("observation.interfaces_unavailable"))
         else:
             for group, values in zip(_GROUPS, sample.interfaces):
                 out.append(t("observation.group", group=t("observation." + group),
                              up=values[0], not_up=values[1], unknown=values[2]))
+    out.append(t("observation.wifi.caution"))
     out.append(t("observation.caution"))
     return out
