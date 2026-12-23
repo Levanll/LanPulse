@@ -167,8 +167,8 @@ def test_dry_run_never_calls_flush(tmp_path, synthetic_environment):
 
 @pytest.mark.parametrize("lang", ["en", "zh"])
 def test_shared_confirmation_and_row_dont_claim_restored_access(monkeypatch, lang, synthetic_environment):
-    from PySide6.QtWidgets import QApplication, QMessageBox
-    from app.ui.pages.repair import ActionRow, confirm_repair_actions
+    from PySide6.QtWidgets import QApplication, QDialog
+    from app.ui.pages.repair import ActionRow, confirm_repair_actions, RepairConfirmationDialog
     from core.action_ids import ACTIONS
     app = QApplication.instance() or QApplication(["dns-flush-test", "-platform", "offscreen"])
     previous = i18n.get_language()
@@ -176,10 +176,10 @@ def test_shared_confirmation_and_row_dont_claim_restored_access(monkeypatch, lan
     try:
         seen = []
         def cancel(box):
-            seen.append(box.text())
-            assert box.defaultButton() == box.button(QMessageBox.StandardButton.No)
-            return QMessageBox.StandardButton.No
-        monkeypatch.setattr(QMessageBox, "exec", cancel)
+            seen.append(box.body.toPlainText())
+            assert box.no_btn.isDefault()
+            return QDialog.DialogCode.Rejected
+        monkeypatch.setattr(RepairConfirmationDialog, "exec", cancel)
         assert not confirm_repair_actions(None, [ID], backup_root="synthetic")
         assert i18n.t("page.repair.confirm_dns_flush") in seen[-1]
         assert i18n.t("page.repair.confirm_dns_fresh_snapshot") not in seen[-1]

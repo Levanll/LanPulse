@@ -199,8 +199,8 @@ def test_rollback_dhcp_backup_only_records_lease(tmp_path,no_native):
 
 @pytest.mark.parametrize("lang",["en","zh"])
 def test_visible_high_risk_confirmation_contains_lease_caveat(monkeypatch,no_native,lang):
-    from PySide6.QtWidgets import QApplication,QMessageBox
-    from app.ui.pages.repair import confirm_repair_actions,ActionRow
+    from PySide6.QtWidgets import QApplication,QDialog
+    from app.ui.pages.repair import confirm_repair_actions,ActionRow,RepairConfirmationDialog
     from core.action_ids import ACTIONS
 
     app=QApplication.instance() or QApplication(["dhcp-test","-platform","offscreen"])
@@ -209,11 +209,12 @@ def test_visible_high_risk_confirmation_contains_lease_caveat(monkeypatch,no_nat
         i18n.set_language(lang)
         seen=[]
         def cancel(box):
-            seen.append(box.text())
-            assert box.defaultButton()==box.button(QMessageBox.StandardButton.No)
-            assert not box.button(QMessageBox.StandardButton.Yes).isEnabled()
-            return QMessageBox.StandardButton.No
-        monkeypatch.setattr(QMessageBox,"exec",cancel)
+            seen.append(box.body.toPlainText())
+            assert box.no_btn.isDefault()
+            assert not box.yes_btn.isEnabled()
+            assert box.recovery_ack is not None and not box.recovery_ack.isChecked()
+            return QDialog.DialogCode.Rejected
+        monkeypatch.setattr(RepairConfirmationDialog,"exec",cancel)
         assert not confirm_repair_actions(None,[ID],backup_root="synthetic")
         assert i18n.t("action.adapter.renew_dhcp.description") in seen[-1]
         row=ActionRow(ACTIONS[ID])

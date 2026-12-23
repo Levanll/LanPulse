@@ -330,7 +330,11 @@ CATALOG: dict[str, str] = {
     "page.repair.confirm_head": "即将执行 {n} 项修复：",
     "page.repair.confirm_item": "  • [{risk}] {title}",
     "page.repair.confirm_backup": "执行前会自动创建备份会话（位置：{path}）。",
-    "page.repair.confirm_high": "注意：其中 {n} 项为高风险操作，可能需要重启计算机才能完全生效。",
+    "page.repair.confirm_high": "注意：其中 {n} 项为高风险操作，可能需要重启计算机或覆盖自定义配置。",
+    "page.repair.confirm_high_ack": "我已了解高风险操作及其影响。",
+    "page.repair.confirm_stack_reset": "重置 TCP/IP 参数及 Winsock 目录，可能丢失自定义配置，第三方网络软件可能需要恢复。需重启才完全生效；仅可在重启前尝试恢复已备份的注册表参数，这不是完整系统备份，也不保证恢复成功。",
+    "page.repair.confirm_recovery_access": "网络可能中断，包括远程控制、VPN 或文件传输。请先保存工作；仅在能现场操作计算机或具备不依赖当前连接的独立恢复途径时继续。受管理计算机请先咨询 IT。",
+    "page.repair.confirm_recovery_ack": "我已了解风险，并具备独立恢复途径。",
     "page.repair.confirm_ask": "是否继续？",
     "page.repair.confirm_title": "确认执行修复",
 
