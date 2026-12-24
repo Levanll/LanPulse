@@ -10,7 +10,7 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QTextOption
 from PySide6.QtWidgets import (
     QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
@@ -45,6 +45,47 @@ from core.doh_correlation import DohSnapshot, valid_result as valid_doh_snapshot
 from core.firewall_profile_hint import FirewallPolicySnapshot, valid_result as valid_firewall_snapshot, display_lines as firewall_lines, status_key as firewall_status_key
 from app.ui.theme import T, ui_font
 from app.ui.widgets import Panel
+
+
+class _SmbHintLabel(QLabel):
+    """Keep the full manual SMB guidance visible at the assigned width."""
+
+    def __init__(self) -> None:
+        super().__init__("")
+        self._height_update = QTimer(self)
+        self._height_update.setSingleShot(True)
+        self._height_update.timeout.connect(self._fit_text_height)
+        self.setWordWrap(True)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+
+    def _fit_text_height(self) -> None:
+        # The scroll content can be wider than the bounded, left-aligned
+        # panel. Use the label's actual width, not the outer layout's hint.
+        if self.width() > 0:
+            required = self.heightForWidth(self.width())
+            if required > 0 and self.minimumHeight() != required:
+                self.setMinimumHeight(required)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        super().setText(text)
+        self._height_update.start(0)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if event.oldSize().width() != event.size().width():
+            # Defer geometry changes outside resizeEvent; the owned timer
+            # coalesces changes and is destroyed with the label.
+            self._height_update.start(0)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._height_update.start(0)
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if (event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange)
+                and hasattr(self, "_height_update")):
+            self._height_update.start(0)
 
 
 class ScenarioCard(QPushButton):
@@ -792,9 +833,7 @@ class ScenarioPage(QWidget):
         self._fit_bounded_panels()
 
         smb = Panel()
-        self.smb_policy_hint = QLabel("")
-        self.smb_policy_hint.setWordWrap(True)
-        self.smb_policy_hint.setTextFormat(Qt.TextFormat.PlainText)
+        self.smb_policy_hint = _SmbHintLabel()
         smb.body.addWidget(self.smb_policy_hint)
         self.btn_smb_policy = QPushButton("")
         self.btn_smb_stop = QPushButton("")
