@@ -40,6 +40,7 @@ from core.ipv6_global_policy import IPv6PolicySnapshot, valid_result as valid_ip
 from core.wired_link_rates import WiredSnapshot, valid_result as valid_wired_snapshot, display_lines as wired_lines, status_key as wired_status_key
 from core.adapter_power_config import PowerSnapshot, valid_result as valid_power_snapshot, display_lines as power_lines, status_key as power_status_key
 from core.ipv6_default_neighbor import NeighborSnapshot, valid_result as valid_neighbor_snapshot, display_lines as neighbor_lines, status_key as neighbor_status_key
+from core.dns_client_service import DnsClientServiceSnapshot, valid_result as valid_dns_client_snapshot, display_lines as dns_client_lines, status_key as dns_client_status_key
 from core.tcpip_conflict_history import ConflictSnapshot, valid_result as valid_conflict_snapshot, display_lines as conflict_lines, status_key as conflict_status_key
 from core.proxy_autodetect import WpadSnapshot, valid_result as valid_wpad_snapshot, display_lines as wpad_lines, status_key as wpad_status_key
 from core.connection_cost import CostSnapshot, valid_result as valid_cost_snapshot, display_lines as cost_lines, status_key as cost_status_key
@@ -211,6 +212,8 @@ class ScenarioPage(QWidget):
     power_config_stop_requested = Signal()
     default_neighbor_requested = Signal()
     default_neighbor_stop_requested = Signal()
+    dns_client_service_requested = Signal()
+    dns_client_service_stop_requested = Signal()
     conflict_history_requested = Signal()
     conflict_history_stop_requested = Signal()
     wpad_config_requested = Signal()
@@ -293,6 +296,10 @@ class ScenarioPage(QWidget):
         self._neighbor_owner = None
         self._neighbor_state = "idle"
         self._neighbor_dialog: QDialog | None = None
+        self._dns_client_service = None
+        self._dns_client_owner = None
+        self._dns_client_state = "idle"
+        self._dns_client_dialog: QDialog | None = None
         self._conflict_history = None
         self._conflict_owner = None
         self._conflict_state = "idle"
@@ -703,6 +710,27 @@ class ScenarioPage(QWidget):
         self.dns_suffix_result.setTextFormat(Qt.TextFormat.PlainText)
         destination.body.addWidget(self.dns_suffix_result)
         lay.addWidget(destination)
+        dns_client = Panel()
+        self.dns_client_service_hint = _SmbHintLabel()
+        dns_client.body.addWidget(self.dns_client_service_hint)
+        self.btn_dns_client_service = QPushButton("")
+        self.btn_dns_client_stop = QPushButton("")
+        self.btn_dns_client_details = QPushButton("")
+        self.btn_dns_client_clear = QPushButton("")
+        for button in (self.btn_dns_client_service, self.btn_dns_client_stop, self.btn_dns_client_details, self.btn_dns_client_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            dns_client.body.addWidget(button)
+        self.btn_dns_client_service.clicked.connect(self.dns_client_service_requested.emit)
+        self.btn_dns_client_stop.clicked.connect(self.dns_client_service_stop_requested.emit)
+        self.btn_dns_client_details.clicked.connect(self._view_dns_client_service)
+        self.btn_dns_client_clear.clicked.connect(self.clear_dns_client_service)
+        self.dns_client_service_status = _SmbHintLabel()
+        dns_client.body.addWidget(self.dns_client_service_status)
+        self._dns_client_panel = dns_client
+        lay.addWidget(dns_client, 0, Qt.AlignmentFlag.AlignLeft)
+        self._fit_bounded_panels()
+
         doh = Panel()
         self.doh_correlation_hint = QLabel("")
         self.doh_correlation_hint.setWordWrap(True)
@@ -1275,6 +1303,8 @@ class ScenarioPage(QWidget):
             self._power_panel.setMaximumWidth(width)
         if hasattr(self, "_neighbor_panel"):
             self._neighbor_panel.setMaximumWidth(width)
+        if hasattr(self, "_dns_client_panel"):
+            self._dns_client_panel.setMaximumWidth(width)
         if hasattr(self, "_conflict_panel"):
             self._conflict_panel.setMaximumWidth(width)
         if hasattr(self, "_wpad_panel"):
@@ -2048,6 +2078,81 @@ class ScenarioPage(QWidget):
         self.default_neighbor_status.setText(text)
         self.default_neighbor_status.setVisible(bool(text))
 
+    def begin_dns_client_service(self, owner: object) -> bool:
+        if owner is None or self._dns_client_owner is not None:
+            return False
+        self._dns_client_owner = owner
+        self._dns_client_service = None
+        self._dns_client_state = "reading"
+        self._render_dns_client_service()
+        return True
+
+    def stop_dns_client_service(self, owner: object) -> None:
+        if owner is self._dns_client_owner and owner is not None:
+            self._dns_client_state = "stopping"
+            self._render_dns_client_service()
+
+    def finish_dns_client_service(self, owner: object, result: DnsClientServiceSnapshot | None) -> None:
+        if owner is not self._dns_client_owner or owner is None:
+            return
+        self._dns_client_owner = None
+        if self._dns_client_state == "stopping" or result is None:
+            self._dns_client_service = None
+            self._dns_client_state = "cancelled"
+        else:
+            self._dns_client_service = result if valid_dns_client_snapshot(result) else DnsClientServiceSnapshot("malformed")
+            self._dns_client_state = "result"
+        self._render_dns_client_service()
+
+    def clear_dns_client_service(self) -> None:
+        if self._dns_client_owner is not None:
+            return
+        self._dns_client_service = None
+        self._dns_client_state = "idle"
+        self._render_dns_client_service()
+
+    def _view_dns_client_service(self) -> None:
+        if self._dns_client_dialog is not None or self._dns_client_owner is not None or self._dns_client_service is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("dns_client_service.details"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("dns_client_service.details"))
+        details.setPlainText("\n".join(dns_client_lines(self._dns_client_service)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._dns_client_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._dns_client_dialog is dialog:
+                self._dns_client_dialog = None
+            dialog.deleteLater()
+
+    def _render_dns_client_service(self) -> None:
+        if self._dns_client_dialog is not None:
+            self._dns_client_dialog.reject()
+        self._fit_bounded_panels()
+        busy = self._dns_client_owner is not None
+        self.btn_dns_client_service.setEnabled(not busy)
+        self.btn_dns_client_stop.setEnabled(self._dns_client_state == "reading")
+        self.btn_dns_client_details.setEnabled(not busy and self._dns_client_service is not None)
+        self.btn_dns_client_clear.setEnabled(not busy and self._dns_client_state != "idle")
+        key = self._dns_client_state
+        if key == "result":
+            key = dns_client_status_key(self._dns_client_service)
+        text = "" if key == "idle" else t("dns_client_service." + key)
+        self.dns_client_service_status.setText(text)
+        self.dns_client_service_status.setVisible(bool(text))
+
     def begin_conflict_history(self, owner: object) -> bool:
         if owner is None or self._conflict_owner is not None:
             return False
@@ -2467,6 +2572,12 @@ class ScenarioPage(QWidget):
         self.btn_neighbor_details.setText(t("default_neighbor.details"))
         self.btn_neighbor_clear.setText(t("default_neighbor.clear"))
         self._render_default_neighbor()
+        self.dns_client_service_hint.setText(t("dns_client_service.hint"))
+        self.btn_dns_client_service.setText(t("dns_client_service.read"))
+        self.btn_dns_client_stop.setText(t("dns_client_service.stop"))
+        self.btn_dns_client_details.setText(t("dns_client_service.details"))
+        self.btn_dns_client_clear.setText(t("dns_client_service.clear"))
+        self._render_dns_client_service()
         self.conflict_history_hint.setText(t("conflict_history.hint"))
         self.btn_conflict_history.setText(t("conflict_history.read"))
         self.btn_conflict_stop.setText(t("conflict_history.stop"))

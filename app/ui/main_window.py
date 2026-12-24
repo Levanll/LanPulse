@@ -46,6 +46,7 @@ from core.firewall_profile_hint import FirewallPolicySnapshot, FirewallPolicyRea
 from core.wired_link_rates import WiredSnapshot, WiredReadResult, read_owned_wired_rates, valid_result as valid_wired_snapshot
 from core.adapter_power_config import PowerSnapshot, PowerReadResult, read_owned_power_config, valid_result as valid_power_snapshot
 from core.ipv6_default_neighbor import NeighborSnapshot, NeighborReadResult, read_owned_default_neighbor, valid_result as valid_neighbor_snapshot
+from core.dns_client_service import DnsClientServiceSnapshot, DnsClientServiceReadResult, read_owned_dns_client_service, valid_result as valid_dns_client_snapshot
 from core.tcpip_conflict_history import ConflictSnapshot, ConflictReadResult, read_owned_conflict_history, valid_result as valid_conflict_snapshot
 from core.proxy_autodetect import WpadSnapshot, WpadReadResult, read_owned_wpad_config, valid_result as valid_wpad_snapshot
 from core.connection_cost import CostSnapshot, CostReadResult, read_owned_connection_cost, valid_result as valid_cost_snapshot
@@ -140,6 +141,7 @@ class MainWindow(QMainWindow):
         self._wired_owner: object | None = None
         self._power_owner: object | None = None
         self._neighbor_owner: object | None = None
+        self._dns_client_owner: object | None = None
         self._conflict_owner: object | None = None
         self._wpad_owner: object | None = None
         self._cost_owner: object | None = None
@@ -404,6 +406,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.power_config_stop_requested.connect(self._on_power_config_stop_requested)
         self.scenario_page.default_neighbor_requested.connect(self._on_default_neighbor_requested)
         self.scenario_page.default_neighbor_stop_requested.connect(self._on_default_neighbor_stop_requested)
+        self.scenario_page.dns_client_service_requested.connect(self._on_dns_client_service_requested)
+        self.scenario_page.dns_client_service_stop_requested.connect(self._on_dns_client_service_stop_requested)
         self.scenario_page.conflict_history_requested.connect(self._on_conflict_history_requested)
         self.scenario_page.conflict_history_stop_requested.connect(self._on_conflict_history_stop_requested)
         self.scenario_page.wpad_config_requested.connect(self._on_wpad_config_requested)
@@ -1168,6 +1172,39 @@ class MainWindow(QMainWindow):
             result = None
         self.scenario_page.finish_default_neighbor(owner, result)
 
+    def _on_dns_client_service_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("dns_client_service.busy"))
+            return
+        owner = object()
+        if not self.scenario_page.begin_dns_client_service(owner):
+            return
+        self._dns_client_owner = owner
+        self._pending_kind = "dns_client_service"
+        if not self._runner.run(read_owned_dns_client_service, owner=owner):
+            self._pending_kind = ""
+            self._finish_dns_client_service(None, failed=True)
+
+    def _on_dns_client_service_stop_requested(self) -> None:
+        if self._pending_kind == "dns_client_service" and self._runner.cancel():
+            self.scenario_page.stop_dns_client_service(self._dns_client_owner)
+
+    def _finish_dns_client_service(self, value, *, failed: bool = False) -> None:
+        owner, self._dns_client_owner = self._dns_client_owner, None
+        if owner is None:
+            return
+        if self._closing:
+            result = None
+        elif type(value) is DnsClientServiceReadResult and value.owner is owner and valid_dns_client_snapshot(value.snapshot):
+            result = value.snapshot
+        elif failed:
+            result = DnsClientServiceSnapshot()
+        elif value is not None:
+            result = DnsClientServiceSnapshot("malformed")
+        else:
+            result = None
+        self.scenario_page.finish_dns_client_service(owner, result)
+
     def _on_conflict_history_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("conflict_history.busy"))
@@ -1746,6 +1783,9 @@ class MainWindow(QMainWindow):
         if kind == "default_neighbor":
             self._finish_default_neighbor(value)
             return
+        if kind == "dns_client_service":
+            self._finish_dns_client_service(value)
+            return
         if kind == "conflict_history":
             self._finish_conflict_history(value)
             return
@@ -1921,6 +1961,8 @@ class MainWindow(QMainWindow):
             self._finish_power_config(None)
         if kind == "default_neighbor":
             self._finish_default_neighbor(None)
+        if kind == "dns_client_service":
+            self._finish_dns_client_service(None)
         if kind == "conflict_history":
             self._finish_conflict_history(None)
         if kind == "wpad_config":
@@ -2000,6 +2042,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "default_neighbor":
             self._finish_default_neighbor(None, failed=True)
+            return
+        if kind == "dns_client_service":
+            self._finish_dns_client_service(None, failed=True)
             return
         if kind == "conflict_history":
             self._finish_conflict_history(None, failed=True)
