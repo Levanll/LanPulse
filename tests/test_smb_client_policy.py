@@ -180,11 +180,34 @@ def _inspect_dialog(page,expected,*,clear=False):
     assert seen==[True] and page._smb_dialog is None and not errors,errors
 
 
+def _assert_manual_guest_hint(page,lang):
+    from PySide6.QtCore import Qt
+    hint=page.smb_policy_hint
+    assert hint.isVisible() and hint.wordWrap() and hint.textFormat()==Qt.TextFormat.PlainText
+    assert hint.text()==i18n.t("smb_policy.hint")
+    assert "Microsoft > Windows > SMBClient > Security" in hint.text()
+    phrases=(
+        ("0x80070035 alone is not proof","Manually check Event Viewer > Applications and Services Logs",
+         "event 31017 near the failure","LanPulse does not read this log","records a guest-logon rejection",
+         "match the time and target, not just the ID","Missing, unreadable or unrelated events do not rule it out",
+         "without connecting or changing settings","authenticated SMB2/3","server signing support","ask IT/admin",
+         "Do not enable insecure guest logons or SMB1, or disable signing, encryption or the firewall.")
+        if lang=="en" else
+        ("仅凭 0x80070035 不能确定原因","手动查看事件查看器 > 应用程序和服务日志",
+         "故障附近的事件 31017","LanPulse 不读取该日志","记录了访客登录被拒绝",
+         "应核对时间和目标，不能仅凭事件编号判断","事件缺失、无法读取或与故障无关，也不能排除该情况",
+         "不连接共享、不修改设置","经过身份验证的 SMB2/3","支持签名的服务器","咨询 IT/管理员",
+         "不要启用不安全访客登录或 SMB1，也不要关闭签名、加密或防火墙。"))
+    assert all(phrase in hint.text() for phrase in phrases)
+
+
 def test_qt_explicit_read_partial_stale_cancel_clear_and_language(monkeypatch):
     from PySide6.QtWidgets import QApplication
     from PySide6.QtTest import QSignalSpy
     from app.ui.pages.scenario import ScenarioPage
-    forbidden=Mock(side_effect=AssertionError("no live read"));monkeypatch.setattr(pw,"run_ps_json",forbidden)
+    forbidden=Mock(side_effect=AssertionError("no live read"))
+    for attr in ("run_ps_json","run_ps"):
+        monkeypatch.setattr(pw,attr,forbidden)
     app=QApplication.instance() or QApplication(["smb","-platform","offscreen"])
     i18n.register_all({"zh":i18n_zh.CATALOG,"en":i18n_en.CATALOG})
     old=i18n.get_language();sentinel=object();page=ScenarioPage(SimpleNamespace(report=sentinel))
@@ -192,6 +215,11 @@ def test_qt_explicit_read_partial_stale_cancel_clear_and_language(monkeypatch):
         page.resize(813,700);page.show();app.processEvents()
         reads=QSignalSpy(page.smb_policy_requested);stops=QSignalSpy(page.smb_policy_stop_requested)
         assert reads.count()==0 and not page.btn_smb_details.isEnabled()
+        for lang in ("zh","en"):
+            i18n.set_language(lang);page.retranslate();app.processEvents()
+            _assert_manual_guest_hint(page,lang)
+            assert reads.count()==stops.count()==0 and page._smb_policy is None
+            assert not page.btn_smb_details.isEnabled()
         page.btn_smb_policy.click();assert reads.count()==1
         owner=object();assert page.begin_smb_policy(owner)
         assert not page.btn_smb_policy.isEnabled() and page.btn_smb_stop.isEnabled()
@@ -200,6 +228,7 @@ def test_qt_explicit_read_partial_stale_cancel_clear_and_language(monkeypatch):
         page.finish_smb_policy(owner,smb.SmbClientPolicy(True,None))
         for lang in ("zh","en"):
             i18n.set_language(lang);page.retranslate();app.processEvents()
+            _assert_manual_guest_hint(page,lang)
             assert page.smb_policy_status.text()==i18n.t("smb_policy.partial")
             _inspect_dialog(page,"\n".join(smb.display_lines(smb.SmbClientPolicy(True,None))))
             assert reads.count()==1
@@ -215,6 +244,11 @@ def test_qt_explicit_read_partial_stale_cancel_clear_and_language(monkeypatch):
         assert not page.btn_smb_details.isEnabled() and page._smb_policy is None
         page.finish_smb_policy(owner,smb.SmbClientPolicy(True,False))
         assert page._smb_policy is None and page.state.report is sentinel
+        for lang in ("zh","en"):
+            i18n.set_language(lang);page.retranslate();app.processEvents()
+            _assert_manual_guest_hint(page,lang)
+            assert reads.count()==1 and stops.count()==1
+            assert page._smb_policy is None and not page.btn_smb_details.isEnabled()
         forbidden.assert_not_called()
     finally:page.close();page.deleteLater();i18n.set_language(old);app.processEvents()
 
@@ -255,7 +289,7 @@ def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,mo
     monkeypatch.setattr(mw.MainWindow,"_maybe_check_updates",lambda self:None)
     monkeypatch.setattr(QMessageBox,"exec",lambda self:QMessageBox.StandardButton.Yes)
     forbidden=Mock(side_effect=AssertionError("network/native call"))
-    for obj,attr in ((pw,"run_ps_json"),(socket,"socket"),(socket,"getaddrinfo")):
+    for obj,attr in ((pw,"run_ps_json"),(pw,"run_ps"),(socket,"socket"),(socket,"getaddrinfo")):
         monkeypatch.setattr(obj,attr,forbidden)
     entered=Event();release=Event();calls=[]
     expected=smb.SmbClientPolicy(True,False)
@@ -272,17 +306,33 @@ def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,mo
     page=window.scenario_page;finished=QSignalSpy(window._runner.finished);cancelled=QSignalSpy(window._runner.cancelled)
     old=i18n.get_language()
     try:
-        assert not calls
+        scroll=page._scenario_scroll
+        def assert_hint_reachable(lang):
+            _assert_manual_guest_hint(page,lang)
+            hint=page.smb_policy_hint
+            scroll.ensureWidgetVisible(hint);app.processEvents()
+            top=hint.mapTo(scroll.viewport(),QPoint(0,0))
+            bottom=hint.mapTo(scroll.viewport(),QPoint(hint.width()-1,hint.height()-1))
+            assert scroll.viewport().rect().contains(top)
+            assert scroll.viewport().rect().contains(bottom)
+            assert hint.heightForWidth(hint.width())>0
+            assert hint.height()>=hint.heightForWidth(hint.width())
+        for lang in ("zh","en"):
+            i18n.set_language(lang);page.retranslate();app.processEvents()
+            assert_hint_reachable(lang)
+            assert not calls and finished.count()==cancelled.count()==0
+            assert page._smb_policy is None and not page.btn_smb_details.isEnabled()
         page.btn_smb_policy.click()
         assert window._runner.wait(1000);app.processEvents()
         assert page._smb_policy==expected and finished.count()==1
-        scroll=page._scenario_scroll
         for lang in ("zh","en"):
             i18n.set_language(lang);page.retranslate();app.processEvents()
+            assert_hint_reachable(lang)
             prior=scroll.widget().minimumWidth()
             scroll.widget().setMinimumWidth(scroll.viewport().width()+80);app.processEvents()
             assert scroll.widget().width()>scroll.viewport().width()
             scroll.horizontalScrollBar().setValue(0)
+            assert_hint_reachable(lang)
             for control in (page.smb_policy_hint,page.btn_smb_policy,page.btn_smb_stop,
                             page.btn_smb_details,page.btn_smb_clear,page.smb_policy_status):
                 scroll.ensureWidgetVisible(control);app.processEvents()
@@ -296,6 +346,10 @@ def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,mo
         page.btn_smb_stop.click();release.set()
         assert window._runner.wait(1000);app.processEvents()
         assert cancelled.count()==1 and page._smb_policy is None
+        for lang in ("zh","en"):
+            i18n.set_language(lang);page.retranslate();app.processEvents()
+            assert_hint_reachable(lang)
+            assert len(calls)==2 and cancelled.count()==1
         entered.clear();release.clear();page.btn_smb_policy.click();assert entered.wait(5)
         assert not window.close()
         release.set();assert window._runner.wait(1000);app.processEvents()
