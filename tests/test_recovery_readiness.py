@@ -11,6 +11,7 @@ RENEW = "adapter.renew_dhcp"
 STACK = ("tcp.reset_stack", "adapter.reset_stack")
 RECOVERY = (RENEW, *STACK)
 ALL_ACTIONS = list(ACTIONS)
+ACTIVE_OTHER_ACTIONS = [aid for aid in ALL_ACTIONS if aid not in (*STACK, "mtu.optimize")]
 
 
 def _dialog_action(app, check, action):
@@ -32,6 +33,35 @@ def _dialog_action(app, check, action):
 
     QTimer.singleShot(0, while_open)
     return errors
+
+
+def _paused_warning_action(app):
+    """Inspect the actual refusal modal, with no path to execute a reset."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QMessageBox
+    from app.ui.pages.repair import RepairConfirmationDialog
+    errors = []
+    seen = []
+
+    def while_open():
+        box = app.activeModalWidget()
+        try:
+            assert isinstance(box, QMessageBox) and not isinstance(box, RepairConfirmationDialog)
+            assert box.isVisible() and box.icon() == QMessageBox.Icon.Warning
+            assert box.windowTitle() == i18n.t("page.repair.confirm_title")
+            assert box.text() == i18n.t("page.repair.confirm_stack_reset")
+            assert box.standardButtons() == QMessageBox.StandardButton.Ok
+            button = box.button(QMessageBox.StandardButton.Ok)
+            assert button is not None and button.isVisible() and button.isEnabled()
+            seen.append(True)
+            button.click()
+        except BaseException as e:
+            errors.append(e)
+            if box is not None:
+                box.reject()
+
+    QTimer.singleShot(0, while_open)
+    return errors, seen
 
 
 @pytest.mark.parametrize("language,ids,extra,needs_recovery", [
@@ -66,8 +96,27 @@ def test_actual_repair_confirmation_gate(language, ids, extra, needs_recovery):
     app = QApplication.instance() or QApplication(["recovery-dialog", "-platform", "offscreen"])
     previous = i18n.get_language()
     i18n.set_language(language)
+    # Every prior stack-containing case now proves actual refusal. Mixed
+    # requests must refuse as submitted; a separately submitted active-only
+    # list must still satisfy every existing positive confirmation invariant.
+    if any(aid in STACK for aid in ids):
+        try:
+            errors, seen = _paused_warning_action(app)
+            result = confirm_repair_actions(None, ids, backup_root="<synthetic>", extra_confirm_high_risk=extra)
+            assert not errors, errors
+            assert seen == [True] and result is False
+            ids = [aid for aid in ids if aid in ACTIVE_OTHER_ACTIONS]
+        except BaseException:
+            i18n.set_language(previous)
+            raise
+        if not ids:
+            i18n.set_language(previous)
+            return
+        needs_recovery = RENEW in ids
+
     high = any(ACTIONS[aid].risk is RiskLevel.HIGH for aid in ids)
     needs_ack = needs_recovery or high and extra
+    detail_note = ("Synthetic review detail. " * 80).strip() if ids == ACTIVE_OTHER_ACTIONS else ""
 
     def inspect(box):
         yes = box.yes_btn
@@ -100,7 +149,8 @@ def test_actual_repair_confirmation_gate(language, ids, extra, needs_recovery):
             assert i18n.t("page.repair.confirm_high", n=sum(ACTIONS[aid].risk is RiskLevel.HIGH for aid in ids)) in body
         assert requires_recovery_ack(ids) == needs_recovery
         assert yes.isEnabled() == (not needs_ack)
-        if len(ids) == len(ACTIONS):
+        if ids == ACTIVE_OTHER_ACTIONS:
+            assert detail_note and detail_note in body
             assert box.body.verticalScrollBar().maximum() > 0
             box.body.verticalScrollBar().setValue(box.body.verticalScrollBar().maximum())
             assert yes.isVisible() and no.isVisible()
@@ -143,7 +193,7 @@ def test_actual_repair_confirmation_gate(language, ids, extra, needs_recovery):
 
     try:
         errors = _dialog_action(app, inspect, lambda box: QTest.keyClick(box, Qt.Key.Key_Escape))
-        result = confirm_repair_actions(None, ids, backup_root="<synthetic>", extra_confirm_high_risk=extra)
+        result = confirm_repair_actions(None, ids, backup_root="<synthetic>", extra_confirm_high_risk=extra, detail_note=detail_note)
         assert not errors, errors
         assert result is False
 
@@ -151,7 +201,7 @@ def test_actual_repair_confirmation_gate(language, ids, extra, needs_recovery):
             box.no_btn.setFocus()
             QTest.keyClick(box.no_btn, Qt.Key.Key_Return)
         errors = _dialog_action(app, inspect, cancel_enter)
-        result = confirm_repair_actions(None, ids, backup_root="<synthetic>", extra_confirm_high_risk=extra)
+        result = confirm_repair_actions(None, ids, backup_root="<synthetic>", extra_confirm_high_risk=extra, detail_note=detail_note)
         assert not errors, errors
         assert result is False
 
@@ -163,7 +213,7 @@ def test_actual_repair_confirmation_gate(language, ids, extra, needs_recovery):
             QTest.keyClick(box.yes_btn, Qt.Key.Key_Space)
 
         errors = _dialog_action(app, inspect, acknowledge_and_run)
-        result = confirm_repair_actions(None, ids, backup_root="<synthetic>", extra_confirm_high_risk=extra)
+        result = confirm_repair_actions(None, ids, backup_root="<synthetic>", extra_confirm_high_risk=extra, detail_note=detail_note)
         assert not errors, errors
         assert result is True
     finally:
@@ -197,6 +247,11 @@ def test_repair_page_cancel_and_dry_run_do_not_start_repair(language):
         assert not page.selected_ids()
         for aid in RECOVERY:
             page._rows[aid].set_selected(True)
+        for aid in STACK:
+            assert not page._rows[aid].check.isEnabled()
+            assert not page._rows[aid].selected()
+            assert page._rows[aid].desc.text() == i18n.t(f"action.{aid}.description")
+        assert page.selected_ids() == [RENEW]
         assert page.btn_run.isEnabled()
 
         def inspect(box):
@@ -214,12 +269,12 @@ def test_repair_page_cancel_and_dry_run_do_not_start_repair(language):
         page.btn_run.click()
         assert not errors, errors
         assert spy.count() == 0
-        assert page.selected_ids() == list(RECOVERY)
+        assert page.selected_ids() == [RENEW]
 
         # Dry run stays a dry run, with no acknowledgement or actual executor.
         page.btn_dry.click()
-        assert spy.count() == 1 and spy.at(0) == [list(RECOVERY), True, {}]
-        assert page.selected_ids() == list(RECOVERY)
+        assert spy.count() == 1 and spy.at(0) == [[RENEW], True, {}]
+        assert page.selected_ids() == [RENEW]
 
         def accept(box):
             box.recovery_ack.click()
@@ -228,8 +283,8 @@ def test_repair_page_cancel_and_dry_run_do_not_start_repair(language):
         errors = _dialog_action(app, inspect, accept)
         page.btn_run.click()
         assert not errors, errors
-        assert spy.count() == 2 and spy.at(1) == [list(RECOVERY), False, {}]
-        assert page.selected_ids() == list(RECOVERY)
+        assert spy.count() == 2 and spy.at(1) == [[RENEW], False, {}]
+        assert page.selected_ids() == [RENEW]
     finally:
         page.close()
         page.deleteLater()
@@ -331,7 +386,9 @@ def test_acknowledgement_wraps_for_large_font_without_growing_dialog(language, m
 
     try:
         errors = _dialog_action(app, inspect, lambda box: QTest.keyClick(box, Qt.Key.Key_Escape))
-        result = confirm_repair_actions(parent, ALL_ACTIONS, backup_root="synthetic", extra_confirm_high_risk=True)
+        result = confirm_repair_actions(parent, ACTIVE_OTHER_ACTIONS, backup_root="synthetic",
+                                        extra_confirm_high_risk=True,
+                                        detail_note=("Synthetic review detail. " * 80).strip())
         assert not errors, errors
         assert not result
     finally:
