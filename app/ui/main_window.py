@@ -65,7 +65,7 @@ from app.ui.pages.diagnose import DiagnosePage
 from app.ui.pages.dns import DnsPage
 from app.ui.pages.hosts import HostsPage
 from app.ui.pages.repair import RepairPage, confirm_repair_actions, requires_recovery_ack
-from app.ui.pages.report import ReportPage
+from app.ui.pages.report import ReportPage, read_export_policy, valid_export_request
 from app.ui.pages.scenario import ScenarioPage
 from core.rootcause import analyze, grade, health_score
 from app.ui.pages.settings import SettingsPage
@@ -1697,16 +1697,33 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ #
     # 报告导出
     # ------------------------------------------------------------------ #
-    def _export_report(self, fmt: str) -> None:
-        report = self.state.report
-        if report is None:
-            self.toast.show_message("还没有体检结果，先做一次体检")
+    def _export_report(self, request: object) -> None:
+        if not valid_export_request(request) or not self.report_page.consume_export_request(request):
+            return
+        # Consume once, then independently verify live ownership and policy.
+        # Drift (even toward omission) requires a new explicit confirmation.
+        report = request.report
+        historical = request.historical
+        fmt = request.fmt
+        if (self.state.report is not report
+                or getattr(self.state, "report_historical", None) is not historical):
+            QMessageBox.information(self, t("report.export_title"),
+                                    t("report.export_confirm.changed"))
+            return
+        if (self.settings is not request.settings
+                or self.report_page._export_settings is not request.settings):
+            QMessageBox.information(self, t("report.export_title"),
+                                    t("report.export_confirm.evidence_changed"))
+            return
+        policy = read_export_policy(self.settings)
+        if policy is not request.policy:
+            QMessageBox.information(self, t("report.export_title"),
+                                    t("report.export_confirm.evidence_changed"))
             return
         from app.report import ReportExporter
 
-        historical = getattr(self.state, "report_historical", False)
         try:
-            if not self.settings.get_bool("report_include_evidence"):
+            if not (policy and request.decision == "include"):
                 # 导出时只省略原始证据，不修改内存中的诊断结果或 JSON 结构。
                 report = replace(report, results=[replace(result, evidence={})
                                                   for result in report.results])

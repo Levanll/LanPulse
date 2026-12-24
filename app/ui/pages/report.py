@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import time
 
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.models import DiagnosticReport
+from core.settings import Settings
 from core.checkup_comparison import ComparisonState, KNOWN_CHECK_IDS
 from app.feedback_summary import build_feedback_summary
 from app.logging_setup import read_audit
@@ -41,13 +43,49 @@ _EXPORTS = (
 )
 
 
+@dataclass(frozen=True)
+class ReportExportRequest:
+    owner: object
+    report: DiagnosticReport
+    historical: bool
+    settings: Settings
+    policy: bool
+    fmt: str
+    decision: str
+
+
+def read_export_policy(settings: object) -> bool | None:
+    # Settings.get supplies the normal default for a genuinely absent key.
+    # Never coerce an explicitly malformed value into an inclusion decision.
+    if type(settings) is not Settings:
+        return None
+    try:
+        value = settings.get("report_include_evidence")
+    except Exception:
+        return None
+    return value if type(value) is bool else None
+
+
+def valid_export_request(request: object) -> bool:
+    return (type(request) is ReportExportRequest and type(request.owner) is object
+            and type(request.report) is DiagnosticReport
+            and type(request.historical) is bool and type(request.settings) is Settings
+            and type(request.policy) is bool
+            and type(request.fmt) is str and request.fmt in ("html", "json", "text")
+            and type(request.decision) is str
+            and request.decision in ("include", "omit")
+            and (request.decision != "include" or request.policy))
+
+
 class ReportPage(QWidget):
-    request_export = Signal(str)        # fmt: html / json / text
+    request_export = Signal(object)     # One owned ReportExportRequest
 
     def __init__(self, state, parent: QWidget | None = None, *, export_settings=None) -> None:
         super().__init__(parent)
         self.state = state
         self._export_settings = export_settings
+        self._export_owner = None
+        self._pending_export: ReportExportRequest | None = None
         self._audit: list[dict] = []
         self._audit_refresh_failed = False
         self._comparison_dialog: QDialog | None = None
@@ -307,48 +345,89 @@ class ReportPage(QWidget):
                 self._comparison_dialog = None
             dialog.deleteLater()
 
+    def consume_export_request(self, request: object) -> bool:
+        # An unrelated or replayed token must not erase a legitimate pending
+        # request. Only consumption clears the token, not the operation owner.
+        if (not valid_export_request(request) or self._pending_export is not request
+                or self._export_owner is not request.owner):
+            return False
+        self._pending_export = None
+        return True
+
     def _confirm_full_export(self, fmt: str) -> None:
-        report = self.state.report
-        if report is None:
+        if self._export_owner is not None or self._pending_export is not None:
             return
-        historical = getattr(self.state, "report_historical", False)
-        settings = self._export_settings
-        include_evidence = settings.get_bool("report_include_evidence") if settings is not None else None
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Warning)
-        box.setTextFormat(Qt.TextFormat.PlainText)
-        box.setWindowTitle(t("report.export_confirm.title"))
-        message = t("report.export_confirm.message")
-        if include_evidence is not None:
-            evidence_key = ("report.export_confirm.evidence_on" if include_evidence
-                            else "report.export_confirm.evidence_off")
-            message += "\n\n" + t(evidence_key)
-        if historical:
-            message += "\n\n" + t("report.export_confirm.historical")
-            if fmt == "json":
-                message += "\n\n" + t("report.export_confirm.historical_json")
-        box.setText(message)
-        save = box.addButton(t("report.export_confirm.save"), QMessageBox.ButtonRole.AcceptRole)
-        save.setAutoDefault(False)
-        cancel = box.addButton(t("report.export_confirm.cancel"), QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(cancel)
-        box.setEscapeButton(cancel)
-        box.exec()
-        confirmed = box.clickedButton() is save
-        box.deleteLater()
-        if not confirmed:
-            return
-        # A worker completion may replace or invalidate the report during exec().
-        if (self.state.report is not report
-                or getattr(self.state, "report_historical", False) != historical):
-            QMessageBox.information(self, t("report.export_title"),
-                                    t("report.export_confirm.changed"))
-            return
-        if settings is not None and settings.get_bool("report_include_evidence") != include_evidence:
-            QMessageBox.information(self, t("report.export_title"),
-                                    t("report.export_confirm.evidence_changed"))
-            return
-        self.request_export.emit(fmt)
+        owner = object()
+        self._export_owner = owner
+        request = None
+        try:
+            report = self.state.report
+            if report is None:
+                return
+            historical = getattr(self.state, "report_historical", None)
+            settings = self._export_settings
+            policy = read_export_policy(settings)
+            if (type(report) is not DiagnosticReport or type(historical) is not bool
+                    or type(fmt) is not str or fmt not in ("html", "json", "text")):
+                QMessageBox.information(self, t("report.export_title"),
+                                        t("report.export_confirm.changed"))
+                return
+            if policy is None:
+                QMessageBox.information(self, t("report.export_title"),
+                                        t("report.export_confirm.evidence_invalid"))
+                return
+            box = QMessageBox(self)
+            try:
+                box.setIcon(QMessageBox.Icon.Warning)
+                box.setTextFormat(Qt.TextFormat.PlainText)
+                box.setWindowTitle(t("report.export_confirm.title"))
+                evidence_key = ("report.export_confirm.evidence_on" if policy
+                                else "report.export_confirm.evidence_off")
+                message = t("report.export_confirm.message") + "\n\n" + t(evidence_key)
+                if historical:
+                    message += "\n\n" + t("report.export_confirm.historical")
+                    if fmt == "json":
+                        message += "\n\n" + t("report.export_confirm.historical_json")
+                box.setText(message)
+                include = None
+                if policy:
+                    include = box.addButton(t("report.export_confirm.save"), QMessageBox.ButtonRole.AcceptRole)
+                    include.setAutoDefault(False)
+                omit = box.addButton(t("report.export_confirm.save_omit"), QMessageBox.ButtonRole.AcceptRole)
+                omit.setAutoDefault(False)
+                cancel = box.addButton(t("report.export_confirm.cancel"), QMessageBox.ButtonRole.RejectRole)
+                box.setDefaultButton(cancel)
+                box.setEscapeButton(cancel)
+                box.exec()
+                clicked = box.clickedButton()
+                if include is not None and clicked is include:
+                    decision = "include"
+                elif clicked is omit:
+                    decision = "omit"
+                else:
+                    return
+            finally:
+                box.deleteLater()
+            # A worker completion may replace or invalidate the report during exec().
+            if (self.state.report is not report
+                    or getattr(self.state, "report_historical", None) is not historical):
+                QMessageBox.information(self, t("report.export_title"),
+                                        t("report.export_confirm.changed"))
+                return
+            if self._export_settings is not settings or read_export_policy(settings) is not policy:
+                QMessageBox.information(self, t("report.export_title"),
+                                        t("report.export_confirm.evidence_changed"))
+                return
+            request = ReportExportRequest(owner, report, historical, settings, policy, fmt, decision)
+            self._pending_export = request
+            # The normal same-GUI-thread receiver runs synchronously, including
+            # its result/error dialogs. The operation owner covers the whole call.
+            self.request_export.emit(request)
+        finally:
+            if request is not None and self._pending_export is request:
+                self._pending_export = None
+            if self._export_owner is owner:
+                self._export_owner = None
 
     def refresh_export_format(self) -> None:
         settings = getattr(self.state, "settings", None)
