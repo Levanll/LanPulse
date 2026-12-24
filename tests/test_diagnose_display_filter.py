@@ -164,9 +164,21 @@ def _click_filter(app, page, key):
     assert view.isVisible()
     view.scrollTo(index)
     app.processEvents()
+    # Qt starts a double-click-interval blockMouseReleaseTimer when the
+    # popup is opened by a mouse event. Respect that bounded release guard
+    # before the next actual click instead of sending two immediate clicks.
+    interval = QApplication.doubleClickInterval()
+    assert 0 < interval <= 2000
+    QTest.qWait(interval + 50)
+    assert view.isVisible()
     rect = view.visualRect(index)
     assert rect.isValid() and view.viewport().rect().contains(rect.center())
+    assert view.indexAt(rect.center()) == index
+    QTest.mouseMove(view.viewport(), rect.center())
+    app.processEvents()
+    assert view.isVisible() and view.indexAt(rect.center()) == index
     QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=rect.center())
+    app.processEvents()
     assert combo.currentData() == key and not view.isVisible()
 
 
@@ -266,7 +278,13 @@ def test_actual_bilingual_filter_keyboard_pointer_geometry_and_full_report(surfa
         page.filter_combo.setCurrentIndex(page.filter_combo.count()-1)
         _check_rows(page, report, "all", _EXPECTED["all"])
         assert page.filter_combo.count() == len(dp._FILTER_KEYS)
-        page.table.item(0, 0).setData(Qt.ItemDataRole.UserRole, False)
+        item = page.table.item(0, 0)
+        # QVariant equality may treat 0 and False as equal; setData can
+        # therefore be a no-op. Establish the malformed type explicitly.
+        item.setData(Qt.ItemDataRole.UserRole, None)
+        assert item.data(Qt.ItemDataRole.UserRole) is None
+        item.setData(Qt.ItemDataRole.UserRole, False)
+        assert item.data(Qt.ItemDataRole.UserRole) is False
         assert not page._visible_row(0)  # bool False must not be accepted as row 0.
         page.table.selectRow(0)
         _no_selection(page)
@@ -313,7 +331,13 @@ def test_actual_empty_historical_and_stale_filter_never_launch_hidden_proxy(surf
         _click_row(page, 8)
         assert page._detail_result is results[8]
         # An untyped source mapping is rejected even if its text matches the row.
-        page.table.item(8, 0).setData(Qt.ItemDataRole.UserRole, "8")
+        item = page.table.item(8, 0)
+        # QVariant equality may treat a numeric string and integer as equal.
+        # Assert the actual stored wrong type, not just a setData attempt.
+        item.setData(Qt.ItemDataRole.UserRole, None)
+        assert item.data(Qt.ItemDataRole.UserRole) is None
+        item.setData(Qt.ItemDataRole.UserRole, "8")
+        assert type(item.data(Qt.ItemDataRole.UserRole)) is str and item.data(Qt.ItemDataRole.UserRole) == "8"
         page._open_proxy_settings()
         _no_selection(page)
         launch.assert_called_once_with("ms-settings:network-proxy")
