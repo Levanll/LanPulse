@@ -45,8 +45,8 @@ LanPulse 是一款 Windows 上的网络诊断与修复工具：打开就自动�
 
 | 产物 | 适用 |
 |---|---|
-| `LanPulse-1.7.52-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
-| `LanPulse-1.7.52-win64-portable.zip` | 绿色版，解压即用，无需安装 |
+| `LanPulse-1.7.53-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
+| `LanPulse-1.7.53-win64-portable.zip` | 绿色版，解压即用，无需安装 |
 
 安装或解压前，从**同一版本的官方 Release** 下载 `SHA256SUMS.txt`。在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath ".\文件名"`（把文件名替换为实际下载的 EXE 或 ZIP 名称），对照校验文件中同名条目。校验缺失或不匹配就不要使用。
 
@@ -474,7 +474,7 @@ LanPulse/
 
 ### 缺陷报告
 
-提交前请先看 [已有 Issues](https://github.com/Levanll/LanPulse/issues)。请填写 LanPulse 版本、Windows 版本和复现步骤。公开 Issue 中只需提供与问题相关、已脱敏的检测结果或日志片段。关闭原始证据不等于匿名。公开反馈请优先使用应用内脱敏摘要，不要上传完整报告或完整日志。
+提交前请先看 [已有 Issues](https://github.com/Levanll/LanPulse/issues)。请填写 LanPulse 版本、Windows 版本和复现步骤。公开 Issue 中只需提供与问题相关、已脱敏的检测结果或日志片段。完整报告保存确认可仅本次省略原始证据，不改变全局设置；全局关闭时不能在本次包含。省略原始证据不等于匿名。公开反馈请优先使用应用内脱敏摘要，不要上传完整报告或完整日志。
 
 ### 致谢
 
