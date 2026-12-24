@@ -13,7 +13,7 @@ from decimal import Decimal
 
 from ..context import DiagnosticContext
 from ..i18n import t
-from ..dhcp_suggestions import can_suggest_ipv4_renew
+from ..dhcp_suggestions import qualify_dhcp_renew
 from ..models import CheckResult, Metric, Severity
 from ._secondary_ipv4 import secondary_ipv4_metrics
 from ._primary_ipv4_state import nonpreferred, state_metric
@@ -50,7 +50,7 @@ class AdapterCheck:
         up = [a for a in adapters if a.up]
         physical_up = [a for a in up if not a.is_virtual]
         primary = ctx.primary
-        can_renew = can_suggest_ipv4_renew(primary)
+        can_renew = qualify_dhcp_renew(primary, adapters)
 
         severity = Severity.OK
         problems: list[str] = []
@@ -121,7 +121,8 @@ class AdapterCheck:
             action_ids=(["adapter.renew_dhcp"]
                         if can_renew and primary and primary.primary_ipv4.startswith("169.254.") else []),
             evidence={"adapters": [a.to_dict() for a in adapters],
-                      "primary": primary.to_dict() if primary else None},
+                      "primary": ({**primary.to_dict(), "dhcp_renew_qualified": can_renew}
+                                  if primary else None)},
         )
 
 

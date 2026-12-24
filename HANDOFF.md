@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2324 条双语文案 / 1144 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2329 条双语文案 / 1150 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1144 项）
+# 全量测试（1150 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -174,11 +174,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 2324 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 2329 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1144 项
+├── tests/                     1150 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -290,7 +290,7 @@ checks（测量） → rootcause（解释） → repair（动作） → backup�
 | 15 个修复动作 | 已实现，**8 个**做过真实闭环 |
 | 备份回滚 | 已实现，含 ADS 路径修复 |
 | 跨区域自适应 | 12 套剖面，设置页显示识别依据 |
-| 中英双语 | 2324 条，key 集合完全一致 |
+| 中英双语 | 2329 条，key 集合完全一致 |
 | 报告导出 | HTML / JSON / TXT |
 | CI + Release 工作流 | 四道门禁已强制，失败即阻断发布 |
 | GitHub 发布 | v1.1.0 / v1.2.0 / v1.2.1 / v1.2.2 / v1.3.0 / v1.3.1 / v1.3.2 均已发布 |
@@ -389,7 +389,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1144 项 |
+| 单元 | `pytest tests -q` | 1150 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1001,4 +1001,4 @@ ProxySettingsPerUser，KEY_QUERY_VALUE 单值读取，仅严格 REG_DWORD/int �
 仅针对现有 `tcp.autotuning`，不修改诊断分级、动作 ID、用户既有确认、WSH 或其他修复。固定原有 `netsh int tcp show global` 及 25 秒时限，严格识别唯一已知中英文接收窗口级别行及五个受支持的 ASCII 值 disabled/highlyrestricted/restricted/normal/experimental（仅大小写与边缘水平空白归一）。重复或竞争/异常字段、控制字符、孤立 CR、明确策略相关文本及读取失败拒绝自动确认；不回显新读取错误的原始输出，不据提示缺失推断无策略，受管理设备请咨询 IT，不绕过管理策略。备份记录报告的活动值和确切来源；新 schema 在实际状态文件核验并明确动作归属保存前不具备还原资格，捕获/保存失败清理手工会话中的不完整项，残留未确认归属的新快照仍拒绝还原。旧备份保留确切 source/level 与合法空或正确动作归属的兼容，仅接受唯一会话 key 或 owner、匹配的归属/安全路径、限量常规非链接状态文件及无重复字段的 UTF-8 JSON 内容与清单一致。准备实例保留会话/文件/级别及 SHA256 指纹，写入前重新加载清单并核对实际备份文件、唯一归属、写前活动值与备份值；消费一次资格，直接未准备 apply 拒绝写入，漂移/不一致停止此动作。沿用既有 setter 请求 normal，随后仅本次成功命令回执允许一次独立精确读回；前缀匹配不算成功。整轮、单项和直接还原共享上述唯一归属和实际文件核对、明确支持原值及活动值预读取，沿用原 setter 后独立精确读回；单项按 key 或 owner 捕获冲突项，不使错配/重复/未完成快照成为合法还原。失败不确认 verified、保留备份、不自动重试或补偿；其他项目原有独立恢复行为不变。读回只证明读取时报告的活动全局参数，不证明持久化、生效策略、实际连接、重启后的状态、吞吐或联网恢复；操作非原子、不保证完整恢复。新增 8 个主测试、11 个双语键，涵盖已知值与异常输出、真实临时备份文件、备份失败/消费与漂移、重复/错配/损坏/不完整快照、策略、直接/单项/整轮还原以及保留 DNS 混合故障测试；新测试未执行真实 Windows TCP 读取、配置写入或网络探测。历史实机闭环脚本及结果不代表该新验收链经过实机验证；不重新运行实机脚本。#307 正式 Windows PR CI（51581193202）及合并主分支 CI（51581676459）均完整通过 1141 passed + 192 subtests、零跳过、双语各 2314 个键及一致性等门禁；既有 Windows 只读路线/接口状态回归仍保留。发布前仍须完成版本发布门禁。依据：[Microsoft netsh TCP settings](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-interface)、[Microsoft Get-NetTCPSetting](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-nettcpsetting?view=windowsserver2025-ps)、[TCP Optimizer backup and default distinction](https://speedguide.net/faq/13.-how-do-i-revert-my-settings-to-a-previous-state-47)；公开案例仅作场景参考：[Xray #7253](https://github.com/XTLS/Xray-core/issues/7253)、[Windows 上传速度问题](https://learn.microsoft.com/en-us/answers/questions/5938862/upload-speed-throttling-issue-on-windows-10-11-int)、[Windows autotuning 策略提示](https://learn.microsoft.com/en-us/answers/questions/2196975/windows-auto-tuning-level-issue)。
 
 ### 短时下载负载 DNS 响应时间样本解释边界（#309）
-澄清现有短时下载负载延迟检查：比较下载前与下载字节计数在采样窗口（IPv4 UDP A 查询及其后短暂间隔）增加时的 DNS 响应时间样本均值。下载前可能有其他后台流量；窗口内字节增量不证明 DNS 与下载数据包同时传输。原探测、下载源、流量与时间预算、A–F 阈值、诊断严重级别、健康分和原始证据字段均不变；下载前指标不再无条件标为正常。A/B 级仅说明此次样本均值增量较小，不能排除上传、其他负载或路径中的问题；D/F 级显示此次样本增量较大，但不定位排队位置，也不证明路由器缓冲膨胀。此检查不测上传负载、链路容量、链路跑满或游戏、浏览器、其他应用的往返延迟。DNS 服务端处理也会影响响应。根因提示置信度改为中，不再声称已排除其他原因；仅在独立测试确认您管理的路由器存在排队时考虑其文档支持的 SQM / QoS，不新增修复动作。本次新增双语摘要、详情和建议，并限定报告翻译的指标与备注键组合；保留历史结果原文、数值、严重级别、评分及旧备注。新增验证使用模拟下载和 DNS 样本及内存历史 JSON、报告渲染，不执行真实网络探测、原生网络设置读取或配置写入，不证明性能提升。正式 Windows PR CI 与主分支 CI 均通过 1144 项测试及 192 项子测试、零跳过，中英文各 2324 个键；既有只读 Windows 路由和接口状态回归仍保留。 现有 `_sample_rtts` 在调用 IPv4 UDP A 查询前读取下载字节计数，在查询返回及 80 ms 间隔后核对增量，采样窗口内增加而非 DNS 响应与下载包同时传输。前后样本仍采用同一 DNS 目标；不证明它和 HTTPS 下载源共用路径，保留原下载源选择及下载前、下载负载窗口样本数、非负平均差值、A–F 边界及原证据字段；不增加探测、网络流量或系统操作。下载前指标为中性，其余指标状态/诊断级别/分数和动作保持不变；D/F 根因置信度改为中，清除未证实的排除项。不新增生效或性能改善承诺。新增 3 个模拟测试及 10 个双语键，覆盖阈值、高下载前基线、跳过、旧新 JSON、UI 翻译辅助、HTML 与纯文本的正常记录备注显示，以及异常历史备注的 HTML 局部安全回退；未声称异常名称或普通文本渲染器整体可处理畸形历史输入。#309 正式 Windows PR CI（51587148656）及合并主分支 CI（51587596694）均通过 1144 passed + 192 subtests、零跳过、双语各 2324 键及一致性等门禁。发布前仍须完成版本发布门禁。依据：[Microsoft DNS latency](https://learn.microsoft.com/en-us/microsoft-365/enterprise/microsoft-365-network-connectivity-principles)、[Microsoft protocol-specific latency](https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-network/virtual-network-test-latency)、[Microsoft DNS queries and lookups](https://learn.microsoft.com/en-us/windows-server/networking/dns/queries-lookups)、[Waveform upload/download distinction](https://www.waveform.com/tools/bufferbloat)；公开案例仅作场景参考：[下载与上传响应差异](https://www.reddit.com/r/techsupport/comments/1uvzmn8)、[有线连接及 QoS 后仍有上传延迟](https://www.reddit.com/r/HomeNetworking/comments/1xjxizb/fixing_bufferbloat_without_qos/)。
+澄清现有短时下载负载延迟检查：比较下载前与下载字节计数在采样窗口（IPv4 UDP A 查询及其后短暂间隔）增加时的 DNS 响应时间样本均值。下载前可能有其他后台流量；窗口内字节增量不证明 DNS 与下载数据包同时传输。原探测、下载源、流量与时间预算、A–F 阈值、诊断严重级别、健康分和原始证据字段均不变；下载前指标不再无条件标为正常。A/B 级仅说明此次样本均值增量较小，不能排除上传、其他负载或路径中的问题；D/F 级显示此次样本增量较大，但不定位排队位置，也不证明路由器缓冲膨胀。此检查不测上传负载、链路容量、链路跑满或游戏、浏览器、其他应用的往返延迟。DNS 服务端处理也会影响响应。根因提示置信度改为中，不再声称已排除其他原因；仅在独立测试确认您管理的路由器存在排队时考虑其文档支持的 SQM / QoS，不新增修复动作。本次新增双语摘要、详情和建议，并限定报告翻译的指标与备注键组合；保留历史结果原文、数值、严重级别、评分及旧备注。新增验证使用模拟下载和 DNS 样本及内存历史 JSON、报告渲染，不执行真实网络探测、原生网络设置读取或配置写入，不证明性能提升。当时 v1.7.45（#309）的正式 Windows PR CI 与主分支 CI 均通过 1144 个测试用例及 192 个子测试、零跳过，中英文各 2324 个键；既有只读 Windows 路由和接口状态回归仍保留。 现有 `_sample_rtts` 在调用 IPv4 UDP A 查询前读取下载字节计数，在查询返回及 80 ms 间隔后核对增量，采样窗口内增加而非 DNS 响应与下载包同时传输。前后样本仍采用同一 DNS 目标；不证明它和 HTTPS 下载源共用路径，保留原下载源选择及下载前、下载负载窗口样本数、非负平均差值、A–F 边界及原证据字段；不增加探测、网络流量或系统操作。下载前指标为中性，其余指标状态/诊断级别/分数和动作保持不变；D/F 根因置信度改为中，清除未证实的排除项。不新增生效或性能改善承诺。新增 3 个模拟测试及 10 个双语键，覆盖阈值、高下载前基线、跳过、旧新 JSON、UI 翻译辅助、HTML 与纯文本的正常记录备注显示，以及异常历史备注的 HTML 局部安全回退；未声称异常名称或普通文本渲染器整体可处理畸形历史输入。#309 正式 Windows PR CI（51587148656）及合并主分支 CI（51587596694）均通过 1144 passed + 192 subtests、零跳过、双语各 2324 键及一致性等门禁。发布前仍须完成版本发布门禁。依据：[Microsoft DNS latency](https://learn.microsoft.com/en-us/microsoft-365/enterprise/microsoft-365-network-connectivity-principles)、[Microsoft protocol-specific latency](https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-network/virtual-network-test-latency)、[Microsoft DNS queries and lookups](https://learn.microsoft.com/en-us/windows-server/networking/dns/queries-lookups)、[Waveform upload/download distinction](https://www.waveform.com/tools/bufferbloat)；公开案例仅作场景参考：[下载与上传响应差异](https://www.reddit.com/r/techsupport/comments/1uvzmn8)、[有线连接及 QoS 后仍有上传延迟](https://www.reddit.com/r/HomeNetworking/comments/1xjxizb/fixing_bufferbloat_without_qos/)。

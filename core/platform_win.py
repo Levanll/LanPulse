@@ -260,6 +260,8 @@ class AdapterInfo:
     dns_v6_confirmed_empty: bool = False
     # Strict state of first legacy-selected IPv4, not proof of actual egress.
     ipv4_primary_address_state: str | None = None
+    # In-memory only: do not trust a normalized alias/index for DHCP writes.
+    dhcp_renew_identity_valid: bool = False
 
     @property
     def up(self) -> bool:
@@ -467,6 +469,11 @@ def collect_adapters() -> list[AdapterInfo]:
                     if isinstance(i, dict)
                 ),
                 ipv4_dhcp_enabled=_parse_ipv4_dhcp_enabled(it.get("IPv4Dhcp")),
+                dhcp_renew_identity_valid=(
+                    type(it.get("Name")) is str and it["Name"] == name
+                    and type(it.get("ifIndex")) is int and 1 <= it["ifIndex"] <= 0xFFFFFFFF
+                    and type(it.get("InterfaceGuid")) is str
+                    and it["InterfaceGuid"] == it["InterfaceGuid"].strip()),
                 mtu=int(nl_mtu) if isinstance(nl_mtu, (int, str))
                 and str(nl_mtu).isdigit() else 0,
                 link_mtu=int(link_mtu) if isinstance(link_mtu, (int, str))

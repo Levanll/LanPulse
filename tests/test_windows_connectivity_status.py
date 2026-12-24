@@ -45,7 +45,11 @@ def test_windows_profile_status_is_neutral_cached_local_observation(monkeypatch,
             result = AdapterCheck().run(ctx)
             assert not result.failed and result.severity is Severity.OK
             assert result.action_ids == [] and result.advice == []
-            assert result.evidence == {"adapters": [primary.to_dict()], "primary": primary.to_dict()}
+            assert result.evidence == {
+                "adapters": [primary.to_dict()],
+                "primary": {**primary.to_dict(), "dhcp_renew_qualified": False},
+            }
+            assert result.evidence["primary"]["dhcp_renew_qualified"] is False
             status = next(m for m in result.metrics if m.name == "metric.windows_connectivity")
             assert status.value == i18n.t("check.adapter.windows_connectivity." + expected)
             assert not status.value.startswith("⟦") and status.ok is None

@@ -17,10 +17,13 @@ from typing import Any
 from .. import platform_win as pw
 from ..models import ActionState, ActionResult, ChangePreview
 from ..i18n import t
+from ..dhcp_suggestions import (
+    DhcpTarget, can_suggest_ipv4_renew, canonical_dhcp_guid,
+    dhcp_target_identity, resolve_dhcp_target,
+)
 from .base import (
     BaseAction,
     register_action,
-    require_primary,
     virtual_primary_blocked,
 )
 from .tcp_actions import TCPIP_PARAMS, WINSOCK_PARAMS
@@ -46,13 +49,27 @@ class AdapterRenewDhcpAction(BaseAction):
     renew_timeout = 60.0
     settle_seconds = 1.0
 
+    def __init__(self) -> None:
+        self._planned_target: DhcpTarget | None = None
+        self._prepared_target: DhcpTarget | None = None
+
+    def bind_plan_target(self, target: DhcpTarget) -> None:
+        """Engine-only, in-memory binding; never included in persisted plan data."""
+        self._planned_target = target
+        self._prepared_target = None
+
     def available(self, ctx: Any) -> tuple[bool, str]:
-        # 对 VPN/虚拟网卡做 release/renew 会直接掐断用户正在用的隧道，
-        # 而且这类网卡的租约不由本地 DHCP 决定，续租没有意义。
-        return virtual_primary_blocked(ctx)
+        supported, reason = virtual_primary_blocked(ctx)
+        if not supported:
+            return supported, reason
+        try:
+            self._target(ctx)
+        except Exception:
+            return False, t("repair.dhcp.target_unconfirmed")
+        return True, ""
 
     def preview(self, ctx: Any) -> ChangePreview:
-        primary = require_primary(ctx)
+        primary, _ = self._target(ctx)
         current = primary.primary_ipv4 or "无 IP"
         flag = "（APIPA 无效地址）" if current.startswith("169.254.") else ""
         return ChangePreview(
@@ -64,16 +81,19 @@ class AdapterRenewDhcpAction(BaseAction):
 
     @staticmethod
     def _target(ctx):
-        primary = require_primary(ctx)
-        if primary.dhcp is not True:
-            raise ValueError("网卡为静态地址或 DHCP 状态未知，拒绝续租")
-        alias = primary.name
-        if not alias.strip() or alias.startswith(("/", "-")) or any(c in alias for c in '*?"\r\n'):
-            raise ValueError("无法精确指定 DHCP 网卡")
-        return primary
+        primary = getattr(ctx, "primary", None)
+        target = dhcp_target_identity(primary)
+        if (target is None or not can_suggest_ipv4_renew(primary)
+                or resolve_dhcp_target(getattr(ctx, "adapters", None), target,
+                                       require_origin=True) is not primary):
+            raise ValueError(t("repair.dhcp.target_unconfirmed"))
+        return primary, target
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
-        primary = self._target(ctx)
+        self._prepared_target = None
+        primary, target = self._target(ctx)
+        if self._planned_target is not None and target != self._planned_target:
+            raise ValueError(t("repair.dhcp.target_unconfirmed"))
         key = f"ipconfig:{primary.interface_guid}"
         store.capture_state(
             session,
@@ -92,15 +112,25 @@ class AdapterRenewDhcpAction(BaseAction):
                 "mtu": primary.mtu,
             },
         )
+        if self._planned_target == target:
+            self._prepared_target = target
         return [key]
 
     def apply(self, ctx: Any) -> ActionResult:
-        primary = self._target(ctx)
-        latest = _adapter_by_guid(primary.interface_guid)
-        if not latest or latest.name != primary.name or latest.is_virtual or latest.dhcp is not True:
-            raise RuntimeError("网卡或 DHCP 配置已改变，已停止续租")
-        alias = primary.name
-        # verify 阶段要复核"同一块网卡"，先把 GUID 记下来
+        target = self._prepared_target
+        self._prepared_target = None
+        self._planned_target = None
+        if target is None:
+            raise ValueError(t("repair.dhcp.target_unconfirmed"))
+        try:
+            rows = pw.collect_adapters()
+            primary = resolve_dhcp_target(rows, target, require_origin=True)
+            if primary is None or pw.primary_adapter(rows) is not primary:
+                raise ValueError(t("repair.dhcp.target_unconfirmed"))
+        except Exception:
+            raise ValueError(t("repair.dhcp.target_unconfirmed")) from None
+        alias = target[2]
+        # Point-in-time check, not an atomic binding of ipconfig to a GUID.
         remember_target_guid(ctx, self.action_id, primary.interface_guid)
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
@@ -115,11 +145,21 @@ class AdapterRenewDhcpAction(BaseAction):
         # release 失败不直接中止：某些网卡（尤其 USB 网卡 / 虚拟机）不支持 release，
         # 但 renew 仍然有效。真正决定成败的是 renew 之后有没有拿到可用地址。
         if rc_rel != 0:
-            result.detail.append(
-                f"警告：release 返回 {rc_rel}，继续尝试 renew（部分网卡不支持释放租约）"
-            )
+            result.detail.append(t("repair.dhcp.release_uncertain", rc=rc_rel))
 
-        time.sleep(self.settle_seconds)
+        try:
+            time.sleep(self.settle_seconds)
+            # Release may remove all addresses: only fresh explicit DHCP
+            # mode/identity/link are required here, not DHCP prefix origin.
+            if resolve_dhcp_target(pw.collect_adapters(), target, require_origin=False) is None:
+                raise ValueError(t("repair.dhcp.target_unconfirmed"))
+        except Exception:
+            result.state = ActionState.FAILED
+            result.verified = False
+            result.message = t("repair.dhcp.post_release_stop")
+            result.error = t("repair.dhcp.post_release_stop")
+            result.finished_at = pw.now()
+            return result
 
         rc_new, out_new = pw.run_cmd(["ipconfig", "/renew", alias],
                                      timeout=self.renew_timeout)
@@ -138,7 +178,10 @@ class AdapterRenewDhcpAction(BaseAction):
             return result
 
         # 现采集一次，用真实结果说话（renew 返回 0 也可能拿到 APIPA）
-        latest = _adapter_by_guid(primary.interface_guid)
+        try:
+            latest = _unique_adapter_by_guid(primary.interface_guid)
+        except Exception:
+            latest = None
         if latest is None:
             result.state = ActionState.FAILED
             result.message = "重新获取地址后无法定位该网卡"
@@ -168,6 +211,8 @@ class AdapterRenewDhcpAction(BaseAction):
         latest = _unique_adapter_by_guid(_remembered_guid(ctx, self.action_id))
         if latest is None:
             return False, t("msg.verify_no_adapter")
+        if latest.ipv4_dhcp_enabled is not True:
+            return False, t("repair.dhcp.verify_mode_unconfirmed")
         ip = latest.primary_ipv4
         if not ip:
             return False, t("msg.verify_no_ip", name=latest.name)
@@ -282,15 +327,6 @@ class AdapterResetStackAction(BaseAction):
 # --------------------------------------------------------------------------- #
 # 辅助
 # --------------------------------------------------------------------------- #
-def _adapter_by_guid(guid: str) -> pw.AdapterInfo | None:
-    if not guid:
-        return None
-    for adapter in pw.collect_adapters():
-        if adapter.interface_guid.lower() == guid.lower():
-            return adapter
-    return None
-
-
 def _canonical_ipv4(raw: object) -> ipaddress.IPv4Address | None:
     if type(raw) is not str:
         return None
@@ -303,12 +339,15 @@ def _canonical_ipv4(raw: object) -> ipaddress.IPv4Address | None:
 
 def _unique_adapter_by_guid(guid: str) -> pw.AdapterInfo | None:
     """One fresh verify read; ambiguity is not evidence of successful renewal."""
-    if type(guid) is not str or not guid.strip():
+    canonical = canonical_dhcp_guid(guid)
+    if canonical is None:
         return None
     matches = [adapter for adapter in pw.collect_adapters()
-               if type(getattr(adapter, "interface_guid", None)) is str
-               and adapter.interface_guid.casefold() == guid.casefold()]
-    return matches[0] if len(matches) == 1 else None
+               if canonical_dhcp_guid(getattr(adapter, "interface_guid", None)) == canonical]
+    # Count the projected matching rows first, even if a raw identity was
+    # normalized or invalid. An invalid duplicate cannot be filtered away.
+    return (matches[0] if len(matches) == 1
+            and getattr(matches[0], "dhcp_renew_identity_valid", None) is True else None)
 
 
 def _remembered_guid(ctx: Any, key: str) -> str:

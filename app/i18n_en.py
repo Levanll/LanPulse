@@ -1328,7 +1328,7 @@ CATALOG: dict[str, str] = {
     "action.proxy.restore_auto.description": "Disable only the WinINET manual proxy. Keep its address, "
                                              "WinHTTP, PAC and automatic detection settings.",
     "action.adapter.renew_dhcp.title": "Reacquire IP address (DHCP renewal)",
-    "action.adapter.renew_dhcp.description": "DHCP only. Renewal may interrupt connectivity and cannot guarantee the original IP; the backup records the old address and gateway, but rollback cannot automatically restore the DHCP lease. Address-layer verification does not test Internet reachability.",
+    "action.adapter.renew_dhcp.description": "Uses the current eligible adapter at plan preparation (the dialog does not select a specific adapter). Only an explicitly enabled IPv4 DHCP interface with existing DHCP-origin evidence and a unique identity qualifies. The identity and mode are checked before release and again before renew; these are point-in-time checks, not atomic. If the second check fails, renew is not sent and connectivity may remain lost. The backup records the original address and gateway but cannot automatically restore the lease. Address verification is not Internet reachability.",
     "action.adapter.reset_stack.title": "Reset Winsock and the TCP/IP stack",
     "action.adapter.reset_stack.description": "netsh winsock reset clears third-party network filter "
                                               "driver registrations (some security suites need "
@@ -1531,7 +1531,12 @@ CATALOG: dict[str, str] = {
     "preview.adapter_renew.source_static": "static or unknown",
     "preview.adapter_renew.after": "Requests an address from the DHCP server again; the resulting "
                                    "IP may differ from the current one",
-    "preview.adapter_renew.note": "The connection may temporarily drop; recovery time depends on your network. The backup records the original address and gateway, but cannot automatically restore a DHCP lease. Verification is limited to address state, not Internet reachability.",
+    "preview.adapter_renew.note": "Release and renew use the prepared adapter alias only after fresh identity and mode checks. If the second check fails, renew is not sent; the connection may remain unavailable. These checks are not atomic. The backup records the original address and gateway but cannot automatically restore a DHCP lease. Verification is limited to address state and reported mode, not Internet reachability.",
+    "repair.dhcp.target_unconfirmed": "The planned adapter or its explicitly enabled IPv4 DHCP mode could not be uniquely confirmed. DHCP renewal was not started; check the current adapter and plan again.",
+    "repair.dhcp.no_change": "The current plan's DHCP target could not be confirmed. No backup was created and no repair was run.",
+    "repair.dhcp.post_release_stop": "Release was attempted, but the original adapter or its enabled IPv4 DHCP mode could not be uniquely confirmed afterward. Renew was not sent; the connection may remain unavailable. Check locally or contact IT before taking further action. No automatic retry or compensation.",
+    "repair.dhcp.release_uncertain": "Release returned {rc}; the original target must be confirmed again before considering renew.",
+    "repair.dhcp.verify_mode_unconfirmed": "The same adapter did not report explicitly enabled IPv4 DHCP. Address-layer verification remains unconfirmed.",
     "label.ip_lease": "IP lease information of {adapter}",
     "detail.ipconfig_rc": "ipconfig /{command} \"{alias}\" -> exit code {rc}",
     "detail.release_warn": "Warning: release returned {rc}; continuing with renew (some adapters "
@@ -1559,7 +1564,7 @@ CATALOG: dict[str, str] = {
     "msg.renew_verify_nonpreferred": "Windows reports {state}; the address was not verified as Preferred for new connections.",
     "msg.renew.mixed_caveat": "DHCP renewal verifies address state only; the backup records the old address, but rollback does not automatically restore a DHCP lease.",
     "msg.renew.receipt": "DHCP renewal verification concerns address state only, not Internet reachability. The backup records the original address; rollback does not automatically restore a DHCP lease. Backup session {session}.",
-    "msg.verify_ip_ok": "Windows reports IPv4 {ip} on “{name}” as Preferred. Address-layer verification passed; Internet reachability was not tested.",
+    "msg.verify_ip_ok": "Windows reports IPv4 DHCP enabled and IPv4 {ip} on “{name}” as Preferred. Address-layer verification passed; Internet reachability was not tested.",
     "preview.adapter_reset.target": "Winsock catalog and IPv4 stack",
     "preview.adapter_reset.before": "Current Winsock LSP registrations and IP stack parameters",
     "preview.adapter_reset.after": "Winsock catalog rebuilt and IP stack parameters reset; "

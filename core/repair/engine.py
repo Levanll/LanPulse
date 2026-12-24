@@ -27,6 +27,7 @@ from ..backup import BackupSession, BackupStore, rollback_confirmation_fingerpri
 from ..models import ActionState, ActionResult, ChangePreview
 from ..action_ids import STACK_RESET_IDS, stack_restart_pending
 from ..i18n import t
+from ..dhcp_suggestions import DhcpTarget, dhcp_target_identity, can_suggest_ipv4_renew
 from ..firewall_repair_evidence import FIREWALL_SNAPSHOT_KEY
 from .base import REGISTRY, RepairAction, conflict_pairs, _order_key
 from .rollback import rollback_item
@@ -48,6 +49,8 @@ class RepairPlan:
     params: dict[str, dict[str, Any]] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     skipped_action_ids: list[str] = field(default_factory=list)
+    # Runtime only; not included in to_dict, params or backups.
+    dhcp_target: DhcpTarget | None = field(default=None, repr=False)
 
     def actions(self) -> list[RepairAction]:
         return [REGISTRY.get(aid, self.params.get(aid)) for aid in self.action_ids]
@@ -446,6 +449,14 @@ class RepairEngine:
                 plan.notes.append(f"「{action_id}」已跳过：{reason or '当前环境不支持'}")
                 continue
 
+            if action_id == "adapter.renew_dhcp":
+                try:
+                    _, target = action._target(ctx)
+                except Exception:
+                    plan.skipped_action_ids.append(action_id)
+                    plan.notes.append(f"「{action_id}」{t('repair.dhcp.target_unconfirmed')}")
+                    continue
+                plan.dhcp_target = target
             plan.action_ids.append(action_id)
             if merged:
                 plan.params[action_id] = merged
@@ -538,6 +549,21 @@ class RepairEngine:
             report.finished_at = pw.now()
             return report
 
+        if "adapter.renew_dhcp" in actions:
+            try:
+                primary = getattr(ctx, "primary", None) if plan.dhcp_target is not None else None
+                bound = (plan.dhcp_target is not None
+                         and dhcp_target_identity(primary) == plan.dhcp_target
+                         and can_suggest_ipv4_renew(primary))
+            except Exception:
+                bound = False
+            if not bound:
+                report.aborted = True
+                report.abort_reason = t("repair.dhcp.target_unconfirmed")
+                report.rollback_hint = t("repair.dhcp.no_change")
+                report.finished_at = pw.now()
+                return report
+
         # --- 1) 建会话 -------------------------------------------------
         note = "、".join(actions) if actions else "无动作"
         report.note = f"本次计划包含 {total} 个动作：{note}"
@@ -571,6 +597,10 @@ class RepairEngine:
             try:
                 action = REGISTRY.get(action_id, plan.params.get(action_id))
                 prepared[action_id] = action
+                if action_id == "adapter.renew_dhcp":
+                    # Plan-time identity must still match the refreshed
+                    # snapshot. Never prepare a different primary.
+                    action.bind_plan_target(plan.dhcp_target)
                 start = len(session.items)
                 action.backup(self.store, session, ctx)
                 for item in session.items[start:]:

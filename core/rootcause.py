@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable
 
-from .dhcp_suggestions import can_suggest_ipv4_renew
+from .dhcp_suggestions import can_suggest_ipv4_renew, dhcp_target_identity
 from .checks.proxy_check import is_numeric_loopback_endpoint
 from .models import CheckResult, DiagnosticReport, Severity
 from .i18n import t
@@ -154,17 +154,16 @@ def _verified_dhcp_renew_target(results: dict[str, CheckResult]) -> bool:
     scope = [results[key] for key in ("ip", "adapter") if key in results]
     if not scope or not any("adapter.renew_dhcp" in r.action_ids for r in scope):
         return False
-    names: set[str] = set()
-    guids: set[str] = set()
+    targets = set()
     for result in scope:
         primary = result.evidence.get("primary")
         if result.failed or not isinstance(primary, dict) or not can_suggest_ipv4_renew(primary):
             return False
-        names.add(primary["name"].strip().casefold())
-        guid = primary.get("interface_guid")
-        if isinstance(guid, str) and guid.strip():
-            guids.add(guid.strip().strip("{}").casefold())
-    return len(names) == 1 and len(guids) <= 1
+        target = dhcp_target_identity(primary)
+        if target is None:
+            return False
+        targets.add(target)
+    return len(targets) == 1
 
 
 def _verified_hosts_cleanup(results: dict[str, CheckResult]) -> bool:
