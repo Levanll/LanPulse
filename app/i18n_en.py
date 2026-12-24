@@ -942,15 +942,13 @@ CATALOG: dict[str, str] = {
                                     "normally show",
     "check.gateway.problem.gw_icmp": "Gateway {gw} did not answer ping (most routers block ICMP by "
                                      "default; that is normal and not a link failure)",
-    "check.gateway.summary_ok": "Default gateway {gw} is configured correctly",
+    "check.gateway.summary_ok": "IPv4 candidate gateway {gw} reported; actual egress not verified",
     "check.gateway.summary_ok_extra": "Candidate gateway {gw} has the lowest displayed metric; {n} other "
                                       "candidate route(s). Actual egress not verified.",
-    "check.gateway.summary_ok_nogw": "The routing table has no parseable default gateway, but the "
-                                     "adapter reports one",
+    "check.gateway.summary_ok_nogw": "No parseable default gateway in the routing table; the adapter reports one. Actual egress not verified.",
     "check.gateway.advice.no_route": "Check whether the adapter received a gateway; reacquire the "
                                      "IP address if needed",
-    "check.gateway.advice.high_metric": "The default route metric is high; if another adapter is "
-                                        "also online, confirm the egress is correct",
+    "check.gateway.advice.high_metric": "A displayed route metric is a relative preference, not a fault indicator. Check the intended route if access fails.",
     "check.gateway.advice.multi_route": "Disconnect unused VPNs or virtual adapters, or adjust "
                                         "adapter metrics",
     "check.gateway.advice.gw_slow": "On wired networks check the cable and connector; on Wi-Fi "
@@ -967,7 +965,7 @@ CATALOG: dict[str, str] = {
     "check.gateway.ipv6_kind.link_local": "link-local next hop",
     "check.gateway.ipv6_kind.gateway": "other next hop",
     "check.gateway.note.route_count_fail": "The command did not return successfully",
-    "check.gateway.note.route": "metric {metric} | interface {interface}",
+    "check.gateway.note.route": "Displayed metric {metric} (relative preference) | interface {interface}",
     "check.gateway.note.multi": "{gw}(metric {metric})",
     "check.gateway.note.loss": "loss {loss}%",
     "check.gateway.note.icmp": "Routers commonly block ICMP; this is not a link failure",
