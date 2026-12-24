@@ -15,7 +15,7 @@ import time
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton, QSplitter, QTableWidget,
+    QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton, QSplitter, QTableWidget,
     QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
 )
 
@@ -31,10 +31,21 @@ from app.ui.i18n_ui import (
 
 _COLUMNS = ("diagnose.col_check", "diagnose.col_state", "diagnose.col_result", "diagnose.col_time")
 _RESULT_STATUSES = ("ok", "info", "warn", "critical", "skip", "failed")
+_FILTER_KEYS = ("all", "attention", *_RESULT_STATUSES)
 
 
 def _result_status(result: CheckResult) -> str:
     return "failed" if result.failed else result.severity.value
+
+
+def _filter_key(value: object) -> str:
+    return value if type(value) is str and value in _FILTER_KEYS else "all"
+
+
+def _matches_filter(result: CheckResult, key: object) -> bool:
+    key = _filter_key(key)
+    status = _result_status(result)
+    return key == "all" or (status in ("warn", "critical") if key == "attention" else status == key)
 
 
 class DiagnosePage(QWidget):
@@ -44,6 +55,8 @@ class DiagnosePage(QWidget):
         self._results: list[CheckResult] = []
         self._report: DiagnosticReport | None = None
         self._detail_result: CheckResult | None = None
+        self._rendered_results: tuple[CheckResult, ...] = ()
+        self._filter = "all"
         self._build()
         self.state.report_changed.connect(self.on_report)
         if self.state.report is not None:
@@ -65,6 +78,27 @@ class DiagnosePage(QWidget):
         self.summary_chips.setSpacing(6)
         head.addLayout(self.summary_chips)
         root.addLayout(head)
+
+        # View-only status filter: original table rows and full report stay intact.
+        filter_row = QHBoxLayout()
+        self.filter_label = QLabel()
+        self.filter_label.setObjectName("DiagnosisFilterLabel")
+        self.filter_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.filter_combo = QComboBox()
+        self.filter_combo.setObjectName("DiagnosisFilter")
+        self.filter_combo.setEditable(False)
+        self.filter_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        self.filter_label.setBuddy(self.filter_combo)
+        self.filter_count = QLabel()
+        self.filter_count.setObjectName("DiagnosisFilterCount")
+        self.filter_count.setTextFormat(Qt.TextFormat.PlainText)
+        self.filter_count.setWordWrap(True)
+        filter_row.addWidget(self.filter_label)
+        filter_row.addWidget(self.filter_combo)
+        filter_row.addWidget(self.filter_count, 1)
+        root.addLayout(filter_row)
+        self.filter_combo.setEnabled(False)
+        self.filter_combo.currentIndexChanged.connect(self._on_filter_changed)
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.setChildrenCollapsible(False)
@@ -125,11 +159,20 @@ class DiagnosePage(QWidget):
         split.setSizes([620, 440])
         root.addWidget(split, 1)
         self._retranslate_accessibility()
+        self._populate_filter()
+        self.filter_count.setText(t("diagnose.filter.no_report"))
 
     # ------------------------------------------------------------------ #
     def on_report(self, report: DiagnosticReport) -> None:
+        # Ignore a late report signal before replacing the current view owner.
+        if report is not self.state.report or report is None:
+            if not self._rendered_current():
+                self._clear_report_view()
+            return
         self._report = report
         self._results = report.results
+        self._filter = "all"
+        self._populate_filter()
         self._render_report(report, 0 if report.results else None)
 
     def _retranslate_accessibility(self) -> None:
@@ -138,29 +181,128 @@ class DiagnosePage(QWidget):
         self.btn_proxy_settings.setText(t("diagnose.proxy_settings.open"))
         self.btn_proxy_settings.setToolTip(t("diagnose.proxy_settings.tip"))
 
-    def retranslate(self) -> None:
-        self._retranslate_accessibility()
-        self.table.setHorizontalHeaderLabels([t(k) for k in _COLUMNS])
-        if self._report is None:
-            self._clear_detail()
-            return
-        rows = self.table.selectionModel().selectedRows()
-        self._render_report(self._report, rows[0].row() if rows else None)
+    def _populate_filter(self) -> None:
+        self._filter = _filter_key(self._filter)
+        label = t("diagnose.filter.label")
+        self.filter_label.setText(label)
+        self.filter_combo.setAccessibleName(label)
+        with QSignalBlocker(self.filter_combo):
+            self.filter_combo.clear()
+            for key in _FILTER_KEYS:
+                text = t(f"diagnose.filter.{key}") if key in ("all", "attention") else t(f"sev.{key}")
+                self.filter_combo.addItem(text, key)
+            self.filter_combo.setCurrentIndex(_FILTER_KEYS.index(self._filter))
 
-    def _render_report(self, report: DiagnosticReport, selected: int | None) -> None:
+    def _current_report(self) -> DiagnosticReport | None:
+        report = self._report
+        if report is not None and self.state.report is report and self._results is report.results:
+            return report
+        return None
+
+    def _rendered_current(self) -> bool:
+        report = self._current_report()
+        return (report is not None and self.table.rowCount() == len(report.results)
+                and len(self._rendered_results) == len(report.results)
+                and all(a is b for a, b in zip(self._rendered_results, report.results)))
+
+    def _visible_row(self, row: int) -> bool:
+        if (not self._rendered_current() or not 0 <= row < len(self._results)
+                or self.table.isRowHidden(row) or not _matches_filter(self._results[row], self._filter)):
+            return False
+        item = self.table.item(row, 0)
+        source = item.data(Qt.ItemDataRole.UserRole) if item is not None else None
+        return type(source) is int and source == row
+
+    def _selected_visible_row(self) -> int | None:
+        rows = self.table.selectionModel().selectedRows()
+        return rows[0].row() if len(rows) == 1 and self._visible_row(rows[0].row()) else None
+
+    def _clear_selection(self) -> None:
         with QSignalBlocker(self.table):
             self.table.clearSelection()
+            self.table.selectionModel().clearCurrentIndex()
+
+    def retranslate(self) -> None:
+        selected = self._selected_visible_row()
+        self._retranslate_accessibility()
+        self._populate_filter()
+        self.table.setHorizontalHeaderLabels([t(k) for k in _COLUMNS])
+        report = self._current_report()
+        if report is None:
+            self._clear_report_view()
+            return
+        self._render_report(report, selected)
+
+    def _render_report(self, report: DiagnosticReport, selected: int | None) -> None:
+        if self._current_report() is not report:
+            self._clear_report_view()
+            return
+        with QSignalBlocker(self.table):
+            self._clear_selection()
             self._fill_table(report)
-            if selected is not None and 0 <= selected < len(report.results):
+            self._rendered_results = tuple(report.results)
+            self._apply_filter_rows()
+            # Row hiding/repopulation must not implicitly select a different row.
+            self._clear_selection()
+            if selected is not None and self._visible_row(selected):
                 self.table.selectRow(selected)
         self._fill_chips(report)
         self._on_select()
 
-    def _fill_chips(self, report: DiagnosticReport) -> None:
+    def _apply_filter_rows(self) -> None:
+        # Caller owns the table's signal blocker. Only view visibility changes.
+        shown = 0
+        for row, result in enumerate(self._results):
+            visible = _matches_filter(result, self._filter)
+            self.table.setRowHidden(row, not visible)
+            shown += int(visible)
+        total = len(self._results)
+        self.filter_combo.setEnabled(total > 0)
+        count = t("diagnose.filter.count", shown=shown, total=total)
+        if not total:
+            count += "\n" + t("diagnose.filter.empty_report")
+        elif not shown:
+            count += "\n" + t("diagnose.filter.no_match")
+        self.filter_count.setText(count)
+
+    def _on_filter_changed(self, _index: int) -> None:
+        # Capture the previous visible source row before changing any flags.
+        selected = self._selected_visible_row()
+        value = self.filter_combo.currentData()
+        self._filter = _filter_key(value)
+        if type(value) is not str or value not in _FILTER_KEYS:
+            self._populate_filter()
+        if not self._rendered_current():
+            self._clear_report_view()
+            return
+        with QSignalBlocker(self.table):
+            self._clear_selection()
+            self._apply_filter_rows()
+            # Row hiding/repopulation must not implicitly select a different row.
+            self._clear_selection()
+            if selected is not None and self._visible_row(selected):
+                self.table.selectRow(selected)
+        self._on_select()
+
+    def _clear_chips(self) -> None:
         while self.summary_chips.count():
             item = self.summary_chips.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
+
+    def _clear_report_view(self) -> None:
+        with QSignalBlocker(self.table):
+            self._clear_selection()
+            self.table.setRowCount(0)
+        self._rendered_results = ()
+        self.filter_combo.setEnabled(False)
+        self.filter_count.setText(t("diagnose.filter.no_report"))
+        self._clear_chips()
+        self.meta.clear()
+        self._clear_detail()
+
+    def _fill_chips(self, report: DiagnosticReport) -> None:
+        self._clear_chips()
         counts = Counter(_result_status(result) for result in report.results)
         for status in _RESULT_STATUSES:
             n = counts[status]
@@ -223,12 +365,12 @@ class DiagnosePage(QWidget):
 
     # ------------------------------------------------------------------ #
     def _on_select(self) -> None:
-        rows = self.table.selectionModel().selectedRows()
-        if not rows or not (0 <= rows[0].row() < len(self._results)):
+        row = self._selected_visible_row()
+        if row is None:
+            self._clear_selection()
             self._clear_detail()
             return
-        idx = rows[0].row()
-        self._show_detail(self._results[idx])
+        self._show_detail(self._results[row])
 
     def _clear_detail(self) -> None:
         self._detail_result = None
@@ -247,23 +389,24 @@ class DiagnosePage(QWidget):
 
     def _proxy_settings_relevant(self) -> bool:
         r = self._detail_result
-        report = self._report
-        if (r is None or report is None or self.state.report is not report
-                or getattr(self.state, "report_historical", False)):
+        report = self._current_report()
+        if (r is None or report is None or getattr(self.state, "report_historical", False)):
             return False
-        rows = self.table.selectionModel().selectedRows()
-        if len(rows) != 1:
-            return False
-        row = rows[0].row()
-        return bool(0 <= row < len(report.results)
-                    and report.results[row] is r and r.check_id == "proxy"
+        row = self._selected_visible_row()
+        return bool(row is not None and report.results[row] is r and r.check_id == "proxy"
                     and not r.failed and r.severity in (Severity.WARN, Severity.CRITICAL)
                     and r.advice)
 
     def _open_proxy_settings(self) -> None:
         # Never interpret links or addresses from diagnostic evidence.
         if not self._proxy_settings_relevant():
-            self.btn_proxy_settings.hide()
+            if self._current_report() is None or not self._rendered_current():
+                self._clear_report_view()
+            elif self._selected_visible_row() is None:
+                self._clear_selection()
+                self._clear_detail()
+            else:
+                self.btn_proxy_settings.hide()
             return
         try:
             startfile = getattr(os, "startfile", None)
