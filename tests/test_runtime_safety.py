@@ -1696,13 +1696,15 @@ def _assert_localized_window_accessibility(window):
         Metric("metric.link_speed", "neutral <fixture>", "neutral & note", ok=None),
     ])
 
-    diagnose = DiagnosePage(SimpleNamespace(report=None, report_changed=Mock()))
-    diagnose.on_report(DiagnosticReport(results=[
+    report = DiagnosticReport(results=[
         CheckResult("warn-a", "Synthetic warning", "Fixture", severity=Severity.WARN),
         CheckResult("warn-b", "Synthetic warning", "Fixture", severity=Severity.WARN),
         CheckResult("skip", "Synthetic skip", "Fixture", severity=Severity.SKIP),
         CheckResult("failed", "Synthetic failure", "Fixture", severity=Severity.SKIP, error="synthetic"),
-    ]))
+    ])
+    state = SimpleNamespace(report=report, report_historical=False, report_changed=Mock())
+    diagnose = DiagnosePage(state)
+    assert diagnose._report is state.report is report
 
     def name(widget):
         interface = QAccessible.queryAccessibleInterface(widget)

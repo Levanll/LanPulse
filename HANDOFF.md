@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2420 条双语文案 / 1199 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2427 条双语文案 / 1202 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1199 项）
+# 全量测试（1202 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1199 项
+├── tests/                     1202 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1199 项 |
+| 单元 | `pytest tests -q` | 1202 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1041,3 +1041,10 @@ Windows 的应用/发现故障可能和特定配置文件及规则相关，而�
 #327 V3 实际正式 CI（51646577687/job159641889217，83.27 秒）中先前双语夹具与实际按钮几何错误未再出现；但整体仅 1194 passed、1 failed、192 subtests，唯一失败为上节隔离备份目录碰撞，后续门禁未运行，未重跑原提交。#328 独立修正并通过正式 PR/主分支门禁后，本候选在新主分支仅复用 #327 V3 已审核的七个非 HANDOFF 文件原始 blob（未改变文案、夹具或产品逻辑），合并真实历史与当前预计测试计数；整体首次正式 CI 仍须独立验证，前序局部测试通过不构成本候选合并/发布依据。
 
 #329 最终正式 Windows PR CI（51649489618/job159651601183，82.97 秒）及合并主分支 CI（51650007889/job159653367108，62.12 秒）均通过 1199 passed + 192 subtests、零跳过、各 2420 个双语键及全部门禁，主分支精确 0b8722baa1cbc45e1c729f871690f19d3b61714a。#327 已关闭且未合并，保留原分支及失败证据；#328 独立备份碰撞修正与 #329 在合并产品中通过完整正式测试。此验证只证明合成报告、隔离临时备份和双语界面等正式门禁通过，不是实际用户文件、配置修改或真实修复/回滚证据。v1.7.53 发布元数据候选同时记录两项改进，正式发布、资产校验及 Pages 部署仍须另行验证。
+
+
+### 诊断详情检测状态显示筛选（候选，待正式 CI）
+Wireshark 用户报告 [筛选范围/保留规则不一致且难判断](https://gitlab.com/wireshark/wireshark/-/issues/19054)、[无法取消 Expert Info 筛选](https://gitlab.com/wireshark/wireshark/-/issues/18461) 与 [错误提示随筛选不一致](https://gitlab.com/wireshark/wireshark/-/issues/18312)；这些是其他工具的实际反馈，不是 LanPulse 用户反馈或普遍性结论。借鉴 [Wireshark 显示筛选不改原内容](https://www.wireshark.org/docs/wsug_html_chunked/ChWorkDisplayFilterSection.html)、Microsoft [事件查看器筛选](https://learn.microsoft.com/en-us/powershell/scripting/samples/creating-get-winevent-queries-with-filterhashtable) 及 [组合框](https://learn.microsoft.com/en-us/windows/apps/design/controls/combo-box)、[键盘可访问性](https://learn.microsoft.com/en-gb/windows/apps/design/accessibility/keyboard-accessibility)；使用既有 Qt QTableWidget 原始行的 setRowHidden，不改报告列表或状态。诊断详情新增可见下拉筛选（全部默认、警告及严重快捷、六种原状态）；失败优先于底层严重性，警告及严重不纳入失败/跳过，独立选项可查看失败或跳过。完整汇总与历史标识保留，显示匹配数量/完整总数与仅筛选此列表提示；零匹配不是健康或无故障，明确可切换全部。仅接纳与实际 state.report 同一对象的报告变更事件；陈旧事件不覆盖当前有效视图及其筛选/选择，无有效当前视图时清空且不接纳陈旧对象。新报告重置全部，双语重译或同报告历史标记变化保留当前筛选及仍可见的原行，隐藏/失效选择清空详情、选择及当前行，不自动改选；未知选择回到全部。所选行须属于当前同一报告及结果列表、与已渲染引用相同、原行数据确为 int 且可见并匹配筛选；既有打开 Windows 代理设置的显式点击/同报告/历史/状态/建议约束完整保留。报告数据、分数、原排序、证据、导出、根因/建议/修复历史不变，无新增探测、系统命令、设置写入或剪贴板行为。新增 3 个合成测试及 7 个双语键，覆盖完整状态及失败优先、双语实际 Qt 键盘/指针选择、完整计数、放大字体及页面宿主 1080×700 布局、零匹配、历史/新报告/陈旧事件不覆盖有效当前视图及陈旧/隐藏或错误行、原报告完整性；不执行实际 Windows 代理设置启动。仍须正式 Windows CI。
+
+
+#331 V2 首次正式 Windows CI（51654336833/job159667860948，84.96 秒）实际 1199 passed、3 failed、192 subtests，后续门禁未运行：实际组合框弹出后立即模拟第二次鼠标点击，仍停在 attention；错误来源行数据由 int 写入相等字符串后选择仍存在；既有主窗口可访问性夹具的独立诊断页 state.report=None，直接传入另一个报告后汇总为空。Qt 6.12.1 源码中弹出组合框鼠标释放受 doubleClickInterval 计时保护，QTableWidgetItem::setData 在 QVariant 值比较相等时可直接返回；这为前两种夹具问题提供机制上的解释，日志未证明具体原因。V3 仅测试：等待有界实际 Qt 双击间隔再按原严格鼠标目标/indexAt/选中验证，先将行数据置 None 并核对实际错误字符串或 bool 类型，再保留原拒绝/清选择及无启动断言；既有独立夹具在构造前设置同一实际合成 report，原汇总/语言/可访问性断言不改。没有产品、测试数量、原错误结果或实际系统操作改变；未重跑原提交，仍待正式门禁。
