@@ -50,7 +50,10 @@ from app.ui.pages.local_tcp_listener import LocalListenerPanel
 
 
 class _SmbHintLabel(QLabel):
-    """Keep the full manual SMB guidance visible at the assigned width."""
+    """Keep full wrapped guidance visible at the assigned width.
+
+    Originally used for SMB; also used for the power-configuration panel.
+    """
 
     def __init__(self) -> None:
         super().__init__("")
@@ -546,9 +549,7 @@ class ScenarioPage(QWidget):
         self._fit_bounded_panels()
 
         power = Panel()
-        self.power_config_hint = QLabel("")
-        self.power_config_hint.setWordWrap(True)
-        self.power_config_hint.setTextFormat(Qt.TextFormat.PlainText)
+        self.power_config_hint = _SmbHintLabel()
         power.body.addWidget(self.power_config_hint)
         self.btn_power_config = QPushButton("")
         self.btn_power_stop = QPushButton("")
@@ -562,9 +563,7 @@ class ScenarioPage(QWidget):
         self.btn_power_stop.clicked.connect(self.power_config_stop_requested.emit)
         self.btn_power_details.clicked.connect(self._view_power_config)
         self.btn_power_clear.clicked.connect(self.clear_power_config)
-        self.power_config_status = QLabel("")
-        self.power_config_status.setWordWrap(True)
-        self.power_config_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.power_config_status = _SmbHintLabel()
         power.body.addWidget(self.power_config_status)
         self._power_panel = power
         lay.addWidget(power, 0, Qt.AlignmentFlag.AlignLeft)

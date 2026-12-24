@@ -282,7 +282,7 @@ def test_power_shared_runner_busy_refusal_and_owner_mismatch():
 
 def test_actual_power_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,monkeypatch):
     import socket
-    from PySide6.QtCore import QPoint
+    from PySide6.QtCore import QPoint,Qt
     from PySide6.QtGui import QFont
     from PySide6.QtTest import QSignalSpy
     from PySide6.QtWidgets import QApplication,QMessageBox
@@ -358,7 +358,12 @@ def test_actual_power_main_min_window_both_locales_overflow_safe_no_probes(tmp_p
                 assert viewport.rect().contains(top), (lang,control.objectName(),top,viewport.rect())
                 assert viewport.rect().contains(bottom), (lang,control.objectName(),bottom,viewport.rect())
                 if control in (page.power_config_hint,page.power_config_status):
-                    assert control.height()>=control.heightForWidth(control.width())
+                    assert control.wordWrap()
+                    assert control.textFormat()==Qt.TextFormat.PlainText
+                    required=control.heightForWidth(control.width())
+                    assert required>0
+                    assert control.height()>=required, (lang, "hint" if control is page.power_config_hint else "status",
+                                                        control.width(),control.height(),required,control.font().pointSizeF())
             _inspect_dialog(page,"\n".join(power.display_lines(expected)))
             assert len(calls)==1
             scroll.widget().setMinimumWidth(prior);page.setFont(base_font);app.processEvents()
