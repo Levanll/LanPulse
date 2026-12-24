@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2418 条双语文案 / 1191 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2418 条双语文案 / 1195 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1191 项）
+# 全量测试（1195 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1191 项
+├── tests/                     1195 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1191 项 |
+| 单元 | `pytest tests -q` | 1195 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1026,3 +1026,7 @@ Windows 的应用/发现故障可能和特定配置文件及规则相关，而�
 
 ### DNS Client 服务状态与配置启动模式观察（#323）
 实际用户场景：[Mandiant FLARE-VM #659](https://github.com/mandiant/flare-vm/issues/659) 报告 Windows 11 上禁用 DNS Client 后 nslookup 仍能解析但应用异常，[Tailscale #21001](https://github.com/tailscale/tailscale/issues/21001) 报告系统解析路径卡顿而直接 nslookup 快，[OpenVPN #1024](https://github.com/OpenVPN/openvpn/issues/1024) 报告 VPN 中类似解析路径差异；个案不证明成因或流行程度。已有 A 样本、DNS 策略/后缀、OS 名称查询及独立 DNS 缓存清理，不等于服务状态与启动模式。参考 Microsoft [Win32_Service](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-service)、[Windows DNS 客户端解析故障](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/troubleshoot-dns-client-resolution-issues)、[DNS 客户端缓存支持策略](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/support-policy-for-dns-client-side-caching)、[Windows 系统服务说明](https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services)。场景页 DNS 详情旁仅明确点击后使用一个 5 秒限时本机 PowerShell 进程，固定 Get-CimInstance root/cimv2 Win32_Service，过滤 Name='Dnscache'，只请求 Name/State/StartMode，最多接收两条返回记录，不保证提供程序内部枚举上限。仅唯一严格 CIM 类、命名空间及实际 String Name（按固定名称序数忽略大小写）相符时解释两个独立字段：State String 文档七种服务状态及未知，StartMode String Auto/Manual/Disabled，Boot/System 仅驱动服务有效故不解释；缺失/错误类型/未知值仅该字段为未确认，零条/多条不可用，身份不符不接受任何字段。命令错误含无权限及超时不可用，闭合状态与模式枚举，不输出原始字段或其他服务、PID、路径、账户、依赖项。配置启动模式不是延迟/触发启动，运行中不证明解析正常，停止也不意味着全部解析失败；禁用可能影响依赖该服务的组件。无主动 DNS 查询、缓存读取或清理、系统设置/服务启停、提权、自动建议/修复、评分或报告持久化，不证明服务响应速度、实际应用/VPN 解析路径、故障原因或互联网可达性。可在 Windows 服务管理器核对，受管理网络咨询 IT；不要仅依据此结果改变服务或启动策略。支持明确读取、停止丢弃、陈旧所有者保护、双语详情/清除及测量换行布局。新增 7 个测试及 29 个双语键，覆盖合成 CIM 独立字段/身份、完整命令影子和 PowerShell 语法、闭合 Python 模型、双语离屏 Qt、任务拒绝/取消/关窗、真实最小窗口几何及无探测/清缓存调用；未查询真实 Windows 服务提供程序，不证明提供程序兼容性或实际 DNS 恢复。#323 V1 正式 Windows PR CI（51636291521/job159607706871，86.88 秒）及合并主分支 CI（51636752629/job159609238802，89.19 秒）均通过 1191 passed + 192 subtests、零跳过、各 2418 个双语键及所有门禁；一致性报告 8/15 为历史闭环工具覆盖，不是本版本实际系统操作。#324 首次发布元数据正式 CI（51637698831/job159612378576）在既有 `test_connection_cost.py` 的纯合成枚举投影测试中触发 15 秒 PowerShell 进程超时（rc=-1；1190 passed、1 failed、192 subtests，97.94 秒），后续门禁未运行；日志不能确定超时发生于编译还是其他执行步骤。未重跑原提交。独立 #325 仅将测试的 C# Add-Type 编译依赖改为内存 Reflection.Emit 真枚举，维持原 15 秒限时、实际包装器及原全部断言，新增枚举身份、基础类型与值往返核对；没有产品行为或测试数改变。#325 正式 Windows PR CI（51638712177/job159615759637，57.34 秒）与合并主分支 CI（51639231682/job159617523593，83.07 秒）均通过 1191 passed + 192 subtests、零跳过、各 2418 个双语键及全部门禁。这证明新测试实际通过，不证明原超时的确切原因。发布元数据在新主分支重新审核，原 #324 不作为发布依据。版本发布门禁仍须独立确认。
+
+
+### 备份会话编号碰撞保护（独立候选，待正式 CI）
+#327 V3 正式 Windows CI（51646577687/job159641889217，83.27 秒）实际为 1194 passed、1 failed、192 subtests；后续门禁未运行。仅失败于既有 `test_tcp_autotuning_rollback_rejects_malformed_ownership_and_unconfirmed_restore` 的隔离临时目录：`BackupStore.begin` 独占 mkdir 遇到已存在的同秒六位十六进制候选目录（WinError 183）。该矩阵快速创建多份真实临时会话，未模拟 UUID；短 UUID 前缀碰撞是合理可能，但日志不能确定既存目录的产生原因。现有行为安全中止，不是实际用户数据丢失或错误回滚证据；未重跑原提交。独立候选保持原时间戳及六位十六进制编号格式、原 `_manifest` 每候选路径校验及独占 mkdir；只在该 mkdir 抛出 FileExistsError 时生成新候选，最多 8 次（含首次），全部碰撞原异常上抛。其他异常、路径校验失败及后续子目录创建/会话元数据失败均不重试，不重用、覆盖或删除既有目录。备份清单、快照、排序/历史读取、回滚及确认绑定均不变；无新系统操作或凭据。新增 4 个完全隔离测试，覆盖真实临时目录碰撞/双会话完整性/加载指纹、8 次耗尽及原目录不变、非碰撞与校验异常不重试、独占创建后失败不重试或删除；既有 TCP 回滚矩阵不改。未访问真实用户备份或系统配置，仍待正式 Windows CI。

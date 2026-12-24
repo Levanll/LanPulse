@@ -29,6 +29,7 @@ from .models import BackupRecord
 
 BACKUP_ROOT_NAME = "backups"
 MANIFEST_NAME = "manifest.json"
+_SESSION_CREATE_ATTEMPTS = 8
 
 # 文件名中不允许出现的字符。Windows 上最危险的是 ':'——它会被 NTFS 解释为
 # 交替数据流分隔符（"reg:tcpip.reg" 实际指向文件 "reg" 的 ADS 流 "tcpip.reg"），
@@ -188,9 +189,18 @@ class BackupStore:
     # ---- 创建会话 ----
     def begin(self, *, kind: str, note: str = "") -> BackupSession:
         ts = time.strftime("%Y%m%d-%H%M%S", time.localtime())
-        sid = f"{ts}_{uuid.uuid4().hex[:6]}"
-        path = os.path.dirname(self._manifest(sid))
-        os.mkdir(path)
+        for attempt in range(_SESSION_CREATE_ATTEMPTS):
+            sid = f"{ts}_{uuid.uuid4().hex[:6]}"
+            path = os.path.dirname(self._manifest(sid))
+            try:
+                os.mkdir(path)
+            except FileExistsError:
+                # The candidate was not allocated by this call. Never reuse
+                # or modify it; only retry this exclusive creation step.
+                if attempt + 1 == _SESSION_CREATE_ATTEMPTS:
+                    raise
+            else:
+                break
         for sub in ("files", "reg", "state"):
             os.makedirs(os.path.join(path, sub), exist_ok=True)
         session = BackupSession(
