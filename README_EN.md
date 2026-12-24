@@ -21,17 +21,17 @@
 
 ## Understand it in 10 seconds
 
-LanPulse is a Windows network diagnostic and repair tool. It scans your machine the moment you open it, runs 14 checks, and hands you a 0-100 health score with a one-line verdict. Whatever is broken, it lists the concrete repair actions — and **system changes require confirmation and a backup before execution**.
+LanPulse is a Windows network diagnostic and repair tool. It scans your machine the moment you open it, runs 14 checks, and hands you a 0-100 health score with a one-line verdict. It lists relevant repair suggestions backed by the recorded evidence. Of 15 registered actions, persistent MTU writes and automatic restoration are paused. **Supported system changes require confirmation and a backup before execution**.
 
-Three things separate it from the usual "one-click fix my network" utilities: **it knows where on Earth it is running** (twelve built-in profiles — mainland China, Hong Kong, Macau, Taiwan, Japan, Korea, Singapore, India, Australia, North America, Europe and a catch-all — so it never judges a European connection by whether `baidu.com` resolves), **configuration backups stay local** (backups are plain text and `.reg` files you can restore by hand even if the app itself breaks), and **no telemetry** (no telemetry, no accounts, no cloud; the only optional outbound request is a version-file check, off by default).
+Three things separate it from the usual "one-click fix my network" utilities: **it knows where on Earth it is running** (twelve built-in profiles — mainland China, Hong Kong, Macau, Taiwan, Japan, Korea, Singapore, India, Australia, North America, Europe and a catch-all — so it never judges a European connection by whether `baidu.com` resolves), **configuration backups stay local** (supported settings may be reviewed and restored from records such as plain text and `.reg` files; not every record can be restored automatically), and **no telemetry** (no telemetry, no accounts, no cloud; the only optional outbound request is a version-file check, off by default).
 
 ## Why it's different
 
 | | Feature | What it actually is | Why it matters |
 |---|---|---|---|
 | 🌍 | **Region-aware by default** | Twelve profiles — mainland China, Hong Kong, Macau, Taiwan, Japan, Korea, Singapore, India, Australia, North America, Europe and a catch-all — that swap probe domains, ICMP/TCP targets, MTU probe address, recommended DNS presets, and the latency grading thresholds. Auto-detected (latency anchors → timezone → system locale), and pinnable by hand | The classic failure mode of network tools is measuring the whole world with a local ruler. Using `223.5.5.5` as a baseline and `www.baidu.com` as a resolve sample in Frankfurt will report a healthy connection as broken |
-| 🛡️ | **Back up before touching anything** | All 15 repair actions go through a single backup layer. A backup captures *the complete state needed to restore* (including mode flags like `was_dhcp`), not a diff. If **any** backup item fails, **nothing is applied at all** | A half-finished backup means half your configuration can never be restored — worse than doing nothing |
-| ↩️ | **Rollback with verification** | Backups are a `manifest.json`, raw file snapshots, `reg export` `.reg` files, and structured `state/*.json`. Rollback dispatches on `kind` through one implementation, in reverse order, and verifies sha256 first | If the app is gone and Windows reinstalled, copying `hosts.bak` back and double-clicking a `.reg` still works |
+| 🛡️ | **Back up before touching anything** | Actions that execute go through a single backup layer. A backup records the available state needed for restoration (including mode flags like `was_dhcp`), not a diff. The MTU active-only record does not establish the original persistent policy and cannot be restored automatically. If **any required** backup item fails, **nothing is applied at all** | A half-finished backup means half your configuration can never be restored — worse than doing nothing |
+| ↩️ | **Rollback with verification** | Backups are a `manifest.json`, raw file snapshots, `reg export` `.reg` files, and structured `state/*.json`. Supported items are checked by type and restoration is attempted in reverse order; unsupported records are not restored automatically | Local records remain available for manual review of supported settings |
 | 🧪 | **Dry-run mode** | "Dry run" walks the entire backup path — creates the session, backs up every item, writes the manifest — but never calls `apply()` | Confirm the backup chain actually works before you let it change anything |
 | 🔍 | **Auditable** | Every scan, repair, rollback, export, and HOSTS edit appends one JSON line to `audit.jsonl` with timestamp, action, target, result, and backup session id | "What did this thing do to my PC?" has an answer you can read, not a promise you have to trust |
 | 📴 | **Zero upload** | No telemetry, no accounts, no sync. There is no upload code path. The only network traffic is diagnostic ICMP and DNS queries | Reports contain your network configuration; they belong on your machine |
@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.46-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.46-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.47-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.47-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -60,9 +60,9 @@ It starts scanning on launch. A few seconds later you get the health score and t
 
 Click **Restart as administrator** in the bottom-left, accept the UAC prompt, open **One-click repair**, and start with **Dry run**.
 
-### 4. When something goes wrong
+### 4. Attempt restoration of supported settings
 
-**Backup & rollback** → pick a session → **Restore to the state at xx-xx xx:xx**.
+**Backup & rollback** → pick a session → attempt restoration of supported items. Active MTU values are records only, not automatically restored.
 
 ### Requirements
 
@@ -89,7 +89,7 @@ Click **Restart as administrator** in the bottom-left, accept the UAC prompt, op
 | One-click fix · per-item selection and dry run | Backups & rollback · sessions and contents |
 |---|---|
 | ![One-click fix](docs/images/screenshot-repair-en.png) | ![Backups & rollback](docs/images/screenshot-backup-en.png) |
-| *Each item shows before → after; high-risk items start unchecked* | *Every backed-up item is visible; restore in one click* |
+| *Each item shows before → after; high-risk items start unchecked* | *Every backed-up item is visible; restoration can be attempted for supported items* |
 
 | Diagnostics · all 14 checks with raw evidence | Reports & logs · three formats plus the audit trail |
 |---|---|
@@ -103,12 +103,12 @@ Click **Restart as administrator** in the bottom-left, accept the UAC prompt, op
 
 ## At a glance
 
-**14 checks · 7 scenarios · 9 root-cause rules · 15 repair actions**
+**14 checks · 7 scenarios · 9 root-cause rules · 15 registered actions (persistent MTU writes and automatic restoration paused)**
 
 - **Symptom-first entry**: pick “slow internet”, not “check DNS” — only relevant checks run
 - **Root cause analysis**: collapses several anomalies into 1-3 findings with confidence, evidence chain, and what was already ruled out
 - **Three deep checks**: layered web timing (which stage stalls), DNS tampering comparison, latency under load
-- **Reversible repairs**: every change is backed up first as plain text and \.reg\ files, restorable even if the app itself breaks
+- **Backup and review**: supported repairs are backed up first; restoration can be attempted for supported settings, but not every change is reversible
 - **Region-aware**: twelve probe sets and threshold profiles
 - **Bilingual**: switch at runtime; missing strings surface explicitly instead of silently falling back
 - **Auditable**: \udit.jsonl\ records every system change
@@ -124,7 +124,7 @@ Windows' built-in troubleshooter only performs generic steps: reset the adapter,
 | DNS sanity | Not checked | Requires knowing what to test and how latency looks | Real resolve timing, graded, with vendor identification (Alibaba/Tencent/Google…) |
 | HOSTS hijacking | Not checked | Manually open `C:\Windows\System32\drivers\etc\hosts` | Parsed line by line, graded: normal / blocked / suspected hijack |
 | Seeing changes first | — | Remember it yourself | `before → after` read live for every item, plus dry run |
-| Undoing a bad change | System Restore (if enabled) | Reconstruct from memory | One-click rollback to the pre-session state |
+| Undoing a bad change | System Restore (if enabled) | Reconstruct from memory | Review local backups and attempt restoration of supported items |
 | Knowing what changed | Nothing | Nothing | `audit.jsonl`, one line per action |
 | Being in Europe | — | Research which targets to test | Switches to the `global` profile automatically |
 
@@ -237,7 +237,7 @@ Anomalies not covered by any rule are listed separately, never force-fitted to a
 
 Every unit is wrapped by `run_check()`, which handles timing and isolation. A crashing unit becomes a `SKIP` result with the original exception recorded in the report — **it never fails the whole scan**.
 
-### Repairing · 15 atomic actions
+### Repairing · 15 atomic actions (registered; persistent MTU writes paused)
 
 | Action ID | What it does | Risk | On by default |
 |---|---|---|---|
@@ -253,7 +253,7 @@ Every unit is wrapped by `run_check()`, which handles timing and isolation. A cr
 | `proxy.restore_auto` | Disable the WinINET manual proxy while keeping its address, auto-detection and WinHTTP settings | Low | Not recommended automatically |
 | `adapter.renew_dhcp` | Renew DHCP (**interrupts connectivity and may change the IP address**) | **High** | ⬜ |
 | `adapter.reset_stack` | Reset Winsock and the TCP/IP stack (**needs reboot**) | **High** | ⬜ |
-| `mtu.optimize` | Persistent adapter MTU change (advanced compatibility, not automatically recommended; requires `target_mtu`) | Medium | ✅ |
+| `mtu.optimize` | Persistent adapter MTU change (advanced parameters retained; writes paused; requires `target_mtu`) | Medium | Record only; no automatic restore |
 | `firewall.ensure_enabled` | Re-enable Windows Firewall | Medium | ✅ |
 | `netbios.disable_public` | Persistently disable NetBIOS over TCP/IP (advanced compatibility; may disrupt legacy names, sharing and printers) | Medium | Not recommended automatically |
 
@@ -272,7 +272,7 @@ begin()           create the backup session directory
   ↓
 backup() × N      back up each item; any failure → abort, nothing is applied
   ↓
-store.save()      persist the manifest (rollback works even after a crash)
+store.save()      persist the manifest for later local review and attempted restoration of supported items
   ↓
 apply() × N       a failing action is marked FAILED, the rest continue (actions are independent)
   ↓
@@ -293,7 +293,7 @@ report partial=True  if anything failed, say "roll back this session"
 2. **Conflict removal** — `dns.set_public` and `dns.restore_dhcp` are mutually exclusive; the first one wins
 3. **Parameter validation** — a missing or out-of-range `target_mtu` raises `ValueError` **at planning time**; no clamping, no silent fallback
 
-Point 3 is deliberate: guessing an MTU creates a PMTU black hole (names resolve, pages never load), which is worse than leaving it alone. The selected adapter configuration and a one-destination IPv4 DF sample are separate observations. A difference is informational, not evidence the selected adapter is faulty, and no persistent MTU change is suggested from an unbound sample. The action remains available for advanced parameterized compatibility and backup/rollback.
+Point 3 is deliberate: guessing an MTU creates a PMTU black hole (names resolve, pages never load), which is worse than leaving it alone. The selected adapter configuration and a one-destination IPv4 DF sample are separate observations. A difference is informational, not evidence the selected adapter is faulty, and no persistent MTU change is suggested from an unbound sample. Explicit parameter validation remains compatible, but persistent MTU writes and automatic rollback are paused: the active MTU record does not establish the original persistent policy. Old records remain visible, and other restorable items in mixed backups are unaffected.
 
 ### Cross-region · twelve profiles
 
@@ -429,7 +429,7 @@ Worth knowing about:
 | Packaging | PyInstaller 6.22, **one-directory mode** | One-file mode re-extracts the Qt runtime on every launch (3-6 s cold start) and triggers more AV false positives; one-directory starts in under 1.5 s |
 | Installer | Inno Setup 6 | Simple scripts, an official Simplified Chinese language file, and both artifacts come from the same spec |
 | System layer | `netsh` / `ipconfig` / `route` / `reg` / WMI-CIM / `winreg` / `dnsapi!DnsQuery_W` / `wininet` | All native, no third-party drivers or services, widest compatibility |
-| Data formats | JSON (reports, backup manifests), `.reg` (registry backups), HTML (visual report) | No database; everything readable in Notepad and restorable by hand |
+| Data formats | JSON (reports, backup manifests), `.reg` (registry backups), HTML (visual report) | No database; records are readable in Notepad. Only supported records can be used to attempt manual restoration |
 | Tests | pytest (pure logic; no GUI, no real system changes) | The suite runs in CI without opening a window or needing admin rights |
 
 **Zero runtime dependencies.** Development and packaging need exactly three extra packages — `PySide6`, `PyInstaller`, `pytest` (see [CONTRIBUTING.md](CONTRIBUTING.md)). The application itself uses only the standard library plus PySide6.

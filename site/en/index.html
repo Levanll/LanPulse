@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>LanPulse — Windows network checkup &amp; one-click repair</title>
-<meta name="description" content="LanPulse is a Windows network diagnostics and repair tool for ordinary users: 14 checks, 7 scenarios, 9 root-cause rules, 15 repair actions, 12 region profiles. Runs entirely on your machine, uploads nothing.">
+<meta name="description" content="LanPulse is a Windows network diagnostics and repair tool for ordinary users: 14 checks, 7 scenarios, 9 root-cause rules, 15 registered actions (persistent MTU writes and automatic restoration paused), 12 region profiles. Runs entirely on your machine, uploads nothing.">
 <meta property="og:title" content="LanPulse — Windows network checkup &amp; one-click repair">
-<meta property="og:description" content="Back up before changing settings. Runs entirely on your machine.">
+<meta property="og:description" content="Back up supported repairs before changes; attempt restoration where supported. Persistent MTU writes and automatic restoration are paused. Runs entirely on your machine.">
 <meta property="og:type" content="website">
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../style.css">
@@ -39,18 +39,19 @@
       <p class="lead">
         Not another "one-click fix" black box. LanPulse runs all 14 checks first,
         turns them into a verdict backed by an evidence chain, and only then lets
-        you decide whether to repair — <b>configuration changes require confirmation and a backup</b>.
+        you decide whether to apply supported repairs — <b>configuration changes require confirmation and a backup</b>.
+        Of 15 registered actions, persistent MTU writes and automatic restoration are paused.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.46/LanPulse-1.7.46-Setup.exe">
+        <a class="btn btn-primary" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.47/LanPulse-1.7.47-Setup.exe">
           Download installer<span class="btn-sub">Windows 10 / 11 · 64-bit</span>
         </a>
-        <a class="btn btn-ghost" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.46/LanPulse-1.7.46-win64-portable.zip">
+        <a class="btn btn-ghost" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.47/LanPulse-1.7.47-win64-portable.zip">
           Portable build<span class="btn-sub">Unzip and run without installing</span>
         </a>
       </div>
       <p class="hero-note">
-        Current version <b>v1.7.46</b> · MIT licensed ·
+        Current version <b>v1.7.47</b> · MIT licensed ·
         <a href="https://github.com/Levanll/LanPulse">View source</a>
       </p>
     </div>
@@ -65,17 +66,16 @@
         <article class="card">
           <h3>Back up first</h3>
           <p>
-            Every write is preceded by a mandatory backup. <b>If any backup fails,
-            the whole round is aborted and nothing is changed</b> — you never end up
-            half-modified with no way back.
+            Supported repairs require their backups first. <b>If any required backup fails,
+            the whole round is aborted and nothing is changed</b>.
+            A backup does not mean every item can be restored.
           </p>
         </article>
         <article class="card">
-          <h3>Local rollback</h3>
+          <h3>Rollback where supported</h3>
           <p>
-            Backups are plain text and <code>.reg</code> files, so
-            <b>you can restore by hand even if the app itself breaks</b>.
-            Rollback does not depend on the program still running.
+            Keep local backups and attempt restoration of supported settings.
+            Older registry backups without checksums require review; active MTU values are records only, not automatically restored.
           </p>
         </article>
         <article class="card">
@@ -239,7 +239,7 @@
       <div class="note-box warn install-verification">
         <h3>Verify the download before running or extracting it</h3>
         <p>
-          Download <a class="checksum-link" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.46/SHA256SUMS.txt">SHA256SUMS.txt for this release</a>.
+          Download <a class="checksum-link" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.47/SHA256SUMS.txt">SHA256SUMS.txt for this release</a>.
           Open PowerShell in your download folder and run <code>Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"</code>,
           replacing the name with the downloaded EXE or ZIP name. Compare the result with the line
           for that file. Do not use the download if the checksum is missing or does not match.
@@ -256,20 +256,20 @@
         <div class="install-col">
           <h3>Installer (recommended)</h3>
           <ol class="steps">
-            <li>Download <code>LanPulse-1.7.46-Setup.exe</code></li>
+            <li>Download <code>LanPulse-1.7.47-Setup.exe</code></li>
             <li>Run it and follow the wizard</li>
             <li>Launch from the Start menu</li>
           </ol>
-          <a class="btn btn-primary btn-sm" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.46/LanPulse-1.7.46-Setup.exe">Download installer</a>
+          <a class="btn btn-primary btn-sm" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.47/LanPulse-1.7.47-Setup.exe">Download installer</a>
         </div>
         <div class="install-col">
           <h3>Portable build</h3>
           <ol class="steps">
-            <li>Download <code>LanPulse-1.7.46-win64-portable.zip</code></li>
+            <li>Download <code>LanPulse-1.7.47-win64-portable.zip</code></li>
             <li>Unzip anywhere</li>
             <li>Run <code>LanPulse.exe</code></li>
           </ol>
-          <a class="btn btn-ghost btn-sm" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.46/LanPulse-1.7.46-win64-portable.zip">Download portable</a>
+          <a class="btn btn-ghost btn-sm" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.47/LanPulse-1.7.47-win64-portable.zip">Download portable</a>
         </div>
       </div>
 
@@ -291,9 +291,9 @@
 
         <dt>Are the repairs safe?</dt>
         <dd>
-          Cache flushes and DHCP renewals cannot reproduce the original state. Older registry backups
+          Supported repairs are backed up first. Cache flushes and DHCP renewals cannot reproduce the original state. Persistent MTU writes and automatic restoration are paused; old records remain visible. Older registry backups
           without checksums require manual review. Stack resets need a restart to take effect, and
-          <b>their rollback is only valid before restarting</b> — those are labelled in
+          <b>rollback can only be attempted before restarting</b> — those are labelled in
           the UI and are unchecked by default.
         </dd>
 
@@ -344,7 +344,7 @@
       </div>
     </div>
     <p class="footer-note">
-      LanPulse v1.7.46 · Screenshots use synthetic data and contain nothing from any real machine.
+      LanPulse v1.7.47 · Screenshots use synthetic data and contain nothing from any real machine.
     </p>
   </div>
 </footer>
