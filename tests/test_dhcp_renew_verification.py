@@ -9,6 +9,7 @@ from core.backup import BackupStore
 from core.models import ActionState, ActionResult
 from core.repair import adapter_actions as aa, engine as E
 
+_COLLECT_ADAPTERS_PROJECTION = pw.collect_adapters  # real projection; mocked PS provider only
 ID = "adapter.renew_dhcp"
 GUID = "{01234567-89AB-CDEF-0123-456789ABCDEF}"
 OTHER = "{FEDCBA98-7654-3210-FEDC-BA9876543210}"
@@ -17,11 +18,13 @@ OTHER = "{FEDCBA98-7654-3210-FEDC-BA9876543210}"
 def adapter(ip="192.168.1.70", state="preferred", guid=GUID, name="EXAMPLE Ethernet"):
     return pw.AdapterInfo(name=name, description="Ethernet", status="Up",
                           if_index=17, interface_guid=guid, ipv4=[] if ip is None else [ip],
-                          dhcp=True, ipv4_primary_address_state=state)
+                          dhcp=True, ipv4_dhcp_enabled=True,
+                          dhcp_renew_identity_valid=True, ipv4_primary_address_state=state)
 
 
 def context(primary=None):
-    c = SimpleNamespace(primary=primary or adapter(), _cache={}, refresh_adapters=Mock())
+    primary = primary or adapter()
+    c = SimpleNamespace(primary=primary, adapters=[primary], _cache={}, refresh_adapters=Mock())
     aa.remember_target_guid(c, ID, GUID)
     return c
 
@@ -107,7 +110,9 @@ def test_engine_renew_exact_commands_single_verify_and_original_backup(tmp_path,
     original=adapter("192.168.1.70","preferred")
     early=adapter("192.168.1.71",early_state)
     final=adapter("192.168.1.71",final_state,name="RENAMED")
-    collect=Mock(side_effect=[[original],[early],[final]])
+    released = adapter(None, None)
+    released.dhcp = False
+    collect=Mock(side_effect=[[original],[released],[early],[final]])
     commands=Mock(side_effect=[(release_rc,"synthetic"),(0,"synthetic")])
     pause=Mock()
     monkeypatch.setattr(pw,"collect_adapters",collect)
@@ -126,7 +131,7 @@ def test_engine_renew_exact_commands_single_verify_and_original_backup(tmp_path,
     assert "网络已恢复" not in result.message and "network is back" not in result.message
     assert commands.call_args_list==[call(["ipconfig","/release",original.name],timeout=30.0),call(["ipconfig","/renew",original.name],timeout=60.0)]
     pause.assert_called_once_with(1.0)
-    assert collect.call_count==3
+    assert collect.call_count==4
     item,=store.load(report.session_id).items
     assert item.kind=="dhcp" and item.payload["ipv4"]==["192.168.1.70"]
     assert item.payload["interface_guid"]==GUID
@@ -136,14 +141,16 @@ def test_engine_renew_exact_commands_single_verify_and_original_backup(tmp_path,
 
 
 @pytest.mark.parametrize("renew_rc,early,expected_collections,key",[
-    (5,None,1,None),
-    (0,None,2,None),
-    (0,adapter(None),2,"msg.renew_no_ip"),
-    (0,adapter("169.254.1.7"),2,"msg.renew_apipa"),
+    (5,None,2,None),
+    (0,None,3,None),
+    (0,adapter(None),3,"msg.renew_no_ip"),
+    (0,adapter("169.254.1.7"),3,"msg.renew_apipa"),
 ])
 def test_existing_early_failure_does_not_retry(tmp_path,monkeypatch,no_native,renew_rc,early,expected_collections,key):
     original=adapter()
-    collect=Mock(side_effect=[[original],[] if early is None else [early]])
+    released = adapter(None, None)
+    released.dhcp = False
+    collect=Mock(side_effect=[[original],[released],[] if early is None else [early]])
     commands=Mock(side_effect=[(0,"synthetic"),(renew_rc,"synthetic")])
     pause=Mock()
     monkeypatch.setattr(pw,"collect_adapters",collect)
@@ -160,6 +167,285 @@ def test_existing_early_failure_does_not_retry(tmp_path,monkeypatch,no_native,re
     pause.assert_called_once_with(1.0)
     assert collect.call_count==expected_collections
     assert report.rollback_hint==i18n.t("msg.renew.receipt",session=report.session_id)
+    no_native.assert_not_called()
+
+
+def test_renew_identity_eligibility_is_strict_without_trusting_normalization(monkeypatch, no_native):
+    from core.dhcp_suggestions import (can_suggest_ipv4_renew, dhcp_target_identity,
+                                       safe_dhcp_alias, resolve_dhcp_target)
+
+    valid = adapter(name="示例 Ethernet 2")
+    target = dhcp_target_identity(valid)
+    assert target == (GUID.strip("{}").lower(), 17, valid.name)
+    assert can_suggest_ipv4_renew(valid)
+    assert resolve_dhcp_target([valid], target, require_origin=True) is valid
+    assert "dhcp_renew_identity_valid" not in valid.to_dict()
+    assert not can_suggest_ipv4_renew(valid.to_dict())
+    # Only a scope-local qualification may restore suggestion provenance;
+    # missing or non-boolean historical evidence never authorizes it.
+    saved = dict(valid.to_dict(), dhcp_renew_qualified=True)
+    assert can_suggest_ipv4_renew(saved)
+    del saved["ipv4_dhcp_enabled"]
+    assert not can_suggest_ipv4_renew(saved)
+    for alias in ("", " Ethernet", "Ethernet ", "LAN*", "LAN?", 'LAN"', "-LAN",
+                  "/LAN", "LAN\\\\X", "LAN\tX", "LAN\x85X", "LAN\u2028X",
+                  "LAN\u202eX", "A"*257, None, 17):
+        assert not safe_dhcp_alias(alias)
+    for key, value in (("ipv4_dhcp_enabled", None), ("ipv4_dhcp_enabled", False),
+                       ("ipv4_dhcp_enabled", 1), ("dhcp", False), ("dhcp", None),
+                       ("status", "Disconnected"), ("is_virtual", True),
+                       ("dhcp_renew_identity_valid", False), ("if_index", True),
+                       ("if_index", "17"), ("if_index", 0), ("interface_guid", "guid"),
+                       ("interface_guid", "00000000-0000-0000-0000-000000000000"),
+                       ("interface_guid", GUID + " ")):
+        candidate = adapter()
+        setattr(candidate, key, value)
+        assert not can_suggest_ipv4_renew(candidate)
+    # Actual collector projection: normalized alias/index must not qualify.
+    raw = {"Name": "EXAMPLE Ethernet", "Status": "Up", "ifIndex": 17,
+           "InterfaceGuid": GUID, "IPv4Dhcp": "Enabled",
+           "Ips": [{"IPAddress": "192.168.1.70", "PrefixLength": 24, "PrefixOrigin": 3}]}
+    for changes in ({}, {"Name": " EXAMPLE Ethernet "}, {"ifIndex": "17"},
+                    {"ifIndex": True}, {"InterfaceGuid": GUID + " "}):
+        fake = Mock(return_value=[dict(raw, **changes)])
+        monkeypatch.setattr(pw, "run_ps_json", fake)
+        current, = _COLLECT_ADAPTERS_PROJECTION()
+        assert current.dhcp_renew_identity_valid is (not changes)
+        assert can_suggest_ipv4_renew(current) is (not changes)
+        assert "dhcp_renew_identity_valid" not in current.to_dict()
+        fake.assert_called_once_with(pw._ADAPTER_PS, timeout=40, require_output=True)
+
+    # Actual live projection -> independent check evidence -> JSON -> analysis.
+    # Synthetic APIPA + origin only exercises the pre-existing origin gate;
+    # it does not claim that Windows normally labels APIPA origin as DHCP.
+    import json
+    from core.checks.adapter_check import AdapterCheck
+    from core.checks.ip_check import IpConfigCheck
+    from core.models import CheckResult, DiagnosticReport
+    from core.rootcause import analyze, suggested_repair_actions
+
+    apipa = dict(raw, Ips=[{"IPAddress": "169.254.1.5", "PrefixLength": 16,
+                            "PrefixOrigin": 3, "AddressState": 4, "InterfaceIndex": 17}])
+
+    def project(rows):
+        monkeypatch.setattr(pw, "run_ps_json", Mock(return_value=rows))
+        return _COLLECT_ADAPTERS_PROJECTION()
+
+    def saved_result(check, primary, rows):
+        r = check.run(SimpleNamespace(primary=primary, adapters=rows, allow_probe=False))
+        return CheckResult.from_dict(json.loads(json.dumps(r.to_dict())))
+
+    good, = project([apipa])
+    ip = saved_result(IpConfigCheck(), good, [good])
+    link = saved_result(AdapterCheck(), good, [good])
+    assert ip.evidence["primary"]["dhcp_renew_qualified"] is True
+    assert link.evidence["primary"]["dhcp_renew_qualified"] is True
+    assert ip.action_ids == link.action_ids == [ID]
+    assert suggested_repair_actions(DiagnosticReport(results=[ip, link])) == [ID]
+    for changes in ({"Name": raw["Name"]+" "}, {"ifIndex": "17"},
+                    {"InterfaceGuid": GUID+" "}):
+        bad, = project([dict(apipa, **changes)])
+        rejected = saved_result(AdapterCheck(), bad, [bad])
+        assert dhcp_target_identity(bad) == dhcp_target_identity(good)
+        assert rejected.evidence["primary"]["dhcp_renew_qualified"] is False
+        assert rejected.action_ids == []
+        assert not can_suggest_ipv4_renew(rejected.evidence["primary"])
+        rejected.action_ids = [ID]  # stale suggestion cannot bypass provenance
+        pair = [ip, rejected]
+        assert analyze(pair).actions() == []
+        assert suggested_repair_actions(DiagnosticReport(results=pair)) == []
+
+    # Do not mistake a normalized duplicate for an unrelated adapter.
+    duplicate_rows = project([apipa, dict(apipa, InterfaceGuid=GUID+" ")])
+    for check in (IpConfigCheck(), AdapterCheck()):
+        rejected = saved_result(check, duplicate_rows[0], duplicate_rows)
+        assert rejected.evidence["primary"]["dhcp_renew_qualified"] is False
+        assert rejected.action_ids == []
+
+    # Preserve the old narrow no-address path only with existing DHCP
+    # origin evidence + explicit mode; adapter check need not offer its own
+    # APIPA action when there is no address to report.
+    missing = adapter(None, None)
+    missing.gateway = "192.168.1.1"
+    no_ip = saved_result(IpConfigCheck(), missing, [missing])
+    link = saved_result(AdapterCheck(), missing, [missing])
+    assert no_ip.action_ids == [ID] and link.action_ids == []
+    assert no_ip.evidence["primary"]["dhcp_renew_qualified"] is True
+    assert link.evidence["primary"]["dhcp_renew_qualified"] is True
+    assert suggested_repair_actions(DiagnosticReport(results=[no_ip, link])) == [ID]
+    missing.dhcp = False
+    assert saved_result(IpConfigCheck(), missing, [missing]).action_ids == []
+    no_native.assert_not_called()
+
+
+def test_unbound_or_stale_renew_plan_has_no_backup_or_command_side_effect(tmp_path, no_native):
+    original = adapter()
+    c = context(original)
+    store = BackupStore(str(tmp_path/"bk"))
+    store.begin = Mock(wraps=store.begin)
+    eng = E.RepairEngine(store=store)
+    with pytest.raises(ValueError):
+        aa.AdapterRenewDhcpAction().apply(c)
+    # Unbound plan must not even read a lazy context primary.
+    read = Mock(side_effect=AssertionError("unexpected primary read"))
+    class Unreadable:
+        @property
+        def primary(self):
+            return read()
+    report = eng.execute(E.RepairPlan(action_ids=[ID]), Unreadable())
+    read.assert_not_called()
+    assert report.aborted and not report.results and not report.session_id
+    assert report.rollback_hint == i18n.t("repair.dhcp.no_change")
+    store.begin.assert_not_called()
+    plan = eng.plan([ID], c)
+    assert plan.action_ids == [ID] and plan.dhcp_target is not None
+    assert "dhcp_target" not in plan.to_dict() and plan.to_dict()["params"] == {}
+    other = adapter(guid=OTHER, name="OTHER")
+    c.primary, c.adapters = other, [other]
+    report = eng.execute(plan, c)
+    assert report.aborted and not report.results and not report.session_id
+    store.begin.assert_not_called()
+    # Manual snapshot remains a receipt, never an execution preparation.
+    manual = BackupStore(str(tmp_path/"manual"))
+    session = manual.begin(kind="manual")
+    action = aa.AdapterRenewDhcpAction()
+    action.backup(manual, session, context(original))
+    assert manual.load(session.session_id).items[0].kind == "dhcp"
+    with pytest.raises(ValueError):
+        action.apply(context(original))
+    # A manually prepared in-memory action consumes its binding even when
+    # the fresh pre-release inventory read fails; no implicit retry.
+    prepared = aa.AdapterRenewDhcpAction()
+    prepared.bind_plan_target(plan.dhcp_target)
+    prepared.backup(manual, manual.begin(kind="repair"), context(original))
+    with pytest.raises(ValueError):
+        prepared.apply(context(original))
+    no_native.assert_called_once_with()
+    no_native.reset_mock()
+    with pytest.raises(ValueError):
+        prepared.apply(context(original))
+    no_native.assert_not_called()
+
+
+def test_renew_plan_refresh_rejects_changed_target_before_capture(tmp_path, no_native):
+    original = adapter()
+    c = context(original)
+    store = BackupStore(str(tmp_path/"bk"))
+    store.capture_state = Mock(wraps=store.capture_state)
+    eng = E.RepairEngine(store=store)
+    plan = eng.plan([ID], c)
+
+    def drift():
+        other = adapter(guid=OTHER, name="OTHER")
+        c.primary, c.adapters = other, [other]
+
+    c.refresh_adapters.side_effect = drift
+    report = eng.execute(plan, c)
+    assert report.aborted and not report.results
+    store.capture_state.assert_not_called()
+    no_native.assert_not_called()
+
+
+def test_renew_fresh_pre_release_ownership_stops_before_first_command(tmp_path, monkeypatch, no_native):
+    original = adapter()
+    c = context(original)
+    ambiguous_guid = adapter(name="OTHER", guid=GUID.strip("{}").lower())
+    ambiguous_guid.if_index = 18
+    ambiguous_index = adapter(guid=OTHER, name="OTHER")
+    ambiguous_alias = adapter(guid=OTHER, name=original.name.lower())
+    ambiguous_alias.if_index = 18
+    moved = adapter(name="RENAMED")
+    changed_index = adapter()
+    changed_index.if_index = 19
+    disabled = adapter()
+    disabled.ipv4_dhcp_enabled = False
+    unknown = adapter()
+    unknown.ipv4_dhcp_enabled = None
+    invalid_raw = adapter()
+    invalid_raw.dhcp_renew_identity_valid = False
+    for n, rows in enumerate(([], [original, ambiguous_guid], [original, ambiguous_index],
+                              [original, ambiguous_alias], [moved], [changed_index],
+                              [disabled], [unknown], [invalid_raw])):
+        collect = Mock(return_value=rows)
+        monkeypatch.setattr(pw, "collect_adapters", collect)
+        store = BackupStore(str(tmp_path/f"bk{n}"))
+        eng = E.RepairEngine(store=store)
+        report = eng.execute(eng.plan([ID],c), c)
+        result, = report.results
+        assert result.state is ActionState.FAILED and not result.verified and report.partial
+        assert i18n.t("repair.dhcp.target_unconfirmed") in result.error
+        collect.assert_called_once_with()
+        item, = store.load(report.session_id).items
+        assert item.payload["interface_guid"] == GUID and item.action_id == ID
+        no_native.assert_not_called()
+
+
+def test_renew_post_release_drift_never_targets_replacement_or_retries(tmp_path, monkeypatch, no_native):
+    original = adapter()
+    c = context(original)
+    renamed = adapter(None, None, name="PRIVATE-RENAMED")
+    replaced = adapter(None, None, guid=OTHER)
+    duplicate = adapter(None, None, guid=OTHER, name=original.name.lower())
+    duplicate.if_index = 18
+    released = adapter(None, None)
+    released.dhcp = False
+    unknown = adapter(None, None)
+    unknown.ipv4_dhcp_enabled = None
+    disabled = adapter(None, None)
+    disabled.ipv4_dhcp_enabled = False
+    disconnected = adapter(None, None)
+    disconnected.status = "Disconnected"
+    cases = ([], [renamed], [replaced], [released, duplicate], [unknown], [disabled],
+             [disconnected], RuntimeError("PRIVATE-ERROR"))
+    for n, after in enumerate(cases):
+        collect = Mock(side_effect=[[original], after])
+        commands = Mock(return_value=(0 if n%2 == 0 else 5, "synthetic"))
+        pause = Mock()
+        monkeypatch.setattr(pw, "collect_adapters", collect)
+        monkeypatch.setattr(pw, "run_cmd", commands)
+        monkeypatch.setattr(aa.time, "sleep", pause)
+        store = BackupStore(str(tmp_path/f"post{n}"))
+        eng = E.RepairEngine(store=store)
+        report = eng.execute(eng.plan([ID], c), c)
+        result, = report.results
+        assert result.state is ActionState.FAILED and result.verified is False and report.partial
+        assert result.message == result.error == i18n.t("repair.dhcp.post_release_stop")
+        assert "PRIVATE" not in str(result.to_dict())
+        commands.assert_called_once_with(["ipconfig", "/release", original.name], timeout=30.0)
+        pause.assert_called_once_with(1.0)
+        assert collect.call_count == 2
+        item, = store.load(report.session_id).items
+        assert item.payload["interface_guid"] == GUID
+        assert item.payload["alias"] == original.name and item.kind == "dhcp"
+        assert report.rollback_hint == i18n.t("msg.renew.receipt", session=report.session_id)
+    no_native.assert_not_called()
+
+
+def test_renew_preferred_address_does_not_confirm_unknown_or_disabled_dhcp_mode(monkeypatch, no_native):
+    c = context()
+    for mode in (False, None, 1):
+        latest = adapter("192.168.1.70", "preferred")
+        latest.ipv4_dhcp_enabled = mode
+        collect = Mock(return_value=[latest])
+        monkeypatch.setattr(pw, "collect_adapters", collect)
+        assert aa.AdapterRenewDhcpAction().verify(c) == (False, i18n.t("repair.dhcp.verify_mode_unconfirmed"))
+        collect.assert_called_once_with()
+    # Real projection with mocked provider, preserving duplicate rows even
+    # when one raw GUID was padded and normalized to the valid GUID.
+    raw = {"Name": "EXAMPLE Ethernet", "Status": "Up", "ifIndex": 17,
+           "InterfaceGuid": GUID, "IPv4Dhcp": "Enabled",
+           "Ips": [{"IPAddress": "192.168.1.70", "PrefixLength": 24,
+                    "PrefixOrigin": 3, "AddressState": 4, "InterfaceIndex": 17}]}
+    padded = dict(raw, InterfaceGuid=GUID+" ", Name="PADDED-ALIAS")
+    monkeypatch.setattr(pw, "collect_adapters", _COLLECT_ADAPTERS_PROJECTION)
+    for rows, valid in (([raw], True), ([padded], False), ([raw, padded], False)):
+        provider = Mock(return_value=rows)
+        monkeypatch.setattr(pw, "run_ps_json", provider)
+        checked, message = aa.AdapterRenewDhcpAction().verify(c)
+        assert checked is valid
+        assert message == (i18n.t("msg.verify_ip_ok", name=raw["Name"], ip="192.168.1.70")
+                           if valid else i18n.t("msg.verify_no_adapter"))
+        provider.assert_called_once_with(pw._ADAPTER_PS, timeout=40, require_output=True)
     no_native.assert_not_called()
 
 
@@ -231,7 +517,9 @@ def test_mixed_dns_flush_and_dhcp_receipt(tmp_path,monkeypatch,no_native,passed)
     original=adapter("192.168.1.70")
     early=adapter("192.168.1.71","tentative")
     final=adapter("192.168.1.71","preferred" if passed else "tentative")
-    collect=Mock(side_effect=[[original],[early],[final]])
+    released = adapter(None, None)
+    released.dhcp = False
+    collect=Mock(side_effect=[[original],[released],[early],[final]])
     commands=Mock(return_value=(0,"synthetic"))
     pause=Mock()
     monkeypatch.setattr(pw,"collect_adapters",collect)
@@ -245,7 +533,7 @@ def test_mixed_dns_flush_and_dhcp_receipt(tmp_path,monkeypatch,no_native,passed)
     caveat=i18n.t("msg.renew.mixed_caveat")
     assert report.rollback_hint.count(caveat)==1
     assert "\n".join(E.repair_summary_lines(report)).count(caveat)==1
-    assert collect.call_count==3
+    assert collect.call_count==4
     assert sorted(commands.call_args_list,key=str)==sorted([
         call(["ipconfig","/flushdns"],timeout=15),
         call(["ipconfig","/release",original.name],timeout=30.0),

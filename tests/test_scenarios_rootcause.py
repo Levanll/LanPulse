@@ -76,6 +76,7 @@ class TestRootCause:
         from core.rootcause import suggested_repair_actions
 
         eligible = {"name": "LAN", "status": "Up", "dhcp": True, "is_virtual": False,
+                    "if_index": 17, "ipv4_dhcp_enabled": True, "dhcp_renew_qualified": True,
                     "interface_guid": "{00000000-0000-0000-0000-000000000001}"}
         results = [
             _r("ip", Severity.CRITICAL, "拿到 169.254.13.83",
@@ -91,10 +92,24 @@ class TestRootCause:
         assert suggested_repair_actions(DiagnosticReport(results=results[:1])) == ["adapter.renew_dhcp"]
         assert suggested_repair_actions(DiagnosticReport(results=results)) == ["adapter.renew_dhcp"]
 
+        # A present peer may carry the same normalized identity even though
+        # its own collector evidence was invalid. Only explicit local scope
+        # qualification makes the normalized Mapping eligible.
+        for flag in (False, None, 1):
+            results[1].evidence["primary"] = dict(eligible, dhcp_renew_qualified=flag)
+            assert [(c.rule_id, c.action_ids) for c in analyze(results).root_causes] == [("ipv4_link_local", [])]
+            assert suggested_repair_actions(DiagnosticReport(results=results)) == []
+        old = eligible.copy()
+        del old["dhcp_renew_qualified"]
+        results[1].evidence["primary"] = old
+        assert [(c.rule_id, c.action_ids) for c in analyze(results).root_causes] == [("ipv4_link_local", [])]
+        assert suggested_repair_actions(DiagnosticReport(results=results)) == []
+
         # Old or contradictory saved evidence must not revive a renewal recommendation.
         for other in (None, dict(eligible, dhcp=False), dict(eligible, is_virtual=True),
-                      dict(eligible, ipv4_dhcp_enabled=False),
-                      dict(eligible, name="Different target"), dict(eligible, interface_guid="different-id")):
+                      dict(eligible, ipv4_dhcp_enabled=False), dict(eligible, ipv4_dhcp_enabled=None),
+                      dict(eligible, if_index=18), dict(eligible, name="Different target"),
+                      dict(eligible, interface_guid="different-id")):
             results[1].evidence["primary"] = other
             analysis = analyze(results)
             assert [(c.rule_id, c.action_ids) for c in analysis.root_causes] == [("ipv4_link_local", [])]

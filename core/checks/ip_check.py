@@ -14,7 +14,7 @@ import ipaddress
 
 from ..context import DiagnosticContext
 from ..i18n import t
-from ..dhcp_suggestions import can_suggest_ipv4_renew
+from ..dhcp_suggestions import qualify_dhcp_renew
 from ..i18n_args import resolve_args as _resolve_args
 from ..models import CheckResult, Metric, Severity
 from ._secondary_ipv4 import secondary_ipv4_metrics
@@ -83,7 +83,7 @@ class IpConfigCheck:
 
         ip = primary.primary_ipv4
         prefix = primary.prefix_len
-        can_renew = can_suggest_ipv4_renew(primary)
+        can_renew = qualify_dhcp_renew(primary, adapters)
         metrics.append(Metric("metric.current_adapter", primary.name, primary.description))
         metrics.append(Metric("metric.ipv4_dhcp_setting",
                               t(_ipv4_dhcp_setting_key(primary.ipv4_dhcp_enabled))))
@@ -180,7 +180,7 @@ class IpConfigCheck:
             advice=advice,
             action_ids=actions,
             evidence={"adapters": [a.to_dict() for a in adapters],
-                      "primary": primary.to_dict(),
+                      "primary": {**primary.to_dict(), "dhcp_renew_qualified": can_renew},
                       "private": is_private(ip),
                       "network": str(host_network(ip, prefix)) if ip else ""},
         )

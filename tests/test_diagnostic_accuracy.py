@@ -42,6 +42,7 @@ def test_report_and_rules_score_same_critical_outage():
 def test_primary_uses_total_cost_then_physical(monkeypatch):
     def adapter(name, index, route, interface):
         return dict(Name=name, Status="Up", ifIndex=index, InterfaceMetric=interface,
+                    InterfaceGuid=f"{{00000000-0000-0000-0000-{index:012d}}}",
                     Gateway=dict(NextHop="192.0.2.1", RouteMetric=route),
                     Ips=[dict(IPAddress="192.0.2.2", PrefixOrigin=3)],
                     Ips6=[dict(IPAddress="::1", AddressState=0),
@@ -62,6 +63,7 @@ def test_primary_uses_total_cost_then_physical(monkeypatch):
     assert "$byIndex.Count -eq 1" in pw._ADAPTER_PS
     for raw, origin, enabled, expected in (
         ("Enabled", "WellKnown", True, "enabled"),
+        ("Enabled", 3, True, "enabled"),
         ("Disabled", 3, False, "disabled"),
         (None, "Manual", None, "unknown"),
         ("Unexpected", 3, None, "unknown"),
@@ -72,7 +74,7 @@ def test_primary_uses_total_cost_then_physical(monkeypatch):
         monkeypatch.setattr(pw, "run_ps_json", lambda *a, **kw: [sample])
         adapter_info = pw.collect_adapters()[0]
         assert adapter_info.ipv4_dhcp_enabled is enabled
-        assert can_suggest_ipv4_renew(adapter_info) == (origin == 3 and enabled is not False)
+        assert can_suggest_ipv4_renew(adapter_info) == (origin == 3 and enabled is True)
         report = IpConfigCheck().run(
             SimpleNamespace(primary=adapter_info, adapters=[adapter_info], allow_probe=False))
         key = f"value.ipv4_dhcp_{expected}"
@@ -1103,6 +1105,8 @@ def test_adapter_display_metrics_and_repair_action_boundaries(subtests):
                                       (False, False, []), (None, False, []),
                                       (True, True, [])):
         primary = pw.AdapterInfo(name="LAN", status="Up", dhcp=dhcp, is_virtual=is_virtual,
+                                 if_index=17, interface_guid="{00000000-0000-0000-0000-000000000001}",
+                                 ipv4_dhcp_enabled=True, dhcp_renew_identity_valid=True,
                                  ipv4=["169.254.9.9"], prefix_len=16)
         ctx = SimpleNamespace(primary=primary, adapters=[primary], allow_probe=False)
         results = [AdapterCheck().run(ctx), IpConfigCheck().run(ctx)]
