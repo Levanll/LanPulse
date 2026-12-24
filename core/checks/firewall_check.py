@@ -1,7 +1,7 @@
 """检测单元：Windows 防火墙。
 
-防火墙被关不是「网络故障」，而是安全问题：家庭/公共网络下等于对所有入站连接敞开。
-所以全关只给 WARN 而不是 CRITICAL——它不会导致上不了网，排障优先级也不同。
+这里只观察 Windows 报告的配置文件开关状态，不验证有效规则、流量或应用可达。
+三个配置文件明确关闭属于安全风险，保留 WARN；不能据此排除网络故障。
 
 非管理员运行时 `netsh advfirewall show allprofiles` 多数情况下仍能读，但受组策略
 或系统访问限制影响可能返回「拒绝访问」。明确拒绝和其他读取失败均应落到 SKIP，
@@ -14,6 +14,10 @@ import re
 from ..context import DiagnosticContext
 from ..i18n import t
 from ..models import CheckResult, Metric, Severity
+from ..firewall_repair_evidence import (
+    canonical_profile_state, parse_firewall_profile_observations,
+    parse_firewall_profiles_strict,
+)
 
 # (配置键, i18n key, 输出中的识别片段)。profile 标签是展示文案，因此存 key。
 PROFILE_KEYS = (
@@ -22,13 +26,6 @@ PROFILE_KEYS = (
     ("public", "profile.public", ("public profile", "公用配置文件", "公用配置")),
 )
 
-# 英文版是 `State : ON`（键值间有冒号），中文版是 `状态               关闭`（纯空格对齐），
-# 因此冒号必须可选，值按「冒号后或连续空白后」取，两种排版都能解析。
-_SEP = r"\s*(?:[:：]\s*|\s{2,})"
-_STATE_RE = re.compile(rf"^\s*(?:State|状态){_SEP}(\S.*?)\s*$", re.I)
-_POLICY_RE = re.compile(rf"^\s*(?:Firewall Policy|防火墙策略){_SEP}(.+?)\s*$", re.I)
-_ON_STATES = {"on", "enable", "enabled", "打开", "启用"}
-_OFF_STATES = {"off", "disable", "disabled", "关闭", "禁用"}
 _ACCESS_DENIED_RE = re.compile(
     r"(?:error\s*[:：]\s*|错误\s*[:：]\s*)?"
     r"(?:access (?:is )?denied|"
@@ -42,14 +39,9 @@ _ACCESS_DENIED_RE = re.compile(
 _ERROR_LINE_RE = re.compile(r"^\s*(?:error|错误)\s*[:：]", re.I | re.MULTILINE)
 
 
-def _observed_state(value: str) -> bool | None:
-    raw = value.strip().casefold()
-    if raw in _ON_STATES:
-        return True
-    if raw in _OFF_STATES:
-        return False
-    return None
-
+def _observed_state(value: object) -> bool | None:
+    state = canonical_profile_state(value)
+    return True if state == "ON" else False if state == "OFF" else None
 
 class FirewallCheck:
     check_id = "firewall"
@@ -61,7 +53,11 @@ class FirewallCheck:
         metrics: list[Metric] = []
         # Command wrappers use -1 for timeout and -2 for a launch failure.
         # A generic nonzero code, empty text or generic Error: is not access evidence.
-        if rc == -1:
+        if type(rc) is not int or type(out) is not str:
+            rc = rc if type(rc) is int else -2
+            out = out if type(out) is str else ""
+            failure = "check.firewall.summary_failed"
+        elif rc == -1:
             failure = "check.firewall.summary_timeout"
         elif rc == -2:
             failure = "check.firewall.summary_unavailable"
@@ -102,8 +98,14 @@ class FirewallCheck:
                 evidence={"returncode": rc, "output": out[:1500]},
             )
 
+        try:
+            strict_states = parse_firewall_profiles_strict(out)
+        except ValueError:
+            strict_states = None
+
         off: list[str] = []
         unknown: list[str] = []
+        observed_states: dict[str, str] = {}
         for key, label_key, _ in PROFILE_KEYS:
             info = profiles.get(key, {})
             enabled = (None if info.get("state_conflict")
@@ -111,12 +113,29 @@ class FirewallCheck:
             if enabled is None:
                 unknown.append(label_key)
                 continue
+            observed_states[key] = "ON" if enabled else "OFF"
             metrics.append(Metric(
                 t("metric.profile_firewall", profile=t(label_key)),
                 t("status.on") if enabled else t("status.off"),
-                info.get("policy", ""), ok=enabled))
+                info.get("policy", "") if "policy_conflict" not in info else t("value.inbound_unknown"),
+                ok=enabled))
             if not enabled:
                 off.append(label_key)
+
+        # Only the unchanged complete repair parser may establish all three
+        # states. A disagreement between parsers cannot support any conclusion
+        # about a complete snapshot or a global repair recommendation.
+        complete = strict_states is not None and observed_states == strict_states
+        if not complete and not unknown:
+            return CheckResult(
+                check_id=self.check_id, title=self.title, category=self.category,
+                severity=Severity.SKIP,
+                summary=t("check.firewall.summary_unparsed"),
+                summary_key="check.firewall.summary_unparsed",
+                detail=t("check.firewall.detail_unparsed", out=out[:300]),
+                metrics=[Metric("metric.return_code", str(rc))],
+                evidence={"returncode": rc, "output": out[:1500]},
+            )
 
         actions: list[str] = []
         advice: list[str] = []
@@ -175,7 +194,8 @@ class FirewallCheck:
               label=t(label_key),
               state=(t("check.firewall.state_unverified") if label_key in unknown
                      else profiles[key]["state"]),
-              policy=profiles[key].get("policy", t("value.inbound_unknown")))
+              policy=(t("value.inbound_unknown") if profiles[key].get("policy_conflict")
+                      else profiles[key].get("policy", t("value.inbound_unknown"))))
             for key, label_key, _ in PROFILE_KEYS
             if profiles.get(key, {}).get("state")
         ]
@@ -195,45 +215,13 @@ class FirewallCheck:
             action_ids=actions,
             evidence={"profiles": profiles, "returncode": rc,
                       "elevated": ctx.elevated, "output": out[:2500],
-                      "unverified_profile_count": len(unknown)},
+                      "unverified_profile_count": len(unknown),
+                      **({"confirmed_profile_states": strict_states} if complete else {})},
         )
 
 
 def parse_firewall_profiles(text: str) -> dict[str, dict[str, str]]:
-    """解析 show allprofiles 输出，返回 {domain/private/public: {state, policy}}。
-
-    输出随语言变化，因此靠「Profile Settings 块」分段，再在块内找 State 行。
-    """
-    profiles: dict[str, dict[str, str]] = {}
-    current: str | None = None
-    for line in text.splitlines():
-        low = line.lower()
-        matched = None
-        for key, _label_key, hints in PROFILE_KEYS:
-            if any(h in low for h in hints):
-                matched = key
-                break
-        if matched and ("settings" in low or "配置" in line
-                        or line.strip().lower().endswith(":")):
-            current = matched
-            profiles.setdefault(current, {})
-            continue
-        if current is None:
-            continue
-        m = _STATE_RE.match(line)
-        if m:
-            info = profiles[current]
-            new_state = m.group(1)
-            old_state = info.setdefault("state", new_state)
-            if _observed_state(old_state) is not _observed_state(new_state):
-                # Keep the first raw sample and mark the profile ambiguous.
-                # A later repeated row cannot make conflicting observations agree.
-                info["state_conflict"] = "true"
-            continue
-        m = _POLICY_RE.match(line)
-        if m:
-            profiles[current]["policy"] = m.group(1)
-    return profiles
-
+    """Return diagnostic partial observations, not repair authorization."""
+    return parse_firewall_profile_observations(text)
 
 __all__ = ["FirewallCheck", "parse_firewall_profiles"]

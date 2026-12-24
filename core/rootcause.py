@@ -21,6 +21,7 @@ from typing import Callable
 
 from .dhcp_suggestions import can_suggest_ipv4_renew, dhcp_target_identity
 from .checks.proxy_check import is_numeric_loopback_endpoint
+from .firewall_repair_evidence import canonical_profile_state, validate_profile_map
 from .models import CheckResult, DiagnosticReport, Severity
 from .i18n import t
 
@@ -174,12 +175,49 @@ def _verified_hosts_cleanup(results: dict[str, CheckResult]) -> bool:
                 and "hosts.clean_bad_lines" in r.action_ids)
 
 
+def _verified_firewall_off(results: dict[str, CheckResult]) -> bool:
+    """Only a current-format complete all-OFF observation may suggest enabling.
+
+    A report is not authorization or proof of current policy; the repair
+    action independently reads and validates current state before writing.
+    Older reports lack the typed complete-snapshot evidence and fail closed.
+    """
+    r = results.get("firewall")
+    if (r is None or r.failed or r.severity is not Severity.WARN
+            or r.summary_key != "check.firewall.summary_all_off"
+            or type(r.summary_args) is not dict
+            or set(r.summary_args) != {"profiles_parts"}
+            or type(r.summary_args.get("profiles_parts")) is not list
+            or r.summary_args["profiles_parts"] != ["profile.domain", "profile.private", "profile.public"]
+            or type(r.action_ids) is not list or "firewall.ensure_enabled" not in r.action_ids
+            or type(r.evidence) is not dict):
+        return False
+    e = r.evidence
+    if (type(e.get("returncode")) is not int or e["returncode"] != 0
+            or type(e.get("unverified_profile_count")) is not int
+            or e["unverified_profile_count"] != 0):
+        return False
+    try:
+        states = validate_profile_map(e.get("confirmed_profile_states"))
+    except ValueError:
+        return False
+    if any(value != "OFF" for value in states.values()):
+        return False
+    profiles = e.get("profiles")
+    return (type(profiles) is dict and set(profiles) == set(states)
+            and all(type(profiles[key]) is dict and "state_conflict" not in profiles[key]
+                    and canonical_profile_state(profiles[key].get("state")) == states[key]
+                    for key in states))
+
+
 def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
     """Aggregate report suggestions, not manually selected repair actions."""
     results = {result.check_id: result for result in report.results}
     allow_dhcp_renew = _verified_dhcp_renew_target(results)
     allow_hosts_cleanup = (sum(r.check_id == "hosts" for r in report.results) == 1
                            and _verified_hosts_cleanup(results))
+    allow_firewall_enable = (sum(r.check_id == "firewall" for r in report.results) == 1
+                             and _verified_firewall_off(results))
     seen: dict[str, None] = {}
     for result in report.problems():
         # Current or historical web samples cannot establish which DNS,
@@ -202,6 +240,9 @@ def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
                 continue
             if action == "adapter.renew_dhcp" and (
                     not allow_dhcp_renew or result.check_id not in ("ip", "adapter") or result.failed):
+                continue
+            if action == "firewall.ensure_enabled" and (
+                    not allow_firewall_enable or result.check_id != "firewall" or result.failed):
                 continue
             # Even healthy public samples cannot establish that private/domain/VPN
             # names are safe with public DNS. Keep replacement explicitly manual,
@@ -415,22 +456,21 @@ def _rule_proxy_residual(results: dict[str, CheckResult]) -> RootCause | None:
 
 # ---- 规则 8：防火墙全关（安全但不影响上网）--------------------------------
 def _rule_firewall_off(results: dict[str, CheckResult]) -> RootCause | None:
-    r = results.get("firewall")
-    if r is None or r.severity not in (Severity.WARN, Severity.CRITICAL):
+    if not _verified_firewall_off(results):
         return None
+    r = results["firewall"]
     return RootCause(
         rule_id="firewall_off",
         title_key="rootcause.firewall_off.title",
         impact_key="rootcause.firewall_off.impact",
         advice_key="rootcause.firewall_off.advice",
-        confidence=Confidence.HIGH,
+        confidence=Confidence.HIGH,  # confidence in the reported profile state only
         evidence=[r.summary],
-        excluded=["这是安全风险，不是网络故障——不会导致网页打不开"],
+        excluded=[],
         action_ids=["firewall.ensure_enabled"],
         check_ids=["firewall"],
-        weight=60,       # 安全问题但不影响当前可用性，排在网络故障之后
+        weight=60,  # Security observation; not an explanation of traffic failure.
     )
-
 
 # ---- 规则 9：缓冲膨胀（游戏/语音卡顿）-------------------------------------
 def _rule_bufferbloat(results: dict[str, CheckResult]) -> RootCause | None:
@@ -496,6 +536,7 @@ class Analysis:
     #: 没有归入任何根因的异常检测项（仍要展示，但不臆测原因）
     unexplained: list[CheckResult] = field(default_factory=list)
     hosts_cleanup_eligible: bool = False
+    firewall_enable_eligible: bool = False
 
     def actions(self) -> list[str]:
         """汇总所有根因建议的动作，去重保序。"""
@@ -506,7 +547,9 @@ class Analysis:
             for a in rc.action_ids:
                 if (a not in ("mtu.optimize", "dns.set_public", "netbios.disable_public") and a not in seen
                         and (a != "hosts.clean_bad_lines" or (self.hosts_cleanup_eligible is True
-                             and rc.rule_id == "hosts_hijack"))):
+                             and rc.rule_id == "hosts_hijack"))
+                        and (a != "firewall.ensure_enabled" or (self.firewall_enable_eligible is True
+                             and rc.rule_id == "firewall_off"))):
                     seen.append(a)
         return seen
 
@@ -514,7 +557,10 @@ class Analysis:
         return {
             "root_causes": [
                 {**rc.to_dict(), "action_ids": [aid for aid in rc.action_ids
-                                                if aid != "netbios.disable_public"]}
+                                                if aid != "netbios.disable_public"
+                                                and (aid != "firewall.ensure_enabled"
+                                                     or (self.firewall_enable_eligible is True
+                                                         and rc.rule_id == "firewall_off"))]}
                 for rc in self.root_causes
             ],
             "explained": sorted(self.explained),
@@ -535,11 +581,15 @@ def analyze(results: list[CheckResult]) -> Analysis:
     idx = _by_id(results)
     hosts_cleanup_eligible = (sum(r.check_id == "hosts" for r in results) == 1
                               and _verified_hosts_cleanup(idx))
+    firewall_enable_eligible = (sum(r.check_id == "firewall" for r in results) == 1
+                                and _verified_firewall_off(idx))
     causes: list[RootCause] = []
     explained: set[str] = set()
 
     for rule in RULES:
         if not all(k in idx for k in rule.requires):
+            continue
+        if rule.rule_id == "firewall_off" and not firewall_enable_eligible:
             continue
         try:
             rc = rule.evaluate(idx)
@@ -553,7 +603,9 @@ def analyze(results: list[CheckResult]) -> Analysis:
         rc.action_ids = [aid for aid in rc.action_ids
                          if aid not in ("mtu.optimize", "dns.set_public", "netbios.disable_public")
                          and (aid != "hosts.clean_bad_lines" or (hosts_cleanup_eligible
-                              and rc.rule_id == "hosts_hijack"))]
+                              and rc.rule_id == "hosts_hijack"))
+                         and (aid != "firewall.ensure_enabled"
+                              or (firewall_enable_eligible and rc.rule_id == "firewall_off"))]
         causes.append(rc)
         explained.update(k for k in rc.check_ids if k in idx and
                          idx[k].severity in (Severity.WARN, Severity.CRITICAL))
@@ -568,7 +620,8 @@ def analyze(results: list[CheckResult]) -> Analysis:
         and r.check_id not in explained
     ]
     return Analysis(root_causes=causes, explained=explained, unexplained=unexplained,
-                    hosts_cleanup_eligible=hosts_cleanup_eligible)
+                    hosts_cleanup_eligible=hosts_cleanup_eligible,
+                    firewall_enable_eligible=firewall_enable_eligible)
 
 
 def health_score(results: list[CheckResult], *, exempt: set[str] | None = None) -> int:
