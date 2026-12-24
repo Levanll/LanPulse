@@ -6,7 +6,7 @@
 
 实现要点：
   * 直接 ctypes 调 `dnsapi!DnsQuery_W`（A 记录），走的是 Windows 自己的解析器，
-    因此结果与浏览器实际看到的一致；不加任何第三方库。
+    只观察本次 IPv4 地址查询，不代表浏览器解析路径；不加任何第三方库。
   * 每个域名最多等 2 秒、整轮最多 8 秒（超时的查询线程被放弃，进程退出时自然回收）。
   * 只做本地解析，不上传任何数据、不下载任何内容。
 """
@@ -33,7 +33,8 @@ PROBE_DOMAINS = ("www.baidu.com", "www.qq.com", "www.taobao.com", "www.bilibili.
 PER_DOMAIN_TIMEOUT = 2.0
 TOTAL_BUDGET = 8.0
 
-# 解析结果指向这些地址时，浏览器一定打不开站点：典型 HOSTS 屏蔽或 DNS 劫持特征。
+# At least one returned fixed blocking target is a reason to review local
+# mapping/filter policy; other returned addresses and browser paths can differ.
 BLOCKING_TARGETS = {"0.0.0.0", "127.0.0.1", "::1", "::", "255.255.255.255"}
 HIJACK_CRITICAL_COUNT = 2  # 命中 2 个及以上大站被屏蔽，就按严重处理
 
@@ -191,11 +192,11 @@ class DnsResolveCheck:
                 advice.append(t("check.dns_resolve.advice.check_hosts"))
                 actions.append("dns.flush_cache")
 
+        # Each probe can fall back independently. Report recorded labels, not
+        # successful completion or all underlying API attempts.
         metrics.append(Metric(
-            "metric.resolve_via", probes[0].via if probes else t("status.not_run"),
-            t("value.dnsapi") if probes and probes[0].via == "dnsapi"
-            else t("value.getaddrinfo"),
-            ok=True))
+            "metric.resolve_methods", _lookup_method_key(probes),
+            "check.dns_resolve.note.method_scope", ok=None))
 
         detail_lines = []
         for i, p in enumerate(probes):
@@ -218,6 +219,7 @@ class DnsResolveCheck:
                 ok_args = {"ok": len(ok), "n": incomplete}
         else:
             ok_key, ok_args = _ok_summary(avg, ok, profile)
+        detail_lines.append(t("check.dns_resolve.detail.method_scope"))
         summary_text = t("sep.summary").join(problems) if problems else t(ok_key, **_resolve_args(ok_args))
         return CheckResult(
             check_id=self.check_id,
@@ -360,6 +362,21 @@ def _resolve(name: str, *, timeout: float) -> _Probe:
         return _Probe(name=name, ok=False, ms=box.get("ms"), addresses=addresses,
                       error=t("err.dnsquery_rc", rc=rc, text=_rc_text(rc)))
     return _Probe(name=name, ok=True, ms=box.get("ms"), addresses=addresses)
+
+
+def _lookup_method_key(probes: list[_Probe]) -> str:
+    labels: set[str] = set()
+    for probe in probes:
+        if type(probe.via) is not str or probe.via not in ("dnsapi", "getaddrinfo"):
+            return "common.unknown"
+        labels.add(probe.via)
+    if labels == {"dnsapi"}:
+        return "value.dnsapi"
+    if labels == {"getaddrinfo"}:
+        return "value.getaddrinfo"
+    if labels == {"dnsapi", "getaddrinfo"}:
+        return "check.dns_resolve.method_mixed"
+    return "common.unknown"
 
 
 def _rc_text(rc: int) -> str:

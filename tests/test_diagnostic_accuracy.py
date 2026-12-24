@@ -379,6 +379,273 @@ def _assert_dns_budget_results(monkeypatch, subtests):
             else:
                 assert r.evidence["probes"][-1]["ok"] is True
 
+def test_dns_ipv4_scope_records_all_attempted_method_labels(monkeypatch):
+    from dataclasses import replace
+    from core.i18n import get_language, set_language
+    from app.ui.i18n_ui import tr_metric_value
+
+    profile = replace(get_profile("hk"), resolve_domains=("a.example", "b.example"))
+    ctx = SimpleNamespace(profile=profile, allow_probe=True)
+    previous = get_language()
+    try:
+        for lang in ("en", "zh"):
+            set_language(lang)
+            for methods, key in (
+                (("dnsapi", "dnsapi"), "value.dnsapi"),
+                (("getaddrinfo", "getaddrinfo"), "value.getaddrinfo"),
+                (("dnsapi", "getaddrinfo"), "check.dns_resolve.method_mixed"),
+                (("getaddrinfo", "dnsapi"), "check.dns_resolve.method_mixed"),
+                (("dnsapi", "synthetic-private-method"), "common.unknown"),
+                ((None, "dnsapi"), "common.unknown"),
+            ):
+                probes = [
+                    dns._Probe(name, True, 12.0, ["192.0.2.1"], via=method)
+                    for name, method in zip(profile.resolve_domains, methods)
+                ]
+                resolve = Mock(side_effect=probes)
+                monkeypatch.setattr(dns, "_resolve", resolve)
+                report = dns.DnsResolveCheck().run(ctx)
+                assert tuple(c.args[0] for c in resolve.call_args_list) == profile.resolve_domains
+                assert all(c.kwargs == {"timeout": dns.PER_DOMAIN_TIMEOUT}
+                           for c in resolve.call_args_list)
+                assert report.severity is Severity.OK and report.action_ids == []
+                assert report.summary_key == "check.dns_resolve.summary_ok"
+                assert report.evidence == {
+                    "probes": [p.to_dict() for p in probes],
+                    "dns_budget_incomplete": 0,
+                    "avg_ms": 12.0,
+                    "thresholds": {"excellent": profile.resolve_excellent_ms,
+                                   "normal": profile.resolve_normal_ms,
+                                   "slow": profile.resolve_slow_ms,
+                                   "per_domain_timeout": dns.PER_DOMAIN_TIMEOUT,
+                                   "total_budget": dns.TOTAL_BUDGET},
+                    "hijacked": [],
+                }
+                metric = next(m for m in report.metrics if m.name == "metric.resolve_methods")
+                assert metric.value == key and metric.ok is None
+                assert tr_metric_value(metric) == t(key)
+                assert metric.note == "check.dns_resolve.note.method_scope"
+                assert report.detail.splitlines() == [
+                    t("check.dns_resolve.detail.ok", name=name, ips="192.0.2.1", ms="12")
+                    for name in profile.resolve_domains
+                ] + [t("check.dns_resolve.detail.method_scope")]
+                assert "synthetic-private-method" not in str(metric)
+                assert "synthetic-private-method" not in report.detail
+                assert "IPv4" in report.summary
+                assert "IPv4" in report.detail and "getaddrinfo" in report.detail
+                assert "DnsQuery" in report.detail
+                assert health_score([report]) == 100
+    finally:
+        set_language(previous)
+
+
+def test_dns_ipv4_scope_keeps_budget_and_aggregate_outcomes(monkeypatch):
+    from dataclasses import replace
+    from core.i18n import get_language, set_language
+
+    profile = replace(get_profile("hk"), resolve_domains=("a.example", "b.example", "c.example", "d.example"))
+    ctx = SimpleNamespace(profile=profile, allow_probe=True)
+    previous = get_language()
+    try:
+        for lang in ("en", "zh"):
+            set_language(lang)
+            cases = (
+                ((False, False, False, False), (1.0,) * 4, 0, Severity.CRITICAL,
+                 ["dns.flush_cache"], "check.dns_resolve.problem.all_fail"),
+                ((True, False, True, True), (1.0,) * 4, 0, Severity.WARN,
+                 ["dns.flush_cache"], "check.dns_resolve.problem.partial"),
+                ((True, True, True, True), (1.0,) * 4, 0, Severity.WARN,
+                 [], "check.dns_resolve.problem.avg_slow"),
+                ((True, True, True, True), (1.0,) * 4, 0, Severity.CRITICAL,
+                 [], "check.dns_resolve.problem.avg_very_slow"),
+                ((True, True, True, False), (2.3, 2.3, 2.3, 1.1), 1, Severity.OK,
+                 [], "check.dns_resolve.summary_ok_partial"),
+                ((False, False, False), (2.7,) * 3, 2, Severity.SKIP,
+                 [], "check.dns_resolve.summary_incomplete"),
+            )
+            for flags, elapsed, incomplete, severity, actions, summary_key in cases:
+                now = 0.0
+                calls = []
+                probes = []
+
+                def probe(name, *, timeout):
+                    nonlocal now
+                    i = len(calls)
+                    calls.append((name, timeout))
+                    now += elapsed[i]
+                    slow = summary_key.endswith("avg_very_slow")
+                    ms = profile.resolve_slow_ms + 1 if slow else (
+                        profile.resolve_normal_ms + 1 if summary_key.endswith("avg_slow") else 12.0
+                    )
+                    p = dns._Probe(name, flags[i], ms if flags[i] else None,
+                                   ["192.0.2.1"] if flags[i] else [],
+                                   via="getaddrinfo" if i == 1 else "dnsapi")
+                    probes.append(p)
+                    return p
+
+                monkeypatch.setattr(dns, "time", SimpleNamespace(perf_counter=lambda: now))
+                monkeypatch.setattr(dns, "_resolve", probe)
+                report = dns.DnsResolveCheck().run(ctx)
+                assert report.severity is severity and report.action_ids == actions
+                assert [name for name, timeout in calls] == list(profile.resolve_domains[:len(flags)])
+                assert report.evidence["dns_budget_incomplete"] == incomplete
+                expected = [p.to_dict() for p in probes]
+                if incomplete:
+                    expected[-1].update(ok=None, status="budget_limited")
+                assert report.evidence["probes"] == expected
+                if summary_key.endswith("all_fail"):
+                    assert report.summary == t(summary_key, n=4)
+                elif summary_key.endswith("partial") and not incomplete:
+                    assert report.summary == t(summary_key, n=1)
+                elif summary_key.endswith("avg_very_slow"):
+                    assert report.summary == t(summary_key, ms=f"{profile.resolve_slow_ms+1:.0f}")
+                elif summary_key.endswith("avg_slow"):
+                    assert report.summary == t(summary_key, ms=f"{profile.resolve_normal_ms+1:.0f}",
+                                               limit=f"{profile.resolve_normal_ms:.0f}")
+                else:
+                    assert report.summary_key == summary_key
+                assert "IPv4" in report.summary
+                assert health_score([report]) == {
+                    Severity.OK: 100, Severity.WARN: 82, Severity.CRITICAL: 55, Severity.SKIP: 0
+                }[severity]
+                metric = next(m for m in report.metrics if m.name == "metric.resolve_methods")
+                assert metric.value == "check.dns_resolve.method_mixed"
+                assert metric.ok is None
+                assert report.detail.endswith(t("check.dns_resolve.detail.method_scope"))
+                if incomplete:
+                    assert report.evidence["probes"][-1]["ok"] is None
+                    assert not any(c.rule_id == "dns_slow" for c in
+                                   analyze([report, result("connectivity"), result("gateway")]).root_causes)
+                elif summary_key.endswith(("avg_very_slow", "avg_slow")):
+                    cause = next(c for c in analyze([report, result("connectivity"), result("gateway")]).root_causes
+                                 if c.rule_id == "dns_slow")
+                    assert cause.action_ids == ["dns.flush_cache"]
+                    assert cause.impact_key == "rootcause.dns_slow.impact"
+                    assert "IPv4" in t(cause.impact_key)
+        # Disabling probes still returns the original skip path.
+        resolve = Mock(side_effect=AssertionError("probe not allowed"))
+        monkeypatch.setattr(dns, "_resolve", resolve)
+        skipped = dns.DnsResolveCheck().run(SimpleNamespace(profile=profile, allow_probe=False))
+        assert skipped.severity is Severity.SKIP
+        assert skipped.summary_key == "check.dns_resolve.summary_skipped"
+        resolve.assert_not_called()
+    finally:
+        set_language(previous)
+
+
+def test_dns_ipv4_scope_preserves_mixed_public_and_flagged_sample(monkeypatch):
+    from dataclasses import replace
+    from core.i18n import get_language, set_language
+
+    profile = replace(get_profile("hk"), resolve_domains=("a.example", "b.example"))
+    ctx = SimpleNamespace(profile=profile, allow_probe=True)
+    probes = [
+        dns._Probe("a.example", True, 12.0, ["8.8.8.8", "0.0.0.0"], via="dnsapi"),
+        dns._Probe("b.example", True, 12.0, ["8.8.4.4"], via="getaddrinfo"),
+    ]
+    previous = get_language()
+    try:
+        for lang in ("en", "zh"):
+            set_language(lang)
+            resolve = Mock(side_effect=probes)
+            monkeypatch.setattr(dns, "_resolve", resolve)
+            report = dns.DnsResolveCheck().run(ctx)
+            assert resolve.call_count == 2
+            assert report.severity is Severity.WARN
+            assert report.action_ids == ["dns.flush_cache"]
+            assert health_score([report]) == 82
+            assert report.evidence["hijacked"] == [
+                {"name": "a.example", "addresses": ["8.8.8.8", "0.0.0.0"]}
+            ]
+            assert report.evidence["probes"] == [p.to_dict() for p in probes]
+            assert report.summary == t("check.dns_resolve.problem.hijacked", n=1,
+                                       names="a.example→0.0.0.0")
+            assert "a.example→8.8.8.8" not in report.summary
+            assert "IPv4" in report.summary
+            assert not any(c.rule_id == "dns_slow" for c in
+                           analyze([report, result("connectivity"), result("gateway")]).root_causes)
+            # The separate explicit A-record comparison still excludes mixed
+            # public/non-public answers; it is not the sampled lookup rule.
+            assert hijack._classify(["8.8.8.8", "0.0.0.0"],
+                                    [["1.1.1.1"], ["9.9.9.9"]]) == "different"
+            assert hijack._classify(["0.0.0.0"],
+                                    [["1.1.1.1"], ["9.9.9.9"]]) == "suspicious"
+            separate_analysis = analyze([result("dns_hijack", Severity.WARN), result("hosts")])
+            cause = next(c for c in separate_analysis.root_causes if c.rule_id == "dns_hijack")
+            assert separate_analysis.explained == {"dns_hijack"}
+            assert cause.check_ids == ["dns_hijack"] and cause.action_ids == []
+            assert cause.impact_key == "rootcause.dns_hijack.impact"
+            assert "IPv4" in t(cause.impact_key)
+    finally:
+        set_language(previous)
+
+
+def test_dns_ipv4_method_legacy_and_new_roundtrip_render(monkeypatch):
+    import json
+    from dataclasses import replace
+    from app.report import _build_text, _metrics_html
+    from app.ui.i18n_ui import tr_metric, tr_metric_value
+    from core.i18n import get_language, set_language
+    from core.models import Metric
+
+    profile = replace(get_profile("hk"), resolve_domains=("a.example", "b.example"))
+    previous = get_language()
+    try:
+        set_language("en")
+        monkeypatch.setattr(dns, "_resolve", Mock(side_effect=[
+            dns._Probe("a.example", True, 12.0, ["192.0.2.1"], via="dnsapi"),
+            dns._Probe("b.example", False, None, [], via="getaddrinfo"),
+        ]))
+        fresh = dns.DnsResolveCheck().run(SimpleNamespace(profile=profile, allow_probe=True))
+        legacy = CheckResult.from_dict(json.loads(json.dumps(fresh.to_dict())))
+        index = next(i for i, m in enumerate(legacy.metrics) if m.name == "metric.resolve_methods")
+        legacy.metrics[index] = Metric("metric.resolve_via", "dnsapi", "Windows DnsQuery API", True)
+        legacy.summary = "Synthetic historical partial failure"
+        # Actually serialize and restore each full result/report, not just a
+        # language lookup. The legacy row represents the first recorded method
+        # even though the saved per-probe evidence contains both methods.
+        for original, name, value, note, ok in (
+            (legacy, "metric.resolve_via", "dnsapi", "Windows DnsQuery API", True),
+            (fresh, "metric.resolve_methods", "check.dns_resolve.method_mixed",
+             "check.dns_resolve.note.method_scope", None),
+        ):
+            snapshot = DiagnosticReport(results=[original])
+            raw = json.loads(snapshot.to_json())
+            restored = CheckResult.from_dict(raw["results"][0])
+            assert restored.to_dict() == original.to_dict()
+            assert raw["score"] == 82
+            assert restored.severity is Severity.WARN
+            assert restored.action_ids == ["dns.flush_cache"]
+            assert restored.evidence["probes"] == fresh.evidence["probes"]
+            metric = restored.metrics[index]
+            assert (metric.name, metric.value, metric.note, metric.ok) == (name, value, note, ok)
+            assert health_score([restored]) == 82
+            for lang in ("en", "zh"):
+                set_language(lang)
+                expected_value = t("value.dnsapi" if name == "metric.resolve_via"
+                                   else "check.dns_resolve.method_mixed")
+                assert tr_metric(metric)[0] == t(name)
+                assert tr_metric_value(metric) == expected_value
+                html = _metrics_html([metric])
+                txt = _build_text(DiagnosticReport(results=[restored]), historical=True)
+                assert f'<th scope="row">{t(name)}</th>' in html and expected_value in html
+                assert t(name) in txt and expected_value in txt
+                if name == "metric.resolve_via":
+                    assert f'<th scope="row">{t("metric.resolve_methods")}</th>' not in html
+                    assert t("check.dns_resolve.method_mixed") not in html
+                else:
+                    assert tr_metric(metric)[1] == t(note)
+                    assert t(note) in html and t(note) in txt
+                    assert f'<th scope="row">{t("metric.resolve_via")}</th>' not in html
+                # Never treat unrelated dynamic values as translation keys.
+                literal = Metric("metric.probe_domains", "value.dnsapi")
+                assert tr_metric_value(literal) == "value.dnsapi"
+                assert "value.dnsapi" in _metrics_html([literal])
+            assert restored.to_dict() == original.to_dict()
+    finally:
+        set_language(previous)
+
+
 def test_tcp_disabled_shows_problem_but_missing_read_never_recommends_reset():
     ctx = SimpleNamespace(cmd=Mock(return_value=(0, "Receive Window Auto-Tuning Level : disabled")))
     r = tcp_check.TcpParamCheck().run(ctx)
