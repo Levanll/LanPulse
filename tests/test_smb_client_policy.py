@@ -187,16 +187,16 @@ def _assert_manual_guest_hint(page,lang):
     assert hint.text()==i18n.t("smb_policy.hint")
     assert "Microsoft > Windows > SMBClient > Security" in hint.text()
     phrases=(
-        ("0x80070035 alone is not proof","Manually check Event Viewer > Applications and Services Logs",
-         "event 31017 near the failure","LanPulse does not read this log","records a guest-logon rejection",
-         "match the time and target, not just the ID","Missing, unreadable or unrelated events do not rule it out",
-         "without connecting or changing settings","authenticated SMB2/3","server signing support","ask IT/admin",
-         "Do not enable insecure guest logons or SMB1, or disable signing, encryption or the firewall.")
+        ("0x80070035 alone is inconclusive","Manually check Event Viewer > Applications and Services Logs",
+         "event 31017 records guest-logon rejection","Match failure time and target",
+         "LanPulse does not read this log","Missing, unreadable or unrelated events do not rule it out",
+         "no connection or changes","authenticated SMB2/3","server signing support","ask IT/admin",
+         "Never enable insecure guest logons or SMB1, or disable signing, encryption or firewall.")
         if lang=="en" else
         ("仅凭 0x80070035 不能确定原因","手动查看事件查看器 > 应用程序和服务日志",
-         "故障附近的事件 31017","LanPulse 不读取该日志","记录了访客登录被拒绝",
-         "应核对时间和目标，不能仅凭事件编号判断","事件缺失、无法读取或与故障无关，也不能排除该情况",
-         "不连接共享、不修改设置","经过身份验证的 SMB2/3","支持签名的服务器","咨询 IT/管理员",
+         "事件 31017 记录访客登录被拒","核对故障时间和目标",
+         "LanPulse 不读此日志","无事件、无法读取或事件无关均不能排除",
+         "不连接、不修改","SMB2/3 身份验证","支持签名的服务器","咨询 IT/管理员",
          "不要启用不安全访客登录或 SMB1，也不要关闭签名、加密或防火墙。"))
     assert all(phrase in hint.text() for phrase in phrases)
 
@@ -279,7 +279,8 @@ def test_shared_runner_busy_refusal_and_owner_mismatch():
 def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,monkeypatch):
     import socket
     from PySide6.QtCore import QPoint
-    from PySide6.QtTest import QSignalSpy
+    from PySide6.QtGui import QFont
+    from PySide6.QtTest import QSignalSpy,QTest
     from PySide6.QtWidgets import QApplication,QMessageBox
     from app.ui import main_window as mw,state as st
     from core.settings import Settings
@@ -310,7 +311,11 @@ def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,mo
         def assert_hint_reachable(lang):
             _assert_manual_guest_hint(page,lang)
             hint=page.smb_policy_hint
+            # Drain deferred size/layout updates before checking the actual
+            # viewport. The measured minimum must equal the wrapped height.
+            QTest.qWait(30);app.processEvents()
             scroll.ensureWidgetVisible(hint);app.processEvents()
+            assert hint.minimumHeight()==hint.heightForWidth(hint.width())
             top=hint.mapTo(scroll.viewport(),QPoint(0,0))
             bottom=hint.mapTo(scroll.viewport(),QPoint(hint.width()-1,hint.height()-1))
             assert scroll.viewport().rect().contains(top)
@@ -322,6 +327,24 @@ def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,mo
             assert_hint_reachable(lang)
             assert not calls and finished.count()==cancelled.count()==0
             assert page._smb_policy is None and not page.btn_smb_details.isEnabled()
+        # The displayed hint must reflow after actual window/font changes,
+        # and restore the normal geometry without leaving a stale minimum.
+        hint=page.smb_policy_hint
+        original_font=QFont(hint.font())
+        window.resize(1440,700);app.processEvents()
+        assert_hint_reachable("en")
+        window.resize(1080,700);app.processEvents()
+        assert_hint_reachable("en")
+        larger_font=QFont(original_font)
+        if larger_font.pointSizeF()>0:
+            larger_font.setPointSizeF(larger_font.pointSizeF()+1)
+        else:
+            larger_font.setPixelSize(larger_font.pixelSize()+2)
+        hint.setFont(larger_font);app.processEvents()
+        assert_hint_reachable("en")
+        hint.setFont(original_font);app.processEvents()
+        assert_hint_reachable("en")
+        assert not calls and finished.count()==cancelled.count()==0
         page.btn_smb_policy.click()
         assert window._runner.wait(1000);app.processEvents()
         assert page._smb_policy==expected and finished.count()==1
