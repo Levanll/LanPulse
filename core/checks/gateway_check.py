@@ -21,8 +21,7 @@ from . import _netprobe
 # 网关 RTT 分级：有线内网通常 <2ms，Wi-Fi 5~20ms，>100ms 说明无线链路或网关有异常。
 GW_RTT_GOOD_MS = 10.0
 GW_RTT_SLOW_MS = 100.0
-# 单条默认路由的 metric 越大越不优先；>100 说明存在更优先的其它出口。
-ROUTE_METRIC_HIGH = 100
+# Route metric is a relative selection preference, not a health threshold.
 
 _DEFAULT_DEST = "0.0.0.0"
 _ON_LINK_NAMES = frozenset(("on-link", "在链路上"))
@@ -181,11 +180,7 @@ class GatewayCheck:
                     "metric.active_gateway", best["gateway"],
                     t("check.gateway.note.route", metric=best["metric"],
                       interface=best["interface"]),
-                    ok=True))
-                if best["metric"] >= ROUTE_METRIC_HIGH:
-                    severity = Severity.INFO
-                    metrics[-1].ok = False
-                    advice.append(t("check.gateway.advice.high_metric"))
+                    ok=None))
 
             # ---- 多条默认路由 ----
             if len(routes) > 1:
@@ -360,7 +355,7 @@ def _add_advice(advice: list[str], text: str) -> None:
 
 
 def _ok_summary(gateway: str, count: int) -> tuple[str, dict]:
-    if not gateway:
+    if not gateway or count == 0:
         return "check.gateway.summary_ok_nogw", {}
     if count > 1:
         return "check.gateway.summary_ok_extra", {"gw": gateway, "n": count - 1}
