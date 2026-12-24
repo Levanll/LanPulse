@@ -94,15 +94,21 @@ def test_registry_digest_and_scope(store, monkeypatch):
 def test_same_kind_rollback_is_scoped_after_reload(store, monkeypatch):
     session = store.begin(kind="test")
     for name in ("autotuning", "heuristics"):
+        payload = {"level": "normal"}
+        if name == "autotuning":
+            payload["source"] = "netsh int tcp show global"
         item = store.capture_state(session, key="tcp:" + name, kind="tcp", label=name,
-                                   payload={"level": "normal"})
+                                   payload=payload)
         item.action_id = "tcp." + name
     store.save(session)
-    setter = Mock()
+    setter = Mock(return_value="Ok.")
+    read = Mock(side_effect=[(0, _auto_row("restricted")), (0, _auto_row("normal"))])
+    monkeypatch.setattr(pw, "run_cmd", read)
     monkeypatch.setattr(rollback, "netsh_tcp_set", setter)
     result = REGISTRY.get("tcp.autotuning").rollback(store, store.load(session.session_id), None)
-    assert result.state is ActionState.ROLLED_BACK
+    assert result.state is ActionState.ROLLED_BACK and result.verified is True
     setter.assert_called_once_with("autotuninglevel", "normal")
+    assert _tcp_calls(read) == [_auto_show(), _auto_show()]
 
 
 def test_snapshot_collision_preserves_first_copy(store):
@@ -116,14 +122,486 @@ def test_snapshot_collision_preserves_first_copy(store):
 def test_refresh_before_backup_and_english_autotuning(store, monkeypatch):
     ctx = DiagnosticContext(elevated=True, hostname="TEST", os_name="Windows", build=1)
     ctx._cache["repair:tcp_global"] = {"autotuning": "disabled"}
-    monkeypatch.setattr(tcp_actions, "read_tcp_global",
-                        lambda: {"Receive Window Auto-Tuning Level": "normal"})
+    cmd = Mock(return_value=(0, _auto_row("normal")))
+    monkeypatch.setattr(pw, "run_cmd", cmd)
     report = RepairEngine(store=store, dry_run=True).execute(
         RepairPlan(action_ids=["tcp.autotuning"]), ctx)
     assert not report.aborted
     item = store.load(report.session_id).items[0]
     assert item.payload["level"] == "normal"
     assert item.action_id == "tcp.autotuning"
+    assert _tcp_calls(cmd) == [_auto_show()]
+
+
+def _auto_row(level, field="Receive Window Auto-Tuning Level"):
+    return f"TCP Global Parameters\n----------------------------------------------\n{field} : {level}\n"
+
+
+def _tcp_calls(cmd):
+    return [(c.args[0], c.kwargs) for c in cmd.call_args_list]
+
+
+def _auto_show():
+    return (["netsh", "int", "tcp", "show", "global"], {"timeout": 25})
+
+
+def _auto_set(level):
+    return (["netsh", "int", "tcp", "set", "global", f"autotuninglevel={level}"], {"timeout": 25})
+
+
+def test_tcp_autotuning_strict_reader_enums_and_policy(store, monkeypatch):
+    from core.i18n import t
+
+    levels = ("disabled", "highlyrestricted", "restricted", "normal", "experimental")
+    for field in ("Receive Window Auto-Tuning Level", "接收窗口自动调节级别", "接收窗口自动调谐级别"):
+        for level in levels:
+            cmd = Mock(return_value=(0, _auto_row(f" {level.upper()} ", field)))
+            monkeypatch.setattr(pw, "run_cmd", cmd)
+            assert base.read_tcp_autotuning() == level
+            assert _tcp_calls(cmd) == [_auto_show()]
+            assert base.parse_tcp_autotuning(f"{field}：{level}") == level
+
+    assert base.parse_tcp_autotuning(_auto_row("normal").replace("\n", "\r\n")) == "normal"
+
+    for raw in ("normal-extra", "normal disabled", "normal\r\n", "normal;echo", "default",
+                "nоrmal", None, True, 1, b"normal", [], {}):
+        assert base.normalize_autotuning_level(raw) is None
+    valid = _auto_row("normal")
+    for rc, output, key in (
+        (0, "", "repair.autotuning.read_unconfirmed"),
+        (0, "TCP Global Parameters", "repair.autotuning.read_unconfirmed"),
+        (0, _auto_row("normal-extra"), "repair.autotuning.read_unconfirmed"),
+        (0, _auto_row("default"), "repair.autotuning.read_unconfirmed"),
+        (0, _auto_row("normal disabled"), "repair.autotuning.read_unconfirmed"),
+        (0, _auto_row("normal", "An unrelated auto-tuning setting"), "repair.autotuning.read_unconfirmed"),
+        (0, valid + _auto_row("normal"), "repair.autotuning.read_unconfirmed"),
+        (0, valid + _auto_row("restricted", "接收窗口自动调节级别"), "repair.autotuning.read_unconfirmed"),
+        (0, valid + "\nReceive Window Auto-Tuning Level normal", "repair.autotuning.read_unconfirmed"),
+        (0, valid + "\nError: SYNTHETIC_PRIVATE_TEXT", "repair.autotuning.read_unconfirmed"),
+        (0, valid + "\x00", "repair.autotuning.read_unconfirmed"),
+        (0, valid + "\x85", "repair.autotuning.read_unconfirmed"),
+        (0, valid + "\x9f", "repair.autotuning.read_unconfirmed"),
+        (0, valid + "\u2028", "repair.autotuning.read_unconfirmed"),
+        (0, valid + "\u2029", "repair.autotuning.read_unconfirmed"),
+        (0, valid.replace("\n", "\r"), "repair.autotuning.read_unconfirmed"),
+        (0, valid + "\n** The above autotuninglevel setting is the result of Group\n Policy overriding any local configuration.", "repair.autotuning.policy_unconfirmed"),
+        (0, valid + "\n组策略覆盖", "repair.autotuning.policy_unconfirmed"),
+        (0, valid + "\nSYNTHETIC_PRIVATE_TEXT is not a valid argument", "repair.autotuning.read_unconfirmed"),
+        (-1, "SYNTHETIC_PRIVATE_TEXT", "repair.autotuning.read_unconfirmed"),
+        (-2, "SYNTHETIC_PRIVATE_TEXT", "repair.autotuning.read_unconfirmed"),
+        (5, valid, "repair.autotuning.read_unconfirmed"),
+    ):
+        cmd = Mock(return_value=(rc, output))
+        monkeypatch.setattr(pw, "run_cmd", cmd)
+        with pytest.raises(base.AutotuningReceiptError) as raised:
+            base.read_tcp_autotuning()
+        assert str(raised.value) == t(key)
+        assert "SYNTHETIC_PRIVATE_TEXT" not in str(raised.value)
+        assert _tcp_calls(cmd) == [_auto_show()]
+
+    policy = valid + "\nThe above autotuninglevel setting is the result of Group Policy overriding any local configuration."
+    cmd = Mock(return_value=(0, policy))
+    monkeypatch.setattr(pw, "run_cmd", cmd)
+    preview = REGISTRY.get("tcp.autotuning").preview(None)
+    assert preview.before == t("common.unknown")
+    assert t("repair.autotuning.policy_unconfirmed") in preview.note
+    assert preview.after == "normal" and _tcp_calls(cmd) == [_auto_show()]
+
+
+def test_tcp_autotuning_engine_confirmed_and_unconfirmed_receipts(store, monkeypatch):
+    from core.i18n import t
+    from core.repair.engine import repair_summary_lines
+
+    ctx = DiagnosticContext(elevated=True, hostname="TEST", os_name="Windows", build=1)
+    cmd = Mock(side_effect=[(0, _auto_row("restricted")), (0, _auto_row("restricted")),
+                            (0, "Ok."), (0, _auto_row("normal"))])
+    monkeypatch.setattr(pw, "run_cmd", cmd)
+    report = RepairEngine(store=store).execute(RepairPlan(action_ids=["tcp.autotuning"]), ctx)
+    assert not report.aborted and not report.partial and report.ok_count == 1
+    assert report.results[0].state is ActionState.APPLIED and report.results[0].verified is True
+    assert _tcp_calls(cmd) == [_auto_show(), _auto_show(), _auto_set("normal"), _auto_show()]
+    saved = store.load(report.session_id)
+    assert saved.items[0].payload == {"level": "restricted", "source": "netsh int tcp show global",
+                                      "schema": base.AUTOTUNING_SNAPSHOT_SCHEMA}
+    assert saved.items[0].kind == "tcp" and saved.items[0].action_id == "tcp.autotuning"
+    assert json.loads(Path(saved.path, saved.items[0].file_name).read_bytes()) == saved.items[0].payload
+    assert t("repair.autotuning.scope") in repair_summary_lines(report)
+
+    # Backup failure aborts the whole plan, before even the independent DNS
+    # cache action can execute; no actual network/system write.
+    cmd = Mock(side_effect=[(0, _auto_row("normal-extra"))])
+    monkeypatch.setattr(pw, "run_cmd", cmd)
+    report = RepairEngine(store=store).execute(
+        RepairPlan(action_ids=["dns.flush_cache", "tcp.autotuning"]), ctx)
+    assert report.aborted and report.results == []
+    assert t("repair.autotuning.read_unconfirmed") in report.abort_reason
+    assert _tcp_calls(cmd) == [_auto_show()]
+
+    good = (0, _auto_row("restricted"))
+    for responses, calls in (
+        ([good, (0, _auto_row("disabled"))], [_auto_show(), _auto_show()]),
+        ([good, (0, _auto_row("restricted") + "\nGroup Policy override")], [_auto_show(), _auto_show()]),
+        ([good, good, (5, "SYNTHETIC_PRIVATE_TEXT")], [_auto_show(), _auto_show(), _auto_set("normal")]),
+        ([good, good, (0, "Error: SYNTHETIC_PRIVATE_TEXT")], [_auto_show(), _auto_show(), _auto_set("normal")]),
+        ([good, good, (0, "Group Policy override")], [_auto_show(), _auto_show(), _auto_set("normal")]),
+        ([good, good, (0, "Ok."), (0, _auto_row("normal-extra"))], [_auto_show(), _auto_show(), _auto_set("normal"), _auto_show()]),
+        ([good, good, (0, "Ok."), good], [_auto_show(), _auto_show(), _auto_set("normal"), _auto_show()]),
+        ([good, good, (0, "Ok."), (5, "SYNTHETIC_PRIVATE_TEXT")], [_auto_show(), _auto_show(), _auto_set("normal"), _auto_show()]),
+        ([good, good, (0, "Ok."), (0, _auto_row("normal") + "\nGroup Policy override")], [_auto_show(), _auto_show(), _auto_set("normal"), _auto_show()]),
+    ):
+        cmd = Mock(side_effect=responses)
+        monkeypatch.setattr(pw, "run_cmd", cmd)
+        report = RepairEngine(store=store).execute(RepairPlan(action_ids=["tcp.autotuning"]), ctx)
+        assert not report.aborted and report.partial and report.fail_count == 1
+        result = report.results[0]
+        assert result.state is ActionState.FAILED and result.verified is False
+        assert _tcp_calls(cmd) == calls
+        assert "SYNTHETIC_PRIVATE_TEXT" not in str(result.to_dict())
+        backup = store.load(report.session_id)
+        assert backup.restored_at is None and backup.items[0].payload["level"] == "restricted"
+        assert Path(backup.path, backup.items[0].file_name).is_file()
+        caution = t("repair.autotuning.partial_hint", session=report.session_id)
+        assert caution in report.rollback_hint and caution in repair_summary_lines(report)
+
+
+def test_tcp_autotuning_prepared_instance_and_backup_fingerprint(store, monkeypatch):
+    from core.i18n import t
+
+    for change in ("payload", "source", "file", "owner", "duplicate", "restored", "name"):
+        cmd = Mock(return_value=(0, _auto_row("disabled")))
+        monkeypatch.setattr(pw, "run_cmd", cmd)
+        action = REGISTRY.get("tcp.autotuning")
+        session = store.begin(kind="test")
+        assert action.backup(store, session, None) == ["tcp:autotuning"]
+        assert _tcp_calls(cmd) == [_auto_show()]
+        other = REGISTRY.get("tcp.autotuning")
+        assert other.apply(None).state is ActionState.FAILED
+        saved = store.load(session.session_id)
+        item = saved.items[0]
+        if change == "payload":
+            item.payload["level"] = "normal"
+        elif change == "source":
+            item.payload["source"] = "other"
+        elif change == "file":
+            Path(saved.path, item.file_name).write_bytes(b"{}")
+        elif change == "owner":
+            item.action_id = "tcp.heuristics"
+        elif change == "duplicate":
+            saved.items.append(item)
+        elif change == "restored":
+            saved.restored_at = 1.0
+        elif change == "name":
+            item.file_name = "state/not-the-prepared-file.json"
+        store.save(saved)
+        for _ in range(2):
+            result = action.apply(None)
+            assert result.state is ActionState.FAILED and result.verified is False
+            assert result.error == t("repair.autotuning.backup_unconfirmed")
+        assert not action.verify(None)[0]
+        assert _tcp_calls(cmd) == [_auto_show()]
+        assert Path(saved.manifest_path).is_file()
+
+
+def test_tcp_autotuning_attempt_receipt_is_single_use(store, monkeypatch):
+    cmd = Mock(side_effect=[(0, _auto_row("disabled")), (0, _auto_row("disabled")),
+                            (0, "Ok."), (0, _auto_row("normal")),
+                            (0, _auto_row("disabled")), (0, _auto_row("normal-extra"))])
+    monkeypatch.setattr(pw, "run_cmd", cmd)
+    action = REGISTRY.get("tcp.autotuning")
+    assert not action.verify(None)[0]
+    assert action.apply(None).state is ActionState.FAILED
+    action.backup(store, store.begin(kind="test"), None)
+    assert action.apply(None).state is ActionState.APPLIED
+    assert action.verify(None)[0] is True
+    assert action.verify(None)[0] is False
+    assert action.apply(None).state is ActionState.FAILED
+    action.backup(store, store.begin(kind="test"), None)
+    # A later failed backup invalidates the still-unconsumed previous preparation.
+    with pytest.raises(base.AutotuningReceiptError):
+        action.backup(store, store.begin(kind="test"), None)
+    assert action.apply(None).state is ActionState.FAILED
+    assert action.verify(None)[0] is False
+    assert _tcp_calls(cmd) == [_auto_show(), _auto_show(), _auto_set("normal"), _auto_show(),
+                              _auto_show(), _auto_show()]
+
+    # A previous successful but unverified write cannot be used as the
+    # current attempt's receipt after a new backup or failed setter.
+    cmd = Mock(side_effect=[(0, _auto_row("disabled")), (0, _auto_row("disabled")),
+                            (0, "Ok."), (0, _auto_row("restricted")),
+                            (0, _auto_row("restricted")), (5, "PRIVATE_WRITE_ERROR")])
+    monkeypatch.setattr(pw, "run_cmd", cmd)
+    action = REGISTRY.get("tcp.autotuning")
+    action.backup(store, store.begin(kind="test"), None)
+    assert action.apply(None).state is ActionState.APPLIED
+    action.backup(store, store.begin(kind="test"), None)
+    assert not action.verify(None)[0]
+    failed = action.apply(None)
+    assert failed.state is ActionState.FAILED and failed.verified is False
+    assert "PRIVATE_WRITE_ERROR" not in str(failed.to_dict())
+    assert not action.verify(None)[0]
+    assert _tcp_calls(cmd) == [_auto_show(), _auto_show(), _auto_set("normal"),
+                              _auto_show(), _auto_show(), _auto_set("normal")]
+
+
+def test_tcp_autotuning_full_rollback_supported_legacy_and_current_values(store, monkeypatch):
+    from core.i18n import t
+    from core.repair.engine import rollback_summary_lines
+
+    for level in ("disabled", "highlyrestricted", "restricted", "normal", "experimental"):
+        for owner, modern in (("", False), ("tcp.autotuning", False), ("tcp.autotuning", True)):
+            session = store.begin(kind="test")
+            payload = {"level": level, "source": "netsh int tcp show global"}
+            if modern:
+                payload["schema"] = base.AUTOTUNING_SNAPSHOT_SCHEMA
+            item = store.capture_state(session, key="tcp:autotuning", kind="tcp", label="TCP",
+                                       payload=payload)
+            item.action_id = owner
+            store.save(session)
+            cmd = Mock(side_effect=[(0, _auto_row("normal")), (0, "Ok."), (0, _auto_row(level))])
+            monkeypatch.setattr(pw, "run_cmd", cmd)
+            report = RepairEngine(store=store).rollback(session.session_id, None)
+            assert report.ok_count == 1 and report.fail_count == 0 and report.marked_restored
+            assert report.results[0].state is ActionState.ROLLED_BACK and report.results[0].verified is True
+            assert report.results[0].message == t("msg.autotuning_restored", level=level)
+            assert _tcp_calls(cmd) == [_auto_show(), _auto_set(level), _auto_show()]
+            assert store.load(session.session_id).restored_at is not None
+            assert t("repair.autotuning.scope") in rollback_summary_lines(report)
+
+
+def test_tcp_autotuning_rollback_rejects_malformed_ownership_and_unconfirmed_restore(store, monkeypatch):
+    from core.i18n import t
+    from core.repair.engine import rollback_summary_lines
+
+    for key, kind, owner, payload in (
+        ("tcp:autotuning", "tcp", "", {}),
+        ("tcp:autotuning", "tcp", "", {"level": "normal"}),
+        ("tcp:autotuning", "tcp", "", {"level": "normal", "source": "other"}),
+        ("tcp:autotuning", "tcp", "", {"level": "normal-extra", "source": base.AUTOTUNING_SOURCE}),
+        ("tcp:autotuning", "tcp", "", {"level": "normal;echo", "source": base.AUTOTUNING_SOURCE}),
+        ("tcp:autotuning", "tcp", "", {"level": "normal\n", "source": base.AUTOTUNING_SOURCE}),
+        ("tcp:autotuning", "tcp", "", {"level": 1, "source": base.AUTOTUNING_SOURCE}),
+        ("tcp:autotuning", "tcp", "", {"level": True, "source": base.AUTOTUNING_SOURCE}),
+        ("tcp:autotuning", "tcp", "", {"level": ["normal"], "source": base.AUTOTUNING_SOURCE}),
+        ("tcp:autotuning", "tcp", "", {"level": "normal", "source": base.AUTOTUNING_SOURCE,
+                                        "schema": base.AUTOTUNING_SNAPSHOT_SCHEMA}),
+        ("tcp:autotuning", "tcp", "tcp.autotuning", {"level": "normal", "source": base.AUTOTUNING_SOURCE,
+                                                      "schema": "unknown"}),
+        ("tcp:autotuning", "tcp", "tcp.heuristics", {"level": "normal", "source": base.AUTOTUNING_SOURCE}),
+        ("tcp:heuristics", "tcp", "tcp.autotuning", {"level": "normal", "source": base.AUTOTUNING_SOURCE}),
+        ("tcp:autotuning", "registry", "tcp.autotuning", {"level": "normal", "source": base.AUTOTUNING_SOURCE}),
+    ):
+        session = store.begin(kind="test")
+        item = store.capture_state(session, key=key, kind=kind, label="TCP", payload=payload)
+        item.action_id = owner
+        store.save(session)
+        cmd = Mock(side_effect=AssertionError("native command forbidden"))
+        monkeypatch.setattr(pw, "run_cmd", cmd)
+        report = RepairEngine(store=store).rollback(session.session_id, None)
+        assert report.fail_count == 1 and not report.marked_restored
+        assert report.results[0].verified is False
+        assert t("repair.autotuning.snapshot_unconfirmed") in report.results[0].error
+        assert store.load(session.session_id).restored_at is None
+        cmd.assert_not_called()
+
+    good = (0, _auto_row("normal"))
+    for responses, calls in (
+        ([(0, _auto_row("normal-extra"))], [_auto_show()]),
+        ([(0, _auto_row("normal") + "\nGroup Policy override")], [_auto_show()]),
+        ([(5, "SYNTHETIC_PRIVATE_TEXT")], [_auto_show()]),
+        ([good, (5, "SYNTHETIC_PRIVATE_TEXT")], [_auto_show(), _auto_set("restricted")]),
+        ([good, (0, "Group Policy override")], [_auto_show(), _auto_set("restricted")]),
+        ([good, (0, "Ok."), good], [_auto_show(), _auto_set("restricted"), _auto_show()]),
+        ([good, (0, "Ok."), (0, _auto_row("restricted-extra"))], [_auto_show(), _auto_set("restricted"), _auto_show()]),
+        ([good, (0, "Ok."), (5, "SYNTHETIC_PRIVATE_TEXT")], [_auto_show(), _auto_set("restricted"), _auto_show()]),
+        ([good, (0, "Ok."), (0, _auto_row("restricted") + "\nGroup Policy override")], [_auto_show(), _auto_set("restricted"), _auto_show()]),
+    ):
+        for full in (True, False):
+            session = store.begin(kind="test")
+            item = store.capture_state(session, key="tcp:autotuning", kind="tcp", label="TCP",
+                                       payload={"level": "restricted", "source": base.AUTOTUNING_SOURCE})
+            cmd = Mock(side_effect=responses)
+            monkeypatch.setattr(pw, "run_cmd", cmd)
+            if full:
+                report = RepairEngine(store=store).rollback(session.session_id, None)
+                assert report.fail_count == 1 and not report.marked_restored
+                assert t("repair.autotuning.rollback_hint") in rollback_summary_lines(report)
+                assert "可直接重试" not in "\n".join(rollback_summary_lines(report))
+                result = report.results[0]
+            else:
+                result = REGISTRY.get("tcp.autotuning").rollback(store, store.load(session.session_id), None)
+                assert t("repair.autotuning.rollback_hint") in result.detail
+            assert result.state is ActionState.ROLLBACK_FAILED and result.verified is False
+            assert "SYNTHETIC_PRIVATE_TEXT" not in str(result.to_dict())
+            assert _tcp_calls(cmd) == calls
+            saved = store.load(session.session_id)
+            assert saved.restored_at is None and saved.items[0].payload["level"] == "restricted"
+            assert Path(saved.path, item.file_name).is_file()
+
+    session = store.begin(kind="test")
+    item = store.capture_state(session, key="tcp:autotuning", kind="tcp", label="TCP",
+                               payload={"level": "normal", "source": base.AUTOTUNING_SOURCE})
+    cmd = Mock(side_effect=AssertionError("native command forbidden"))
+    monkeypatch.setattr(pw, "run_cmd", cmd)
+    result = rollback.rollback_item(store, session, None, item, elevated=False)
+    assert result.state is ActionState.SKIPPED and result.verified is False
+    cmd.assert_not_called()
+
+
+def test_tcp_autotuning_rollback_session_uniqueness_and_snapshot_binding(store, monkeypatch):
+    from core.i18n import t
+
+    payload = {"level": "restricted", "source": base.AUTOTUNING_SOURCE}
+    for shape in ("duplicate_key", "duplicate_owner", "misowned_key", "missing_file",
+                  "mismatched_file", "duplicate_json", "oversize", "unsafe_path"):
+        for route in ("full", "single", "direct"):
+            session = store.begin(kind="test")
+            item = store.capture_state(session, key="tcp:autotuning", kind="tcp", label="TCP",
+                                       payload=dict(payload))
+            item.action_id = "tcp.autotuning"
+            path = Path(session.path, item.file_name)
+            if shape == "duplicate_key":
+                store.capture_state(session, key="tcp:autotuning", kind="tcp", label="TCP",
+                                    payload=dict(payload))
+            elif shape == "duplicate_owner":
+                competing = store.capture_state(session, key="tcp:other", kind="tcp", label="TCP",
+                                                payload=dict(payload))
+                competing.action_id = "tcp.autotuning"
+            elif shape == "misowned_key":
+                item.action_id = "tcp.heuristics"
+            elif shape == "missing_file":
+                path.unlink()
+            elif shape == "mismatched_file":
+                path.write_text(json.dumps(dict(payload, level="normal")), encoding="utf-8")
+            elif shape == "duplicate_json":
+                path.write_text('{"level":"normal","level":"restricted","source":"netsh int tcp show global"}',
+                                encoding="utf-8")
+            elif shape == "oversize":
+                path.write_bytes(b" " * 4097)
+            elif shape == "unsafe_path":
+                item.file_name = os.path.join("state", "..", "other.json")
+            store.save(session)
+            cmd = Mock(side_effect=AssertionError("unexpected native command"))
+            monkeypatch.setattr(pw, "run_cmd", cmd)
+            if route == "full":
+                report = RepairEngine(store=store).rollback(session.session_id, None)
+                expected_failures = 2 if shape.startswith("duplicate_") and shape != "duplicate_json" else 1
+                assert report.fail_count == expected_failures and report.ok_count == 0
+                assert not report.marked_restored
+                for failed in report.results:
+                    assert failed.state is ActionState.ROLLBACK_FAILED and failed.verified is False
+                    assert t("repair.autotuning.snapshot_unconfirmed") in failed.error
+            elif route == "single":
+                failed = REGISTRY.get("tcp.autotuning").rollback(store, store.load(session.session_id), None)
+                assert failed.state is ActionState.ROLLBACK_FAILED and failed.verified is False
+                assert t("repair.autotuning.snapshot_unconfirmed") in failed.error
+                if shape == "duplicate_owner":
+                    assert "tcp:other" in failed.error and "tcp:autotuning" in failed.error
+            else:
+                failed = rollback.rollback_item(store, session, None, item, elevated=True)
+                assert failed.state is ActionState.ROLLBACK_FAILED and failed.verified is False
+                assert t("repair.autotuning.snapshot_unconfirmed") in failed.error
+            cmd.assert_not_called()
+            assert store.load(session.session_id).restored_at is None
+
+    # Even a valid but stale/detached in-memory item cannot authorize a different
+    # persisted snapshot. These are actual loaded sessions, not mock manifests.
+    session = store.begin(kind="test")
+    item = store.capture_state(session, key="tcp:autotuning", kind="tcp", label="TCP",
+                               payload=dict(payload))
+    another_load = store.load(session.session_id)
+    cmd = Mock(side_effect=AssertionError("unexpected native command"))
+    monkeypatch.setattr(pw, "run_cmd", cmd)
+    detached = rollback.rollback_item(store, session, None, another_load.items[0], elevated=True)
+    assert detached.state is ActionState.ROLLBACK_FAILED and detached.verified is False
+    another_load.items[0].payload["level"] = "normal"
+    Path(another_load.path, another_load.items[0].file_name).write_text(
+        json.dumps(another_load.items[0].payload), encoding="utf-8",
+    )
+    store.save(another_load)
+    stale = rollback.rollback_item(store, session, None, item, elevated=True)
+    assert stale.state is ActionState.ROLLBACK_FAILED and stale.verified is False
+    single = REGISTRY.get("tcp.autotuning").rollback(store, session, None)
+    assert single.state is ActionState.ROLLBACK_FAILED and single.verified is False
+    cmd.assert_not_called()
+
+    # A whole-session duplicate refuses every auto-tuning write but still
+    # restores the independent legacy WSH item through its original command.
+    session = store.begin(kind="test")
+    store.capture_state(session, key="tcp:autotuning", kind="tcp", label="TCP", payload=dict(payload))
+    competing = store.capture_state(session, key="tcp:other", kind="tcp", label="TCP", payload=dict(payload))
+    competing.action_id = "tcp.autotuning"
+    heur = store.capture_state(session, key="tcp:heuristics", kind="tcp", label="WSH",
+                              payload={"level": "disabled"})
+    heur.action_id = "tcp.heuristics"
+    store.save(session)
+    wsh = Mock(return_value="Ok.")
+    monkeypatch.setattr(rollback, "run_or_raise", wsh)
+    report = RepairEngine(store=store).rollback(session.session_id, None)
+    assert report.fail_count == 2 and report.ok_count == 1 and not report.marked_restored
+    wsh.assert_called_once_with(["netsh", "int", "tcp", "set", "heuristics", "wsh=disabled"],
+                                timeout=25, what="恢复窗口缩放启发式为 disabled")
+    cmd.assert_not_called()
+
+
+def test_tcp_autotuning_failed_manual_backup_is_not_restorable(store, monkeypatch):
+    from core.repair.engine import create_manual_backup
+
+    # The real manual-backup dispatcher keeps going after capture exceptions.
+    # A capture_state that appended/saved before raising must be removed from
+    # its session rather than becoming a trusted legacy item.
+    with monkeypatch.context() as patch:
+        real_capture = store.capture_state
+        def append_then_fail(*args, **kwargs):
+            real_capture(*args, **kwargs)
+            raise OSError("SYNTHETIC_PRIVATE_TEXT")
+        patch.setattr(store, "capture_state", append_then_fail)
+        patch.setattr(REGISTRY, "ids", lambda: ["tcp.autotuning"])
+        cmd = Mock(return_value=(0, _auto_row("restricted")))
+        patch.setattr(pw, "run_cmd", cmd)
+        session = create_manual_backup(store, SimpleNamespace(primary=None))
+        assert session.items == [] and store.load(session.session_id).items == []
+        assert "部分项目未成功" in session.note
+        assert "SYNTHETIC_PRIVATE_TEXT" not in session.note
+        assert _tcp_calls(cmd) == [_auto_show()]
+
+    # Simulate persistent failure to finalize ownership or save cleanup after
+    # the real capture_state has saved the pending new-format item. The
+    # caller's session is cleaned; the on-disk pending item is deliberately
+    # not accepted as a legacy backup by direct or single rollback.
+    session = store.begin(kind="手工备份")
+    previous = store.capture_state(session, key="tcp:heuristics", kind="tcp", label="WSH",
+                                   payload={"level": "disabled"})
+    with monkeypatch.context() as patch:
+        real_save = store.save
+        calls = 0
+        def save_pending_only(value):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return real_save(value)
+            raise OSError("SYNTHETIC_PRIVATE_TEXT")
+        patch.setattr(store, "save", save_pending_only)
+        cmd = Mock(return_value=(0, _auto_row("restricted")))
+        patch.setattr(pw, "run_cmd", cmd)
+        action = REGISTRY.get("tcp.autotuning")
+        with pytest.raises(base.AutotuningReceiptError) as raised:
+            action.backup(store, session, None)
+        assert "SYNTHETIC_PRIVATE_TEXT" not in str(raised.value)
+        assert session.items == [previous]
+        assert calls == 3
+        assert _tcp_calls(cmd) == [_auto_show()]
+        assert action.apply(None).state is ActionState.FAILED
+        persisted = store.load(session.session_id)
+        pending = next(item for item in persisted.items if item.key == "tcp:autotuning")
+        assert pending.payload["schema"] == base.AUTOTUNING_SNAPSHOT_SCHEMA
+        assert pending.action_id == ""
+        cmd = Mock(side_effect=AssertionError("unexpected native command"))
+        patch.setattr(pw, "run_cmd", cmd)
+        direct = rollback.rollback_item(store, persisted, None, pending, elevated=True)
+        single = REGISTRY.get("tcp.autotuning").rollback(store, persisted, None)
+        assert direct.state is ActionState.ROLLBACK_FAILED and direct.verified is False
+        assert single.state is ActionState.ROLLBACK_FAILED and single.verified is False
+        cmd.assert_not_called()
 
 
 def test_dns_mode_not_taken_from_alias(store, monkeypatch):

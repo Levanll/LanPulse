@@ -1228,8 +1228,7 @@ CATALOG: dict[str, str] = {
                                                 "会丢失用户自己添加的全部自定义记录，"
                                                 "因此默认不勾选，且执行前强制二次确认。",
     "action.tcp.autotuning.title": "恢复 TCP 接收窗口自动调节",
-    "action.tcp.autotuning.description": "把 TCP autotuning 级别恢复为 normal。"
-                                         "被手动关掉会导致高延迟链路吞吐骤降。",
+    "action.tcp.autotuning.description": "核对已备份的活动值后请求将 TCP 接收窗口设置调为 normal。只校验活动值，不保证提速或联网；受管理设备请咨询 IT。",
     "action.tcp.heuristics.title": "关闭启发式窗口缩放限制",
     "action.tcp.heuristics.description": "窗口缩放启发式在 Windows 10 1803 之后已被系统废弃，"
                                          "修改不会产生实际效果。保留此项仅为兼容旧系统；"
@@ -1579,11 +1578,22 @@ CATALOG: dict[str, str] = {
     "err.autotuning_parse": "无法从 `netsh int tcp show global` 解析出当前的 autotuning 级别，"
                             "原始输出：{values}",
     "preview.autotuning.target": "TCP 接收窗口自动调节级别",
-    "preview.autotuning.note": "只改全局参数，不重置协议栈，无需重启",
+    "preview.autotuning.note": "核对已备份的活动值后请求更改全局参数，可能影响 TCP 行为。读回活动值不核实持久化设置、生效策略、既有连接或网络恢复；操作非原子。未出现策略提示不证明不受管理；受管理设备请咨询 IT。",
+    "repair.autotuning.read_unconfirmed": "无法确认唯一且受支持的 TCP 接收窗口活动级别。",
+    "repair.autotuning.policy_unconfirmed": "TCP 输出包含策略相关提示，无法自动确认；受管理设备请咨询 IT。",
+    "repair.autotuning.backup_unconfirmed": "无法确认本次准备的自动调节备份，已在写入前停止此动作。",
+    "repair.autotuning.drift": "报告的活动自动调节级别自备份后已改变；此动作在写入前停止，请保留备份并核对设置。",
+    "repair.autotuning.write_unconfirmed": "自动调节命令结果未确认，可能已发生修改；请保留备份、核对当前设置，不要盲目重试。",
+    "repair.autotuning.readback_unconfirmed": "无法确认自动调节活动值读回。请保留备份；不自动重试或补偿。",
+    "repair.autotuning.no_current_write": "没有本次成功的自动调节写入回执，无法确认此动作。",
+    "repair.autotuning.snapshot_unconfirmed": "备份未明确标识受支持的自动调节值与匹配的动作归属，拒绝自动还原。",
+    "repair.autotuning.scope": "仅核对读取时报告的自动调节全局活动值，未验证持久化设置、生效策略、连接行为或网络恢复；操作非原子。",
+    "repair.autotuning.partial_hint": "自动调节未获确认。请保留备份会话 {session}，核对当前活动值与预期设置后再明确决定是否还原；受管理设备请咨询 IT，不自动重试。",
+    "repair.autotuning.rollback_hint": "请保留自动调节备份，核对报告的活动值及预期设置，不要盲目重试或绕过受管理策略；受管理设备请咨询 IT。",
     "label.autotuning": "TCP 自动调谐级别",
-    "msg.autotuning_done": "TCP 自动调谐级别已设为 {value}",
-    "msg.autotuning_verify_ok": "读回 autotuning = {value}",
-    "msg.autotuning_verify_fail": "读回 autotuning = {value}，期望 {expected}",
+    "msg.autotuning_done": "TCP 自动调节命令已返回，请求值为 {value}；请查看活动值读回",
+    "msg.autotuning_verify_ok": "报告的自动调节活动值读回为 {value}；未验证持久化设置、生效策略或联网",
+    "msg.autotuning_verify_fail": "报告的自动调节活动值读回为 {value}，预期为 {expected}。请保留备份；不自动重试。",
     "msg.heuristics_unreadable": "无法读取窗口缩放启发式参数，跳过该项：{err}",
     "msg.heuristics_missing": "当前输出中未识别到窗口缩放启发式参数，该项无需修复",
     "msg.heuristics_ineffective": "当前 Windows 版本已不再实际使用窗口缩放启发式"
@@ -1655,7 +1665,7 @@ CATALOG: dict[str, str] = {
     "err.rollback_firewall_empty": "防火墙备份中没有配置文件状态，无法恢复",
     "msg.firewall_restored": "防火墙已恢复：{profiles}",
     "err.rollback_tcp_empty": "备份中没有 TCP 参数原值（{key}）",
-    "msg.autotuning_restored": "TCP autotuninglevel 已恢复为 {level}",
+    "msg.autotuning_restored": "报告的 TCP 自动调节活动值读回与备份值 {level} 一致；仅确认该时点的活动值",
     "msg.heuristics_restored": "TCP 窗口缩放启发式已恢复为 {level}",
     "err.rollback_tcp_unknown": "无法从备份 key 判断 TCP 参数名：{key}",
     "err.rollback_netbios_guid": "备份中没有网卡 GUID（{key}），无法定位 NetBIOS 配置项",

@@ -1312,9 +1312,7 @@ CATALOG: dict[str, str] = {
                                                 "is lost, so it is unselected by default and always "
                                                 "needs a second confirmation.",
     "action.tcp.autotuning.title": "Restore TCP receive window auto-tuning",
-    "action.tcp.autotuning.description": "Sets the TCP autotuning level back to normal. Turning it "
-                                         "off manually makes throughput collapse on high-latency "
-                                         "links.",
+    "action.tcp.autotuning.description": "Requests normal for the TCP receive-window setting after confirming its backed-up active value. Active readback only; no speed or connectivity guarantee. Consult IT on managed devices.",
     "action.tcp.heuristics.title": "Disable the window scaling heuristics limit",
     "action.tcp.heuristics.description": "Window scaling heuristics were deprecated after Windows "
                                          "10 1803 and changing them has no effect. The item is "
@@ -1700,12 +1698,22 @@ CATALOG: dict[str, str] = {
     "err.autotuning_parse": "Cannot parse the current autotuning level from `netsh int tcp show "
                             "global`; raw output: {values}",
     "preview.autotuning.target": "TCP receive window auto-tuning level",
-    "preview.autotuning.note": "Changes a global parameter only; the stack is not reset and no "
-                               "reboot is needed",
+    "preview.autotuning.note": "Requests a global setting after checking the backed-up active value. This may affect TCP behavior. Active readback does not verify persistent settings, effective policy, existing connections or recovery; changes are not atomic. Absence of policy text does not prove an unmanaged setting. Consult IT on managed devices.",
+    "repair.autotuning.read_unconfirmed": "One supported active TCP receive-window level could not be confirmed.",
+    "repair.autotuning.policy_unconfirmed": "TCP output contains policy-related text; automatic confirmation is blocked. Consult IT on managed devices.",
+    "repair.autotuning.backup_unconfirmed": "The prepared auto-tuning backup could not be confirmed. This action stopped before writing.",
+    "repair.autotuning.drift": "The reported active auto-tuning level changed since backup. This action stopped before writing; keep the backup and review the setting.",
+    "repair.autotuning.write_unconfirmed": "The auto-tuning command result is unconfirmed. A change may have occurred; keep the backup, review the current setting and do not retry blindly.",
+    "repair.autotuning.readback_unconfirmed": "The active auto-tuning readback is unconfirmed. Keep the backup; no automatic retry or compensation.",
+    "repair.autotuning.no_current_write": "No current successful auto-tuning setter receipt; readback cannot confirm this action.",
+    "repair.autotuning.snapshot_unconfirmed": "The backup does not identify one supported auto-tuning level with matching action ownership. Automatic restore refused.",
+    "repair.autotuning.scope": "Only the reported active global auto-tuning value at read time was checked; persistent settings, effective policy, connection behavior and network recovery are not verified. Changes are not atomic.",
+    "repair.autotuning.partial_hint": "Auto-tuning could not be confirmed. Keep backup session {session}; review the current active setting and the intended configuration before explicitly requesting restoration. Consult IT on managed devices; no automatic retry.",
+    "repair.autotuning.rollback_hint": "Keep the auto-tuning backup. Review the reported active level and intended configuration; do not retry blindly or override managed policy. Consult IT on managed devices.",
     "label.autotuning": "TCP auto-tuning level",
-    "msg.autotuning_done": "TCP auto-tuning level set to {value}",
-    "msg.autotuning_verify_ok": "Read back autotuning = {value}",
-    "msg.autotuning_verify_fail": "Read back autotuning = {value}, expected {expected}",
+    "msg.autotuning_done": "TCP auto-tuning command returned for requested value {value}; see active readback",
+    "msg.autotuning_verify_ok": "Reported active auto-tuning readback equals {value}; persistent settings, effective policy and connectivity are not verified",
+    "msg.autotuning_verify_fail": "Reported active auto-tuning readback is {value}, expected {expected}. Keep the backup; no automatic retry.",
     "msg.heuristics_unreadable": "Cannot read window scaling heuristics; skipping this item: {err}",
     "msg.heuristics_missing": "Window scaling heuristics was not found in the output; nothing to "
                               "fix",
@@ -1795,7 +1803,7 @@ CATALOG: dict[str, str] = {
     "err.rollback_firewall_empty": "The firewall backup has no profile states; cannot restore",
     "msg.firewall_restored": "Firewall restored: {profiles}",
     "err.rollback_tcp_empty": "The backup has no original TCP parameter value ({key})",
-    "msg.autotuning_restored": "TCP autotuninglevel restored to {level}",
+    "msg.autotuning_restored": "Reported active TCP auto-tuning readback equals saved value {level}; point-in-time active value only",
     "msg.heuristics_restored": "TCP window scaling heuristics restored to {level}",
     "err.rollback_tcp_unknown": "Cannot determine the TCP parameter name from the backup key: {key}",
     "err.rollback_netbios_guid": "The backup has no adapter GUID ({key}); cannot locate the NetBIOS "

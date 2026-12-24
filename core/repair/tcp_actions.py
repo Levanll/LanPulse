@@ -1,8 +1,8 @@
 """TCP/IP 全局参数与协议栈重置。
 
 三个动作的破坏性依次上升：
-    tcp.autotuning  -> 只改一个全局开关，可精确回滚
-    tcp.heuristics  -> 同上
+    tcp.autotuning  -> 只改一个全局参数，核实本次 active 原值和读回，不保证完整恢复
+    tcp.heuristics  -> 旧版兼容动作
     tcp.reset_stack -> 重置协议栈，必须重启，回滚只能靠注册表整体导入
 
 reset_stack 的回滚边界要在报告里说清：netsh ip reset 会重写注册表项，
@@ -10,18 +10,27 @@ reset_stack 的回滚边界要在报告里说清：netsh ip reset 会重写注�
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from .. import platform_win as pw
 from ..i18n import t
 from ..models import ActionState, ActionResult, ChangePreview
 from .base import (
+    AUTOTUNING_SNAPSHOT_KEY,
+    AUTOTUNING_SOURCE,
+    AUTOTUNING_SNAPSHOT_SCHEMA,
+    AutotuningReceiptError,
     BaseAction,
+    confirm_autotuning_snapshot,
+    is_autotuning_item,
     netsh_tcp_set,
-    read_tcp_global,
+    normalize_autotuning_level,
+    read_tcp_autotuning,
     register_action,
     run_or_raise,
     tcp_value,
+    validate_autotuning_output,
 )
 
 TCPIP_PARAMS = r"HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters"
@@ -30,11 +39,18 @@ WINSOCK_PARAMS = r"HKLM\SYSTEM\CurrentControlSet\Services\WinSock2\Parameters"
 _RESTART_NOTE = "该操作需要重启计算机才能完全生效"
 
 
-def _tcp_global(ctx: Any) -> dict[str, str]:
-    cached = getattr(ctx, "cached", None)
-    if callable(cached):
-        return cached("repair:tcp_global", read_tcp_global)
-    return read_tcp_global()
+@dataclass(frozen=True)
+class _PreparedAutotuning:
+    store: Any
+    session_id: str
+    session_path: str
+    file_name: str
+    level: str
+    fingerprint: str
+
+
+def _autotuning_payload(level: str) -> dict[str, str]:
+    return {"level": level, "source": AUTOTUNING_SOURCE, "schema": AUTOTUNING_SNAPSHOT_SCHEMA}
 
 
 # --------------------------------------------------------------------------- #
@@ -42,68 +58,144 @@ def _tcp_global(ctx: Any) -> dict[str, str]:
 # --------------------------------------------------------------------------- #
 @register_action("tcp.autotuning")
 class TcpAutotuningAction(BaseAction):
-    """恢复 TCP 接收窗口自动调节为 normal。
+    """Restore the reported active global receive-window level to normal.
 
-    被手动关成 disabled/restricted 后，高延迟链路（跨运营商、出国）吞吐会塌到
-    原来的几分之一，而用户通常完全不知道是自己或某个"优化软件"关的。
+    Unlike an unguarded direct setter, apply requires this instance's saved
+    backup. Neither the backup nor a readback establishes persistent settings
+    or effective behavior of existing connections.
     """
 
     action_id = "tcp.autotuning"
     target_value = "normal"
-    _keywords = ("autotuning", "auto-tuning", "自动调谐", "自动调节")
+
+    def __init__(self) -> None:
+        self._prepared: _PreparedAutotuning | None = None
+        self._write_completed = False
 
     def preview(self, ctx: Any) -> ChangePreview:
-        values = _tcp_global(ctx)
-        current = tcp_value(values, *self._keywords) or "未知"
-        return ChangePreview(
-            target="TCP 接收窗口自动调节级别",
-            before=current,
-            after=self.target_value,
-            note="只改全局参数，不重置协议栈，无需重启",
-        )
+        note = t("preview.autotuning.note")
+        try:
+            current = read_tcp_autotuning()
+        except AutotuningReceiptError as exc:
+            current = t("common.unknown")
+            note = f"{note}\n{exc}"
+        return ChangePreview(target=t("preview.autotuning.target"), before=current,
+                             after=self.target_value, note=note)
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
-        values = _tcp_global(ctx)
-        current = tcp_value(values, *self._keywords)
-        if not current:
-            # 拿不到当前值就等于"无法回滚"，这种情况下宁可中止，也不要盲改
-            raise RuntimeError(
-                "无法从 `netsh int tcp show global` 解析出当前的 autotuning 级别，"
-                f"原始输出：{values or '（空）'}"
+        self._prepared = None
+        self._write_completed = False
+        current = read_tcp_autotuning()
+        level = normalize_autotuning_level(current)
+        if level is None or level != current:
+            raise AutotuningReceiptError(t("repair.autotuning.read_unconfirmed"))
+        before = list(session.items)
+        try:
+            if any(is_autotuning_item(item) for item in before):
+                raise ValueError("Competing auto-tuning backup")
+            item = store.capture_state(
+                session, key=AUTOTUNING_SNAPSHOT_KEY, kind="tcp", label=t("label.autotuning"),
+                payload=_autotuning_payload(current),
             )
-        key = "tcp:autotuning"
-        store.capture_state(
-            session,
-            key=key,
-            kind="tcp",
-            label="TCP 自动调谐级别",
-            payload={"level": current, "source": "netsh int tcp show global"},
-        )
-        return [key]
+            # The captured schema is deliberately not restorable with an
+            # empty owner until this checked preparation completes.
+            item.action_id = self.action_id
+            saved_level, fingerprint = confirm_autotuning_snapshot(
+                store, session, item, reload_manifest=False,
+            )
+            if saved_level != current:
+                raise ValueError("Auto-tuning backup value mismatch")
+            prepared = _PreparedAutotuning(
+                store, session.session_id, session.path, item.file_name, current, fingerprint,
+            )
+            store.save(session)
+            self._prepared = prepared
+        except Exception:
+            # capture_state appends and persists before the caller finalizes
+            # ownership. Remove incomplete entries from the manual backup
+            # session as well. A persisted pending schema without owner is
+            # rejected by all restore routes, even if cleanup save fails.
+            session.items[:] = before
+            try:
+                store.save(session)
+            except Exception:
+                pass
+            raise AutotuningReceiptError(t("repair.autotuning.backup_unconfirmed")) from None
+        return [AUTOTUNING_SNAPSHOT_KEY]
+
+    def _confirm_prepared(self, prepared: _PreparedAutotuning) -> None:
+        try:
+            session = prepared.store.load(prepared.session_id)
+            if session.session_id != prepared.session_id or session.path != prepared.session_path or session.restored_at is not None:
+                raise ValueError("Auto-tuning backup session mismatch")
+            items = [item for item in session.items if is_autotuning_item(item)]
+            if (len(items) != 1 or items[0].file_name != prepared.file_name
+                    or items[0].payload != _autotuning_payload(prepared.level)
+                    or items[0].action_id != self.action_id):
+                raise ValueError("Auto-tuning backup ownership mismatch")
+            level, fingerprint = confirm_autotuning_snapshot(
+                prepared.store, session, items[0], reload_manifest=False,
+            )
+            if level != prepared.level or fingerprint != prepared.fingerprint:
+                raise ValueError("Auto-tuning backup fingerprint mismatch")
+        except Exception:
+            raise AutotuningReceiptError(t("repair.autotuning.backup_unconfirmed")) from None
 
     def apply(self, ctx: Any) -> ActionResult:
-        result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
-                              started_at=pw.now())
-        out = netsh_tcp_set("autotuninglevel", self.target_value)
-        result.finished_at = pw.now()
-        result.message = f"TCP 自动调谐级别已设为 {self.target_value}"
-        if out:
-            result.detail.extend(line for line in out.splitlines() if line.strip())
-        return result
+        started = pw.now()
+        prepared, self._prepared = self._prepared, None
+        self._write_completed = False
+
+        def failure(message: str) -> ActionResult:
+            return ActionResult(action_id=self.action_id, state=ActionState.FAILED,
+                                started_at=started, finished_at=pw.now(), verified=False,
+                                message=message, error=message)
+
+        if prepared is None or self.target_value != "normal":
+            return failure(t("repair.autotuning.backup_unconfirmed"))
+        try:
+            self._confirm_prepared(prepared)
+            if read_tcp_autotuning() != prepared.level:
+                return failure(t("repair.autotuning.drift"))
+        except AutotuningReceiptError as exc:
+            return failure(str(exc))
+        try:
+            output = netsh_tcp_set("autotuninglevel", "normal")
+            validate_autotuning_output(output)
+        except AutotuningReceiptError as exc:
+            return failure(f"{t('repair.autotuning.write_unconfirmed')} {exc}")
+        except Exception:
+            return failure(t("repair.autotuning.write_unconfirmed"))
+        self._write_completed = True
+        return ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
+                            started_at=started, finished_at=pw.now(),
+                            message=t("msg.autotuning_done", value="normal"))
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
-        # 现读，不复用 ctx 缓存：verify 的意义就是绕开缓存看真实状态
-        values = read_tcp_global()
-        current = tcp_value(values, *self._keywords)
-        if current.strip().lower().startswith(self.target_value):
-            return True, f"读回 autotuning = {current}"
-        return False, f"读回 autotuning = {current or '解析失败'}，期望 {self.target_value}"
+        # A consumed or failed attempt has no current setter receipt.
+        completed, self._write_completed = self._write_completed, False
+        if not completed:
+            return False, t("repair.autotuning.no_current_write")
+        try:
+            current = read_tcp_autotuning()
+        except AutotuningReceiptError as exc:
+            return False, f"{t('repair.autotuning.readback_unconfirmed')} {exc}"
+        if current == "normal":
+            return True, t("msg.autotuning_verify_ok", value=current)
+        return False, t("msg.autotuning_verify_fail", value=current, expected="normal")
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
         from .rollback import rollback_items_of_kind
 
-        return rollback_items_of_kind(store, session, ctx, kind="tcp",
-                                      action_id=self.action_id)
+        self._prepared = None
+        self._write_completed = False
+        result = rollback_items_of_kind(store, session, ctx, kind="tcp",
+                                        action_id=self.action_id)
+        if result.state is ActionState.ROLLED_BACK:
+            result.detail.append(t("repair.autotuning.scope"))
+        elif result.state is ActionState.ROLLBACK_FAILED:
+            result.detail.append(t("repair.autotuning.rollback_hint"))
+        return result
 
 
 # --------------------------------------------------------------------------- #

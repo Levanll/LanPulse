@@ -209,6 +209,16 @@ def _has_firewall_failure(report: RepairReport) -> bool:
                for r in report.results)
 
 
+def _has_autotuning_failure(report: RepairReport) -> bool:
+    return any(r.action_id == "tcp.autotuning" and r.state is ActionState.FAILED
+               for r in report.results)
+
+
+def _has_autotuning_receipt(report: RepairReport) -> bool:
+    return any(r.action_id == "tcp.autotuning" and r.verified is True
+               for r in report.results)
+
+
 def _has_other_failure(report: RepairReport) -> bool:
     return any(r.action_id not in _PROXY_HKCU_IDS
                and r.state in (ActionState.FAILED, ActionState.ROLLBACK_FAILED)
@@ -261,6 +271,12 @@ def repair_summary_lines(report: RepairReport) -> list[str]:
             caution = t("repair.firewall.partial_hint", session=report.session_id)
             if caution not in hint:
                 lines.append(caution)
+        if _has_autotuning_failure(report):
+            caution = t("repair.autotuning.partial_hint", session=report.session_id)
+            if caution not in hint:
+                lines.append(caution)
+        if _has_autotuning_receipt(report):
+            lines.append(t("repair.autotuning.scope"))
         return lines
     if _dhcp_only_receipt(report):
         lines.extend(["", t("msg.renew.receipt", session=report.session_id)])
@@ -273,10 +289,14 @@ def repair_summary_lines(report: RepairReport) -> list[str]:
             lines.append(t("repair.proxy_scope.partial_backup_hint", session=report.session_id))
             if _has_other_failure(report):
                 lines.append(t("repair.proxy_scope.mixed_other"))
-        elif not pending and not _has_firewall_failure(report):
+        elif not pending and not _has_firewall_failure(report) and not _has_autotuning_failure(report):
             lines.append("⚠ 部分动作未成功，建议到「备份与回滚」回滚本次会话。")
         if _has_firewall_failure(report):
             lines.append(t("repair.firewall.partial_hint", session=report.session_id))
+        if _has_autotuning_failure(report):
+            lines.append(t("repair.autotuning.partial_hint", session=report.session_id))
+    if _has_autotuning_receipt(report):
+        lines.append(t("repair.autotuning.scope"))
     if _has_dhcp_receipt(report):
         lines.append(t("msg.renew.mixed_caveat"))
     lines.append("")
@@ -320,12 +340,20 @@ def rollback_summary_lines(report: RollbackReport) -> list[str]:
     if report.error:
         lines.append("")
         lines.append(report.error)
+    autotuning_failure = any(r.action_id == "rollback:tcp:autotuning"
+                             and r.state is ActionState.ROLLBACK_FAILED for r in report.results)
     if fail:
         lines.append("")
-        if any(r.action_id == f"rollback:{FIREWALL_SNAPSHOT_KEY}" for r in report.results):
+        firewall_result = any(r.action_id == f"rollback:{FIREWALL_SNAPSHOT_KEY}" for r in report.results)
+        if firewall_result:
             lines.append(t("repair.firewall.rollback_hint"))
-        else:
+        if autotuning_failure:
+            lines.append(t("repair.autotuning.rollback_hint"))
+        elif not firewall_result:
             lines.append("部分项目未能还原，可直接重试（备份文件未被改动）。")
+    if any(r.action_id == "rollback:tcp:autotuning" and r.state is ActionState.ROLLED_BACK
+           for r in report.results):
+        lines.append(t("repair.autotuning.scope"))
     return lines
 
 
@@ -657,6 +685,8 @@ class RepairEngine:
             report.rollback_hint = t("repair.proxy_scope.partial_backup_hint", session=report.session_id)
         elif report.partial and _has_firewall_failure(report):
             report.rollback_hint = t("repair.firewall.partial_hint", session=report.session_id)
+        elif report.partial and _has_autotuning_failure(report):
+            report.rollback_hint = t("repair.autotuning.partial_hint", session=report.session_id)
         elif report.partial:
             report.rollback_hint = (
                 f"本轮有 {failures} 个动作未能完成或校验未通过，"
@@ -682,6 +712,12 @@ class RepairEngine:
             caution = t("repair.firewall.partial_hint", session=report.session_id)
             if caution not in report.rollback_hint:
                 report.rollback_hint += "\n" + caution
+        if _has_autotuning_failure(report):
+            caution = t("repair.autotuning.partial_hint", session=report.session_id)
+            if caution not in report.rollback_hint:
+                report.rollback_hint += "\n" + caution
+        if _has_autotuning_receipt(report):
+            report.rollback_hint += "\n" + t("repair.autotuning.scope")
         return report
 
     @staticmethod

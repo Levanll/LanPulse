@@ -202,14 +202,22 @@ def test_copy_failure_does_not_stop_other_item_in_session(synth,monkeypatch):
     from pathlib import Path
     store,inv,runner,static,auto=synth
     session=store.begin(kind="synthetic")
-    other=store.capture_state(session,key="tcp:autotuning",kind="tcp",label="TCP",payload={"level":"normal"})
+    other=store.capture_state(session,key="tcp:autotuning",kind="tcp",label="TCP",
+                              payload={"level":"normal","source":"netsh int tcp show global"})
     item=store.capture_state(session,key="dns:test-guid",kind="dns",label="DNS",payload=_item().payload)
     copy=Path(store.snapshot_path(session,item.file_name,"state"));copy.write_bytes(b'{}')
-    tcp=Mock();monkeypatch.setattr(rb,"netsh_tcp_set",tcp)
+    tcp=Mock(return_value="Ok.");monkeypatch.setattr(rb,"netsh_tcp_set",tcp)
+    runner.side_effect=["Receive Window Auto-Tuning Level : restricted",
+                        "Receive Window Auto-Tuning Level : normal"]
     report=RepairEngine(store=store).rollback(session.session_id,None)
     assert [r.state for r in report.results]==[ActionState.ROLLBACK_FAILED,ActionState.ROLLED_BACK]
+    assert report.results[1].verified is True
     assert not report.marked_restored and store.load(session.session_id).restored_at is None
     tcp.assert_called_once_with("autotuninglevel","normal")
+    assert [(c.args, c.kwargs) for c in runner.call_args_list] == [
+        ((["netsh","int","tcp","show","global"],), {"timeout":25,"what":"读取 TCP 全局参数"}),
+        ((["netsh","int","tcp","show","global"],), {"timeout":25,"what":"读取 TCP 全局参数"}),
+    ]
     static.assert_not_called();auto.assert_not_called();inv.assert_not_called()
 
 

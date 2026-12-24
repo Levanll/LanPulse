@@ -13,9 +13,14 @@
 """
 from __future__ import annotations
 
+import hashlib
 import inspect
+import json
+import os
 import re
+import stat
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Protocol, Sequence
 
 from .. import platform_win as pw
@@ -579,6 +584,166 @@ def netsh_firewall_set(profile: str, enabled: bool) -> str:
 # --------------------------------------------------------------------------- #
 # TCP 全局参数
 # --------------------------------------------------------------------------- #
+AUTOTUNING_SNAPSHOT_KEY = "tcp:autotuning"
+AUTOTUNING_ACTION_ID = "tcp.autotuning"
+AUTOTUNING_SOURCE = "netsh int tcp show global"
+AUTOTUNING_SNAPSHOT_SCHEMA = "tcp-autotuning-active-v1"
+_AUTOTUNING_LEVELS = frozenset(("disabled", "highlyrestricted", "restricted", "normal", "experimental"))
+_AUTOTUNING_FIELDS = frozenset(("receive window auto-tuning level",
+                                "接收窗口自动调节级别", "接收窗口自动调谐级别"))
+_AUTOTUNING_FIELD_HINTS = ("autotuning", "auto-tuning", "auto tuning", "自动调节", "自动调谐")
+_AUTOTUNING_ERROR_LINE = re.compile(
+    r"^(?:error\b|failed\b|access (?:is )?denied\b|错误|失败|拒绝访问)", re.I)
+
+
+class AutotuningReceiptError(RuntimeError):
+    """Only fixed localized messages; never include untrusted command output."""
+
+
+def normalize_autotuning_level(value: object) -> str | None:
+    if type(value) is not str or not value.isascii():
+        return None
+    level = value.strip(" \t").lower()
+    return level if level in _AUTOTUNING_LEVELS else None
+
+
+def validate_autotuning_output(output: object) -> None:
+    if (type(output) is not str or len(output) > 65536
+            or any(ord(ch) < 32 and ch not in "\t\r\n" for ch in output)
+            or any(0x7f <= ord(ch) <= 0x9f or ch in "\u2028\u2029" for ch in output)
+            or re.search(r"\r(?!\n)", output)):
+        raise AutotuningReceiptError(t("repair.autotuning.read_unconfirmed"))
+    folded = " ".join(output.casefold().split())
+    if "group policy" in folded or "组策略" in folded:
+        raise AutotuningReceiptError(t("repair.autotuning.policy_unconfirmed"))
+    if any(_AUTOTUNING_ERROR_LINE.match(line.lstrip(" \t*"))
+           for line in output.splitlines()):
+        raise AutotuningReceiptError(t("repair.autotuning.read_unconfirmed"))
+
+
+def parse_tcp_autotuning(output: str) -> str:
+    """A single exact supported field from the existing active-store command."""
+    validate_autotuning_output(output)
+    observed: list[str] = []
+    for line in output.splitlines():
+        match = re.fullmatch(r"[ \t]*([^:：]+?)[ \t]*[:：][ \t]*(.*?)[ \t]*", line)
+        field = match.group(1).strip(" \t").casefold() if match else ""
+        if field in _AUTOTUNING_FIELDS:
+            level = normalize_autotuning_level(match.group(2))
+            if level is None:
+                raise AutotuningReceiptError(t("repair.autotuning.read_unconfirmed"))
+            observed.append(level)
+        elif any(hint in line.casefold() for hint in _AUTOTUNING_FIELD_HINTS):
+            # A competing or malformed auto-tuning field is not evidence of
+            # one unique supported setting, even with a valid row elsewhere.
+            raise AutotuningReceiptError(t("repair.autotuning.read_unconfirmed"))
+    if len(observed) != 1:
+        raise AutotuningReceiptError(t("repair.autotuning.read_unconfirmed"))
+    return observed[0]
+
+
+def read_tcp_autotuning() -> str:
+    """Read the same command as before, without the lossy dictionary parser."""
+    try:
+        output = run_or_raise(["netsh", "int", "tcp", "show", "global"],
+                              timeout=25, what="读取 TCP 全局参数")
+    except Exception:
+        raise AutotuningReceiptError(t("repair.autotuning.read_unconfirmed")) from None
+    return parse_tcp_autotuning(output)
+
+
+def is_autotuning_item(item: Any) -> bool:
+    return item.key == AUTOTUNING_SNAPSHOT_KEY or item.action_id == AUTOTUNING_ACTION_ID
+
+
+def _autotuning_snapshot_level(item: Any) -> str:
+    payload = item.payload
+    if (item.key != AUTOTUNING_SNAPSHOT_KEY or item.kind != "tcp"
+            or type(payload) is not dict or type(payload.get("source")) is not str
+            or payload.get("source") != AUTOTUNING_SOURCE or type(item.action_id) is not str):
+        raise ValueError("Unconfirmed auto-tuning backup")
+    if set(payload) == {"level", "source"}:
+        # This is the exact historical app payload, with legacy empty owner.
+        if item.action_id not in ("", AUTOTUNING_ACTION_ID):
+            raise ValueError("Unconfirmed legacy auto-tuning owner")
+    elif set(payload) == {"level", "source", "schema"}:
+        # A newly captured file is not restorable until backup completion
+        # publishes its exact owner. This keeps partial manual backups inert.
+        if (type(payload.get("schema")) is not str or payload.get("schema") != AUTOTUNING_SNAPSHOT_SCHEMA
+                or item.action_id != AUTOTUNING_ACTION_ID):
+            raise ValueError("Unconfirmed new auto-tuning owner")
+    else:
+        raise ValueError("Unconfirmed auto-tuning backup shape")
+    level = normalize_autotuning_level(payload.get("level"))
+    if level is None:
+        raise ValueError("Unconfirmed saved auto-tuning value")
+    return level
+
+
+def _unique_autotuning_item(session: Any) -> Any:
+    items = [item for item in session.items if is_autotuning_item(item)]
+    if len(items) != 1:
+        raise ValueError("Non-unique auto-tuning backup")
+    return items[0]
+
+
+def _autotuning_state_identity(info: os.stat_result) -> tuple[int, int, int, int]:
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            or not 0 < info.st_size <= 4096):
+        raise ValueError("Unconfirmed auto-tuning state file")
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _unique_json_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value: dict[str, Any] = {}
+    for key, field in pairs:
+        if key in value:
+            raise ValueError("Duplicate auto-tuning state field")
+        value[key] = field
+    return value
+
+
+def confirm_autotuning_snapshot(store: Any, session: Any, item: Any, *,
+                                reload_manifest: bool = True) -> tuple[str, str]:
+    """Validate owner, unique session identity and matching bounded backup file.
+
+    Only the in-progress backup path opts out of reloading the manifest; the
+    exact owner has not been published yet. All restore paths reload it.
+    This is a point-in-time consistency check, not authentication or atomicity.
+    """
+    try:
+        if _unique_autotuning_item(session) is not item:
+            raise ValueError("Detached auto-tuning backup item")
+        level = _autotuning_snapshot_level(item)
+        if reload_manifest:
+            loaded = store.load(session.session_id)
+            if (loaded.session_id != session.session_id or loaded.path != session.path
+                    or loaded.restored_at != session.restored_at):
+                raise ValueError("Auto-tuning session changed")
+            persisted = _unique_autotuning_item(loaded)
+            if persisted.to_dict() != item.to_dict() or _autotuning_snapshot_level(persisted) != level:
+                raise ValueError("Auto-tuning manifest changed")
+            session, item = loaded, persisted
+        path = Path(store.snapshot_path(session, item.file_name, "state"))
+        before = _autotuning_state_identity(path.stat(follow_symlinks=False))
+        with path.open("rb") as fh:
+            if _autotuning_state_identity(os.fstat(fh.fileno())) != before:
+                raise ValueError("Auto-tuning file changed")
+            raw = fh.read(4097)
+            if _autotuning_state_identity(os.fstat(fh.fileno())) != before:
+                raise ValueError("Auto-tuning file changed")
+        if (_autotuning_state_identity(path.stat(follow_symlinks=False)) != before
+                or len(raw) != before[2]):
+            raise ValueError("Auto-tuning file changed")
+        copied = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_json_fields)
+        if type(copied) is not dict or copied != item.payload:
+            raise ValueError("Manifest and auto-tuning backup file differ")
+        return level, hashlib.sha256(raw).hexdigest()
+    except Exception:
+        raise AutotuningReceiptError(t("repair.autotuning.snapshot_unconfirmed")) from None
+
+
 def read_tcp_global() -> dict[str, str]:
     """解析 `netsh int tcp show global`，返回 {原始键名: 值}。
 
@@ -718,6 +883,17 @@ __all__ = [
     "netsh_tcp_set",
     "read_dns_config",
     "read_firewall_profiles",
+    "read_tcp_autotuning",
+    "parse_tcp_autotuning",
+    "normalize_autotuning_level",
+    "validate_autotuning_output",
+    "AutotuningReceiptError",
+    "AUTOTUNING_SNAPSHOT_KEY",
+    "AUTOTUNING_ACTION_ID",
+    "AUTOTUNING_SOURCE",
+    "AUTOTUNING_SNAPSHOT_SCHEMA",
+    "confirm_autotuning_snapshot",
+    "is_autotuning_item",
     "read_tcp_global",
     "reg_import",
     "register_action",
