@@ -25,6 +25,11 @@ from ..models import ActionState, ActionResult
 from ..i18n import t
 from ..firewall_repair_evidence import FIREWALL_SNAPSHOT_KEY, snapshot_profiles
 from .base import (
+    AutotuningReceiptError,
+    confirm_autotuning_snapshot,
+    is_autotuning_item,
+    read_tcp_autotuning,
+    validate_autotuning_output,
     netsh_dns_dhcp,
     netsh_dns_static,
     netsh_firewall_set,
@@ -56,14 +61,22 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
     "备份坏了"是两件事，混在一起会误导用户。
     """
     firewall_item = item.kind == KIND_FIREWALL or item.key == FIREWALL_SNAPSHOT_KEY
-    result = ActionResult(action_id=f"rollback:{FIREWALL_SNAPSHOT_KEY if firewall_item else item.key}",
+    autotuning_item = is_autotuning_item(item)
+    rollback_key = ("tcp:autotuning" if autotuning_item else
+                    FIREWALL_SNAPSHOT_KEY if firewall_item else item.key)
+    result = ActionResult(action_id=f"rollback:{rollback_key}",
                           started_at=pw.now())
     if elevated is None:
         elevated = pw.is_elevated()
     try:
+        if autotuning_item and (item.kind != KIND_TCP or item.key != "tcp:autotuning"
+                               or item.action_id not in ("", "tcp.autotuning")):
+            raise ValueError(t("repair.autotuning.snapshot_unconfirmed"))
         skipped_reason = _elevation_gate(item, elevated)
         if skipped_reason:
             result.state = ActionState.SKIPPED
+            if autotuning_item:
+                result.verified = False
             result.message = skipped_reason
             result.finished_at = pw.now()
             return result
@@ -72,7 +85,7 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
         detail = _dispatch(store, session, ctx, item, result)
     except Exception as exc:  # noqa: BLE001 - 逐项容错是刻意设计，但必须记录
         result.state = ActionState.ROLLBACK_FAILED
-        if firewall_item or item.kind in (KIND_HOSTS, KIND_DNS):
+        if autotuning_item or firewall_item or item.kind in (KIND_HOSTS, KIND_DNS):
             result.verified = False
         result.message = f"恢复「{item.label}」失败"
         result.error = f"{type(exc).__name__}: {exc}"
@@ -136,7 +149,7 @@ def _dispatch(store: Any, session: Any, ctx: Any, item: BackupItem,
     if kind == KIND_FIREWALL:
         return _rollback_firewall(item, result)
     if kind == KIND_TCP:
-        return _rollback_tcp(item, result)
+        return _rollback_tcp(store, session, item, result)
     if kind == KIND_NETBIOS:
         return _rollback_netbios(item, result)
     if kind == KIND_DHCP:
@@ -408,16 +421,33 @@ def _rollback_firewall(item: BackupItem, result: ActionResult) -> str:
     return t("repair.firewall.restore_readback")
 
 
-def _rollback_tcp(item: BackupItem, result: ActionResult) -> str:
+def _rollback_tcp(store: Any, session: Any, item: BackupItem, result: ActionResult) -> str:
+    if item.key == "tcp:autotuning":
+        level, _fingerprint = confirm_autotuning_snapshot(store, session, item)
+        # The explicitly requested restore still requires a current, unique
+        # active value. A different valid current value is not a mismatch
+        # with the saved level: reverting to that level is the requested action.
+        read_tcp_autotuning()
+        try:
+            output = netsh_tcp_set("autotuninglevel", level)
+            validate_autotuning_output(output)
+        except AutotuningReceiptError as exc:
+            raise AutotuningReceiptError(f"{t('repair.autotuning.write_unconfirmed')} {exc}") from None
+        except Exception:
+            raise AutotuningReceiptError(t("repair.autotuning.write_unconfirmed")) from None
+        try:
+            current = read_tcp_autotuning()
+        except AutotuningReceiptError as exc:
+            raise AutotuningReceiptError(f"{t('repair.autotuning.readback_unconfirmed')} {exc}") from None
+        if current != level:
+            raise RuntimeError(t("msg.autotuning_verify_fail", value=current, expected=level))
+        return t("msg.autotuning_restored", level=level)
+
+    # Legacy heuristics restore remains unchanged.
     payload = item.payload or {}
     level = (payload.get("level") or "").strip()
     if not level:
         raise RuntimeError(f"备份中没有 TCP 参数原值（{item.key}）")
-    # key 决定要设哪个参数，以及用哪条命令：autotuning 走 set global，
-    # heuristics 走 set heuristics wsh=（后者不在 set global 的合法参数里）
-    if item.key == "tcp:autotuning":
-        netsh_tcp_set("autotuninglevel", level)
-        return f"TCP autotuninglevel 已恢复为 {level}"
     if item.key == "tcp:heuristics":
         run_or_raise(["netsh", "int", "tcp", "set", "heuristics", f"wsh={level}"],
                      timeout=25, what=f"恢复窗口缩放启发式为 {level}")
@@ -464,6 +494,10 @@ def _rollback_netbios(item: BackupItem, result: ActionResult) -> str:
 # --------------------------------------------------------------------------- #
 def _belongs_to(item: BackupItem, kind: str, action_id: str) -> bool:
     """新会话按动作归属匹配。旧快照仅允许无歧义的类型或精确键。"""
+    if kind == KIND_TCP and action_id == "tcp.autotuning":
+        # Include every competing key OR owner (including malformed matches)
+        # so single-action rollback cannot bypass whole-session uniqueness.
+        return is_autotuning_item(item)
     if item.action_id:
         return item.action_id == action_id and item.kind == kind
     if item.kind != kind:
