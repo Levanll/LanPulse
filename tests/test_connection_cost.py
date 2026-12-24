@@ -86,17 +86,59 @@ def test_windows_parser_strict_enum_identity_and_independent_flags():
     assert "GetInternetConnectionProfile" not in cc._FIELDS_PS and "GetConnectionCost" not in cc._FIELDS_PS
     fixture=r'''
 $ErrorActionPreference='Stop'
-Add-Type -TypeDefinition 'public enum SyntheticCost : int { Unknown=0, Unrestricted=1, Fixed=2, Variable=3, Other=9 } public enum OtherCost : int { Fixed=2 } public enum WideCost : uint { Fixed=2 }' -ErrorAction Stop | Out-Null
+# Use in-memory CLR enum types, not a C# compiler child process. The
+# synthetic projector still receives real, distinct boxed enum values.
+$assembly=[System.Reflection.Emit.AssemblyBuilder]::DefineDynamicAssembly(
+    [System.Reflection.AssemblyName]::new('LanPulseSyntheticCostFixture'),
+    [System.Reflection.Emit.AssemblyBuilderAccess]::Run)
+$module=$assembly.DefineDynamicModule('SyntheticCostFixture')
+function New-CostFixtureEnum([string]$name,[type]$underlying,$members) {
+    $builder=$module.DefineEnum($name,[System.Reflection.TypeAttributes]::Public,$underlying)
+    foreach($key in $members.Keys) {
+        $value=$members[$key]
+        if($value.GetType() -ne $underlying) { throw 'Wrong synthetic literal type' }
+        [void]$builder.DefineLiteral([string]$key,$value)
+    }
+    return $builder.CreateType()
+}
+$synthetic=New-CostFixtureEnum 'SyntheticCost' ([int32]) ([ordered]@{
+    Unknown=[int32]0;Unrestricted=[int32]1;Fixed=[int32]2;Variable=[int32]3;Other=[int32]9})
+$other=New-CostFixtureEnum 'OtherCost' ([int32]) ([ordered]@{Fixed=[int32]2})
+$wide=New-CostFixtureEnum 'WideCost' ([uint32]) ([ordered]@{Fixed=[uint32]2})
+if(-not $synthetic.IsEnum -or -not $other.IsEnum -or -not $wide.IsEnum -or
+   $synthetic -eq $other -or $synthetic -eq $wide -or $other -eq $wide -or
+   [Enum]::GetUnderlyingType($synthetic) -ne [int32] -or
+   [Enum]::GetUnderlyingType($other) -ne [int32] -or
+   [Enum]::GetUnderlyingType($wide) -ne [uint32]) { throw 'Wrong synthetic enum identity' }
+function New-CheckedCostValue([type]$enumType,$number,[string]$name) {
+    if($number.GetType() -ne [Enum]::GetUnderlyingType($enumType)) { throw 'Wrong boxed numeric type' }
+    $value=[Enum]::ToObject($enumType,$number)
+    $roundtrip=[Convert]::ChangeType($value,[Enum]::GetUnderlyingType($enumType),[Globalization.CultureInfo]::InvariantCulture)
+    if($value.GetType() -ne $enumType -or -not [Enum]::IsDefined($enumType,$value) -or
+       [Enum]::GetName($enumType,$value) -cne $name -or
+       $roundtrip.GetType() -ne $number.GetType() -or $roundtrip -ne $number) { throw 'Wrong synthetic enum member' }
+    return $value
+}
+$unknown=New-CheckedCostValue $synthetic ([int32]0) 'Unknown'
+$unrestricted=New-CheckedCostValue $synthetic ([int32]1) 'Unrestricted'
+$fixed=New-CheckedCostValue $synthetic ([int32]2) 'Fixed'
+$variable=New-CheckedCostValue $synthetic ([int32]3) 'Variable'
+$otherDefined=New-CheckedCostValue $synthetic ([int32]9) 'Other'
+$otherFixed=New-CheckedCostValue $other ([int32]2) 'Fixed'
+$wideFixed=New-CheckedCostValue $wide ([uint32]2) 'Fixed'
+$undefined=[Enum]::ToObject($synthetic,[int32]99)
+if($undefined.GetType() -ne $synthetic -or [Enum]::IsDefined($synthetic,$undefined) -or
+   [int32]$undefined -ne 99) { throw 'Wrong undefined synthetic enum value' }
 function New-FakeCost($kind) {
     [pscustomobject]@{NetworkCostType=$kind;BackgroundDataUsageRestricted=$true;
         ApproachingDataLimit=$false;OverDataLimit=$null;Roaming=$false}
 }
 $valid=@(
-    @([SyntheticCost]::Unknown,'unknown'), @([SyntheticCost]::Unrestricted,'unrestricted'),
-    @([SyntheticCost]::Fixed,'fixed'), @([SyntheticCost]::Variable,'variable')
+    @($unknown,'unknown'), @($unrestricted,'unrestricted'),
+    @($fixed,'fixed'), @($variable,'variable')
 )
 foreach($pair in $valid) {
-    $x=Get-CostFields (New-FakeCost $pair[0]) ([SyntheticCost])
+    $x=Get-CostFields (New-FakeCost $pair[0]) $synthetic
     if($x.state -cne 'observed' -or $x.cost -cne $pair[1] -or
        $x.flags.background -isnot [bool] -or -not $x.flags.background -or
        $x.flags.approaching -isnot [bool] -or $x.flags.approaching -or
@@ -104,19 +146,19 @@ foreach($pair in $valid) {
         throw 'Valid independent cost values lost'
     }
 }
-foreach($bad in @([SyntheticCost]::Other,[Enum]::ToObject([SyntheticCost],99),[OtherCost]::Fixed,[int32]2,'Fixed',$true,$null)) {
-    $x=Get-CostFields (New-FakeCost $bad) ([SyntheticCost])
+foreach($bad in @($otherDefined,$undefined,$otherFixed,[int32]2,'Fixed',$true,$null)) {
+    $x=Get-CostFields (New-FakeCost $bad) $synthetic
     if($x.state -cne 'unavailable' -or @($x.PSObject.Properties).Count -ne 1) { throw 'Invalid enum accepted' }
 }
-$x=Get-CostFields (New-FakeCost ([WideCost]::Fixed)) ([WideCost])
+$x=Get-CostFields (New-FakeCost ($wideFixed)) $wide
 if($x.state -cne 'unavailable') { throw 'Wrong underlying enum type accepted' }
-$x=Get-CostFields $null ([SyntheticCost])
+$x=Get-CostFields $null $synthetic
 if($x.state -cne 'unavailable') { throw 'Null cost accepted' }
-$fake=New-FakeCost ([SyntheticCost]::Unrestricted)
+$fake=New-FakeCost ($unrestricted)
 $fake.ApproachingDataLimit='false'
 $fake.Roaming=[int32]0
 $fake|Add-Member -Force -MemberType ScriptProperty -Name OverDataLimit -Value { throw 'Synthetic failure' }
-$partial=Get-CostFields $fake ([SyntheticCost])
+$partial=Get-CostFields $fake $synthetic
 if($partial.state -cne 'observed' -or -not $partial.flags.background -or
    $null -ne $partial.flags.approaching -or $null -ne $partial.flags.over -or
    $null -ne $partial.flags.roaming) { throw 'Independent unknown flags lost' }
