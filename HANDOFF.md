@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（MTU 暂停持久写入） / 12 套区域剖面 / 9 个界面页面 / 2336 条双语文案 / 1158 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（MTU 暂停持久写入） / 12 套区域剖面 / 9 个界面页面 / 2336 条双语文案 / 1165 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1158 项）
+# 全量测试（1165 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1158 项
+├── tests/                     1165 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -389,7 +389,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1158 项 |
+| 单元 | `pytest tests -q` | 1165 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1008,3 +1008,6 @@ ProxySettingsPerUser，KEY_QUERY_VALUE 单值读取，仅严格 REG_DWORD/int �
 
 ### MTU 持久写入与自动恢复暂停（#313）
 实际用户报告存在小包可通、部分 TLS 或应用流量失败的路径 MTU 场景，但它们不能证明被选中的本地接口应当修改：[Amnezia #2832](https://github.com/amnezia-vpn/amnezia-client/issues/2832)、[Microsoft WSL #41790](https://github.com/microsoft/WSL/issues/41790)。Microsoft [Get-NetIPInterface](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netipinterface#-policystore) 默认读取 ActiveStore，与 PersistentStore 不同；[netsh](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-interface) 的 persistent 设置跨重启保留，接口索引也可能变化（[Microsoft 接口索引说明](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mapping-a-net-luid-value-to-an-interface-index)）。[Wireshark MTU](https://wiki.wireshark.org/MTU) 区分路径 MTU 与本地接口 MTU。旧备份记录活动 MTU，但不能据此安全恢复原持久策略；原高级动作和底层持久写入入口暂停，不自动推荐，直接构造旧计划也在创建会话前中止。保留高级参数校验与有效物理网卡手工活动 MTU 记录，旧/新记录可查看，合法记录在全部或单项回滚均标记跳过（verified=False），不下发写入，不误标已恢复；畸形身份/数值或不匹配备份类型/归属失败。原真实闭环工具保留历史覆盖记录但暂停实际 MTU 构造与恢复，不新增系统操作。备份详情明确标注 MTU 仅记录；仅含 MTU 的会话禁用自动回滚，混合会话仍允许其余项目，确认时明确 MTU 不恢复；保留历史还原标记但不将其解释为持久策略证据。新增 8 个测试及 7 个双语键；既有 MTU 路径样本、评分、证据、探测预算、VPN 判定和其他修复保持不变，不声称持久策略、网络连通性或性能已恢复。未来需要独立的只读持久/活动策略证据设计及实际提供程序验收，再考虑恢复写入。 #313 正式 Windows PR CI（51602362003/job159494005613，58.28 秒）和合并主分支 CI（51603091147/job159496443420，74.40 秒）均通过 1158 passed + 192 subtests、零跳过、各 2336 个双语键及所有门禁；一致性报告明确为历史闭环脚本覆盖 8/15，不是当前实际写入验证。版本发布门禁仍须独立确认。
+
+### 防火墙配置文件诊断证据的完整性核对（候选，待正式 CI）
+Windows 的应用/发现故障可能和特定配置文件及规则相关，而不是全局 ON/OFF 状态：[CrossPaste #4401](https://github.com/CrossPaste/crosspaste-desktop/issues/4401)、[xtool #346](https://github.com/xtool-org/xtool/issues/346)、[Claude Code #22052](https://github.com/anthropics/claude-code/issues/22052) 为用户场景参考，不证明 LanPulse 或 Windows 防火墙导致这些故障。Microsoft [netsh advfirewall](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-advfirewall) 将状态、规则及默认策略区分；[Windows Firewall](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall) 说明三类配置文件应用场景，[WFAS 故障排查](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/troubleshoot-windows-firewall-with-advanced-security-guidance) 提供更深入规则诊断。本次仍使用同一条现有 allprofiles 命令、相同参数和超时，无新增原生命令或网络探测。仅精确唯一配置文件标题及单条受支持的 State 行可作为单项观察；重复标题或开关行（即使相同）不可确认该项，未知或畸形标题、无所属 State、错误或异常控制字符不产生部分观测；诊断语法比既有修复解析器更窄，仅接受已知 Settings/Logging 内部标题及信息行、分隔线和最终成功标记，不把未知标题后的开关归给上一配置文件。完整三项状态须同时符合既有严格修复解析器；新完整证据字段仅在此条件下记录。根因和汇总建议必须有唯一检查、明确完整且一致的三个 OFF 状态、成功返回码与相应建议，旧报告缺少完整证据或其它检查夹带旧动作时不再汇总防火墙建议；保留无关建议与历史记录，不更改此前存储分数、严重级别或记录。合法完整/部分状态原判定级别不变，畸形或重复状态不再误报全开/全关。文字只解释检测时 Windows 报告的配置文件状态及安全风险，不证明有效规则、流量过滤、应用或互联网可达，不排除其它网络故障原因。既有防火墙修复与回滚严格读回实现、命令及备份保持不变；无新增修复动作。新增 7 个合成测试，调整既有两处严格预期，不增加双语键，覆盖完整/部分/重复/畸形/历史 JSON、冲突/重复检查、其他建议保留、双语文案。未读真实系统配置或执行网络操作、不证明本机策略生效。

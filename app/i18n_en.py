@@ -1229,20 +1229,16 @@ CATALOG: dict[str, str] = {
                                        "check skipped",
     "check.firewall.detail_no_state": "The output of `netsh advfirewall show allprofiles` has no "
                                       "parseable State line.\nOutput excerpt: {out}",
-    "check.firewall.summary_all_off": "The firewall is off for all three network profiles: "
-                                      "{profiles}",
+    "check.firewall.summary_all_off": "Windows reported all three firewall profiles off: {profiles}",
     "check.firewall.state_unverified": "Unverified",
-    "check.firewall.summary_partial_observed_off": "The firewall is confirmed off for {profiles}; {unknown_count} other profiles could not be verified.",
-    "check.firewall.summary_partial_without_off": "Could not verify {unknown_count} firewall profiles; the overall state is unconfirmed.",
-    "check.firewall.summary_part_off": "The firewall is off for some network profiles: {profiles}",
-    "check.firewall.summary_ok": "The Windows Firewall is on for all three profiles",
-    "check.firewall.advice.all_off": "A disabled firewall exposes shared ports on public Wi-Fi; "
-                                     "turn it back on",
-    "check.firewall.advice.part_off": "If you do not need inbound connections on “{profiles}”, "
-                                      "turn the firewall back on",
+    "check.firewall.summary_partial_observed_off": "Windows reported {profiles} off; {unknown_count} other profiles could not be verified.",
+    "check.firewall.summary_partial_without_off": "Could not verify {unknown_count} firewall profiles; the overall reported state is unconfirmed.",
+    "check.firewall.summary_part_off": "Windows reported some firewall profiles off: {profiles}",
+    "check.firewall.summary_ok": "Windows reported all three firewall profiles on",
+    "check.firewall.advice.all_off": "Review the intended security policy with Windows Security or IT. Re-enable Windows Firewall where appropriate rather than bypassing protection.",
+    "check.firewall.advice.part_off": "Review the intended protection for {profiles}; use approved, narrowly scoped rules instead of disabling the firewall.",
     "check.firewall.detail.line": "• {label}: {state} | {policy}",
-    "check.firewall.detail.note": "Note: a disabled firewall does not break internet access; this "
-                                  "is a hardening item.",
+    "check.firewall.detail.note": "These are Windows-reported profile settings at the time of the check, not effective rule, filtering, application or Internet reachability evidence.",
     "profile.domain": "Domain network",
     "profile.private": "Private network",
     "profile.public": "Public network",
@@ -2648,9 +2644,9 @@ CATALOG: dict[str, str] = {
     'rootcause.bufferbloat.title': 'Sampled DNS response time rises sharply in download windows',
     'rootcause.bufferbloat.impact': 'The observed increase is consistent with load sensitivity. It does not locate a queue or establish application latency, link capacity or upload behavior.',
     'rootcause.bufferbloat.advice': 'If the symptom coincides with large transfers, compare with those transfers paused. If independent testing confirms a queue on a router you manage, consider its documented SQM / QoS options.',
-    'rootcause.firewall_off.title': 'Windows Firewall is turned off',
-    'rootcause.firewall_off.impact': 'This is a security risk and does not cause the current connectivity problem',
-    'rootcause.firewall_off.advice': 'Turn the firewall back on',
+    'rootcause.firewall_off.title': 'Windows reported all three firewall profiles off',
+    'rootcause.firewall_off.impact': 'This is a potential security concern; it does not establish effective filtering or explain the connectivity problem.',
+    'rootcause.firewall_off.advice': 'Review the intended security policy with IT where appropriate; re-enable the firewall rather than bypass protection.',
 
     # ---- 场景页 ----
     'scenario.intro': 'Pick whatever matches your situation; only the relevant checks will run',

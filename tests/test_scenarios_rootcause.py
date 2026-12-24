@@ -148,12 +148,19 @@ class TestRootCause:
         # 链路也不好的时候不能把 DNS 说成根因
         assert rc2.confidence == "medium"
 
-    def test_firewall_off_is_not_network_fault(self):
-        """防火墙关闭是安全问题，不能混进"网页打不开"的根因里。"""
-        a = analyze([_r("firewall", Severity.WARN, "三个 profile 全关")])
-        rc = a.root_causes[0]
+    def test_firewall_off_needs_typed_complete_state_and_does_not_infer_connectivity(self):
+        """防火墙配置是安全观察，不是对网络根因的排除证据。"""
+        from core.checks.firewall_check import FirewallCheck
+        from types import SimpleNamespace
+        out = "".join(f"{name} Profile Settings:\nState : OFF\n"
+                      for name in ("Domain", "Private", "Public"))
+        r = FirewallCheck().run(SimpleNamespace(cmd=lambda *a, **kw: (0, out), elevated=False))
+        a = analyze([r])
+        rc, = a.root_causes
         assert rc.rule_id == "firewall_off"
-        assert "不会导致" in rc.excluded[0] or "not" in rc.excluded[0].lower()
+        assert rc.excluded == []
+        assert a.actions() == ["firewall.ensure_enabled"]
+        assert analyze([_r("firewall", Severity.WARN, "old all off")]).root_causes == []
 
     def test_no_false_positive_when_all_ok(self):
         results = [

@@ -25,6 +25,117 @@ _ON = frozenset(("on", "启用", "开启", "打开"))
 _OFF = frozenset(("off", "关闭", "禁用"))
 
 
+def canonical_profile_state(value: object) -> str | None:
+    """Only a supported literal netsh state, not a localized inference."""
+    if type(value) is not str:
+        return None
+    token = value.lower() if value.isascii() else value
+    if token in _ON:
+        return "ON"
+    if token in _OFF:
+        return "OFF"
+    return None
+
+
+_POLICY = re.compile(r"(?:Firewall Policy|防火墙策略)(?:[ \t]*[:：][ \t]*|[ \t]+)(.+)", re.I | re.ASCII)
+# Only these documented settings/logging field names are inert diagnostic rows.
+# They do not create a profile, provide State evidence or prove an effective rule.
+_DIAGNOSTIC_STATE_ROW = re.compile(r"(?:State|状态)(?:[ \t]*[:：][ \t]*|[ \t]{2,}|\t+).*", re.I | re.ASCII)
+_SECTION = re.compile(r"(?:Settings|Logging|设置|日志记录|日志)[ \t]*[:：]", re.I | re.ASCII)
+_INFORMATIONAL = re.compile(
+    r"(?:LocalFirewallRules|LocalConSecRules|InboundUserNotification|RemoteManagement|"
+    r"UnicastResponseToMulticast|LogAllowedConnections|LogDroppedConnections|FileName|MaxFileSize|"
+    r"本地防火墙规则|本地连接安全规则|入站用户通知|远程管理|"
+    r"对多播的单播响应|单播响应多播|记录允许的连接|记录丢弃的连接|"
+    r"日志允许的连接|日志丢弃的连接|文件名|最大文件大小)"
+    r"(?:[ \t]*[:：][ \t]*|[ \t]+)(.+)", re.I | re.ASCII
+)
+_SEPARATOR = re.compile(r"-{3,}")
+_FOOTER = re.compile(r"(?:Ok\.|确定[。.]?)", re.I | re.ASCII)
+
+
+def parse_firewall_profile_observations(raw: object) -> dict[str, dict[str, str]]:
+    """Diagnostic-only partial observations, never a substitute for strict repair evidence.
+
+    An exact unique block with exactly one recognized State row may be observed.
+    A duplicate block/State is unconfirmed even if values agree. A malformed
+    heading, orphan State or error invalidates scope rather than moving a row
+    into the previous block. Only known inert settings/logging rows, separators
+    and a terminal success footer are ignored; this grammar is intentionally
+    narrower than repair evidence. Preserve the first raw State for local review.
+    """
+    if (type(raw) is not str or not raw.strip() or len(raw) > 32768
+            or "\r" in raw.replace("\r\n", "")
+            or any((ord(c) < 32 and c not in "\r\n\t")
+                   or 127 <= ord(c) <= 159 or c in "\u2028\u2029" for c in raw)):
+        return {}
+    profiles: dict[str, dict[str, str]] = {}
+    current: str | None = None
+    in_subsection = False
+    ended = False
+    for original in raw.splitlines():
+        line = original.strip()
+        if not line:
+            continue
+        if ended or _ERROR.match(line):
+            return {}
+        if _HEADING.fullmatch(line):
+            heading = line.rstrip(":：").rstrip().casefold()
+            current = next(key for key, formats in _HEADINGS.items()
+                           if heading in (h.casefold() for h in formats))
+            if current in profiles:
+                profiles[current]["state_conflict"] = "true"
+            else:
+                profiles[current] = {}
+            in_subsection = False
+            continue
+        if _FOOTER.fullmatch(line):
+            if current is None:
+                return {}
+            ended = True
+            continue
+        if _SEPARATOR.fullmatch(line):
+            if current is None:
+                return {}
+            continue
+        if _SECTION.fullmatch(line):
+            if current is None:
+                return {}
+            in_subsection = True
+            continue
+        state = _STATE.fullmatch(line)
+        if state:
+            if current is None or in_subsection:
+                return {}
+            info = profiles[current]
+            value = state.group(1)
+            if "state" in info:
+                info["state_conflict"] = "true"
+            else:
+                info["state"] = value
+            if canonical_profile_state(value) is None:
+                info["state_conflict"] = "true"
+        elif _DIAGNOSTIC_STATE_ROW.fullmatch(line):
+            if current is None or in_subsection:
+                return {}
+            profiles[current]["state_conflict"] = "true"
+        else:
+            policy = _POLICY.fullmatch(line)
+            if current is not None and not in_subsection and policy:
+                info = profiles[current]
+                if "policy" in info:
+                    info["policy_conflict"] = "true"
+                else:
+                    info["policy"] = policy.group(1)
+            elif current is not None and in_subsection and _INFORMATIONAL.fullmatch(line):
+                continue
+            else:
+                # An unknown line could be a foreign profile boundary. Never
+                # borrow a later State for this preceding profile.
+                return {}
+    return profiles
+
+
 def validate_profile_map(raw: object) -> dict[str, str]:
     if (type(raw) is not dict or len(raw) != 3
             or any(type(k) is not str for k in raw)

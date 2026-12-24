@@ -79,9 +79,11 @@ class TestDiagnosticReport:
             ((None, "ON", None), Severity.SKIP, [], "summary_partial_without_off"),
             (("UNRECOGNIZED", None, None), Severity.SKIP, [], "summary_no_state"),
             (("启用", "打开", "ON"), Severity.OK, [], "summary_ok"),
-            (("关闭", "OFF", "Disabled"), Severity.WARN,
+            (("关闭", "OFF", "OFF"), Severity.WARN,
              ["firewall.ensure_enabled"], "summary_all_off"),
-            (("Enabled", "ON", "关闭"), Severity.INFO, [], "summary_part_off"),
+            (("关闭", "OFF", "Disabled"), Severity.INFO, [], "summary_partial_observed_off"),
+            (("Enabled", "ON", "关闭"), Severity.INFO, [], "summary_partial_observed_off"),
+            (("ON", "ON", "关闭"), Severity.INFO, [], "summary_part_off"),
         ):
             output = "".join(f"{name} Profile Settings:\nState : {value}\n"
                              for name, value in zip(("Domain", "Private", "Public"), states)
@@ -106,10 +108,13 @@ class TestDiagnosticReport:
             assert result.evidence["unverified_profile_count"] == 1
             assert result.evidence["profiles"]["public"]["state_conflict"] == "true"
             assert result.evidence["profiles"]["public"]["state"] == before
-        duplicate = baseline + "Public Profile Settings:\nState : OFF\nState : Disabled\n"
+        duplicate = baseline + "Public Profile Settings:\nState : OFF\nState : OFF\n"
         result = FirewallCheck().run(Context(duplicate))
-        assert result.evidence["unverified_profile_count"] == 0
-        assert result.action_ids == ["firewall.ensure_enabled"]
+        assert result.severity is Severity.INFO
+        assert result.evidence["unverified_profile_count"] == 1
+        assert result.evidence["profiles"]["public"]["state_conflict"] == "true"
+        assert "confirmed_profile_states" not in result.evidence
+        assert result.action_ids == []
 
         from core.i18n import get_language, set_language
 
