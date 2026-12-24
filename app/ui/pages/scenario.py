@@ -39,6 +39,7 @@ from core.protocol_bindings import BindingSnapshot, valid_result as valid_bindin
 from core.ipv6_global_policy import IPv6PolicySnapshot, valid_result as valid_ipv6_policy, display_lines as ipv6_policy_lines, status_key as ipv6_policy_status_key
 from core.wired_link_rates import WiredSnapshot, valid_result as valid_wired_snapshot, display_lines as wired_lines, status_key as wired_status_key
 from core.adapter_power_config import PowerSnapshot, valid_result as valid_power_snapshot, display_lines as power_lines, status_key as power_status_key
+from core.ipv6_default_neighbor import NeighborSnapshot, valid_result as valid_neighbor_snapshot, display_lines as neighbor_lines, status_key as neighbor_status_key
 from core.tcpip_conflict_history import ConflictSnapshot, valid_result as valid_conflict_snapshot, display_lines as conflict_lines, status_key as conflict_status_key
 from core.proxy_autodetect import WpadSnapshot, valid_result as valid_wpad_snapshot, display_lines as wpad_lines, status_key as wpad_status_key
 from core.connection_cost import CostSnapshot, valid_result as valid_cost_snapshot, display_lines as cost_lines, status_key as cost_status_key
@@ -208,6 +209,8 @@ class ScenarioPage(QWidget):
     wired_rates_stop_requested = Signal()
     power_config_requested = Signal()
     power_config_stop_requested = Signal()
+    default_neighbor_requested = Signal()
+    default_neighbor_stop_requested = Signal()
     conflict_history_requested = Signal()
     conflict_history_stop_requested = Signal()
     wpad_config_requested = Signal()
@@ -286,6 +289,10 @@ class ScenarioPage(QWidget):
         self._power_owner = None
         self._power_state = "idle"
         self._power_dialog: QDialog | None = None
+        self._default_neighbor = None
+        self._neighbor_owner = None
+        self._neighbor_state = "idle"
+        self._neighbor_dialog: QDialog | None = None
         self._conflict_history = None
         self._conflict_owner = None
         self._conflict_state = "idle"
@@ -787,6 +794,27 @@ class ScenarioPage(QWidget):
         lay.addWidget(ipv6_policy, 0, Qt.AlignmentFlag.AlignLeft)
         self._fit_bounded_panels()
 
+        neighbor = Panel()
+        self.default_neighbor_hint = _SmbHintLabel()
+        neighbor.body.addWidget(self.default_neighbor_hint)
+        self.btn_default_neighbor = QPushButton("")
+        self.btn_neighbor_stop = QPushButton("")
+        self.btn_neighbor_details = QPushButton("")
+        self.btn_neighbor_clear = QPushButton("")
+        for button in (self.btn_default_neighbor, self.btn_neighbor_stop, self.btn_neighbor_details, self.btn_neighbor_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            neighbor.body.addWidget(button)
+        self.btn_default_neighbor.clicked.connect(self.default_neighbor_requested.emit)
+        self.btn_neighbor_stop.clicked.connect(self.default_neighbor_stop_requested.emit)
+        self.btn_neighbor_details.clicked.connect(self._view_default_neighbor)
+        self.btn_neighbor_clear.clicked.connect(self.clear_default_neighbor)
+        self.default_neighbor_status = _SmbHintLabel()
+        neighbor.body.addWidget(self.default_neighbor_status)
+        self._neighbor_panel = neighbor
+        lay.addWidget(neighbor, 0, Qt.AlignmentFlag.AlignLeft)
+        self._fit_bounded_panels()
+
         wired = Panel()
         self.wired_rates_hint = QLabel("")
         self.wired_rates_hint.setWordWrap(True)
@@ -1245,6 +1273,8 @@ class ScenarioPage(QWidget):
             self._wired_panel.setMaximumWidth(width)
         if hasattr(self, "_power_panel"):
             self._power_panel.setMaximumWidth(width)
+        if hasattr(self, "_neighbor_panel"):
+            self._neighbor_panel.setMaximumWidth(width)
         if hasattr(self, "_conflict_panel"):
             self._conflict_panel.setMaximumWidth(width)
         if hasattr(self, "_wpad_panel"):
@@ -1943,6 +1973,81 @@ class ScenarioPage(QWidget):
         self.power_config_status.setText(text)
         self.power_config_status.setVisible(bool(text))
 
+    def begin_default_neighbor(self, owner: object) -> bool:
+        if owner is None or self._neighbor_owner is not None:
+            return False
+        self._neighbor_owner = owner
+        self._default_neighbor = None
+        self._neighbor_state = "reading"
+        self._render_default_neighbor()
+        return True
+
+    def stop_default_neighbor(self, owner: object) -> None:
+        if owner is self._neighbor_owner and owner is not None:
+            self._neighbor_state = "stopping"
+            self._render_default_neighbor()
+
+    def finish_default_neighbor(self, owner: object, result: NeighborSnapshot | None) -> None:
+        if owner is not self._neighbor_owner or owner is None:
+            return
+        self._neighbor_owner = None
+        if self._neighbor_state == "stopping" or result is None:
+            self._default_neighbor = None
+            self._neighbor_state = "cancelled"
+        else:
+            self._default_neighbor = result if valid_neighbor_snapshot(result) else NeighborSnapshot("malformed")
+            self._neighbor_state = "result"
+        self._render_default_neighbor()
+
+    def clear_default_neighbor(self) -> None:
+        if self._neighbor_owner is not None:
+            return
+        self._default_neighbor = None
+        self._neighbor_state = "idle"
+        self._render_default_neighbor()
+
+    def _view_default_neighbor(self) -> None:
+        if self._neighbor_dialog is not None or self._neighbor_owner is not None or self._default_neighbor is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("default_neighbor.details"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("default_neighbor.details"))
+        details.setPlainText("\n".join(neighbor_lines(self._default_neighbor)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._neighbor_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._neighbor_dialog is dialog:
+                self._neighbor_dialog = None
+            dialog.deleteLater()
+
+    def _render_default_neighbor(self) -> None:
+        if self._neighbor_dialog is not None:
+            self._neighbor_dialog.reject()
+        self._fit_bounded_panels()
+        busy = self._neighbor_owner is not None
+        self.btn_default_neighbor.setEnabled(not busy)
+        self.btn_neighbor_stop.setEnabled(self._neighbor_state == "reading")
+        self.btn_neighbor_details.setEnabled(not busy and self._default_neighbor is not None)
+        self.btn_neighbor_clear.setEnabled(not busy and self._neighbor_state != "idle")
+        key = self._neighbor_state
+        if key == "result":
+            key = neighbor_status_key(self._default_neighbor)
+        text = "" if key == "idle" else t("default_neighbor." + key)
+        self.default_neighbor_status.setText(text)
+        self.default_neighbor_status.setVisible(bool(text))
+
     def begin_conflict_history(self, owner: object) -> bool:
         if owner is None or self._conflict_owner is not None:
             return False
@@ -2356,6 +2461,12 @@ class ScenarioPage(QWidget):
         self.btn_power_details.setText(t("power_config.details"))
         self.btn_power_clear.setText(t("power_config.clear"))
         self._render_power_config()
+        self.default_neighbor_hint.setText(t("default_neighbor.hint"))
+        self.btn_default_neighbor.setText(t("default_neighbor.read"))
+        self.btn_neighbor_stop.setText(t("default_neighbor.stop"))
+        self.btn_neighbor_details.setText(t("default_neighbor.details"))
+        self.btn_neighbor_clear.setText(t("default_neighbor.clear"))
+        self._render_default_neighbor()
         self.conflict_history_hint.setText(t("conflict_history.hint"))
         self.btn_conflict_history.setText(t("conflict_history.read"))
         self.btn_conflict_stop.setText(t("conflict_history.stop"))

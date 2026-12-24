@@ -45,6 +45,7 @@ from core.ipv6_global_policy import IPv6PolicySnapshot, IPv6PolicyReadResult, re
 from core.firewall_profile_hint import FirewallPolicySnapshot, FirewallPolicyReadResult, read_owned_firewall_policy, valid_result as valid_firewall_snapshot
 from core.wired_link_rates import WiredSnapshot, WiredReadResult, read_owned_wired_rates, valid_result as valid_wired_snapshot
 from core.adapter_power_config import PowerSnapshot, PowerReadResult, read_owned_power_config, valid_result as valid_power_snapshot
+from core.ipv6_default_neighbor import NeighborSnapshot, NeighborReadResult, read_owned_default_neighbor, valid_result as valid_neighbor_snapshot
 from core.tcpip_conflict_history import ConflictSnapshot, ConflictReadResult, read_owned_conflict_history, valid_result as valid_conflict_snapshot
 from core.proxy_autodetect import WpadSnapshot, WpadReadResult, read_owned_wpad_config, valid_result as valid_wpad_snapshot
 from core.connection_cost import CostSnapshot, CostReadResult, read_owned_connection_cost, valid_result as valid_cost_snapshot
@@ -138,6 +139,7 @@ class MainWindow(QMainWindow):
         self._firewall_owner: object | None = None
         self._wired_owner: object | None = None
         self._power_owner: object | None = None
+        self._neighbor_owner: object | None = None
         self._conflict_owner: object | None = None
         self._wpad_owner: object | None = None
         self._cost_owner: object | None = None
@@ -400,6 +402,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.wired_rates_stop_requested.connect(self._on_wired_rates_stop_requested)
         self.scenario_page.power_config_requested.connect(self._on_power_config_requested)
         self.scenario_page.power_config_stop_requested.connect(self._on_power_config_stop_requested)
+        self.scenario_page.default_neighbor_requested.connect(self._on_default_neighbor_requested)
+        self.scenario_page.default_neighbor_stop_requested.connect(self._on_default_neighbor_stop_requested)
         self.scenario_page.conflict_history_requested.connect(self._on_conflict_history_requested)
         self.scenario_page.conflict_history_stop_requested.connect(self._on_conflict_history_stop_requested)
         self.scenario_page.wpad_config_requested.connect(self._on_wpad_config_requested)
@@ -1131,6 +1135,39 @@ class MainWindow(QMainWindow):
             result = None
         self.scenario_page.finish_power_config(owner, result)
 
+    def _on_default_neighbor_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("default_neighbor.busy"))
+            return
+        owner = object()
+        if not self.scenario_page.begin_default_neighbor(owner):
+            return
+        self._neighbor_owner = owner
+        self._pending_kind = "default_neighbor"
+        if not self._runner.run(read_owned_default_neighbor, owner=owner):
+            self._pending_kind = ""
+            self._finish_default_neighbor(None, failed=True)
+
+    def _on_default_neighbor_stop_requested(self) -> None:
+        if self._pending_kind == "default_neighbor" and self._runner.cancel():
+            self.scenario_page.stop_default_neighbor(self._neighbor_owner)
+
+    def _finish_default_neighbor(self, value, *, failed: bool = False) -> None:
+        owner, self._neighbor_owner = self._neighbor_owner, None
+        if owner is None:
+            return
+        if self._closing:
+            result = None
+        elif type(value) is NeighborReadResult and value.owner is owner and valid_neighbor_snapshot(value.snapshot):
+            result = value.snapshot
+        elif failed:
+            result = NeighborSnapshot()
+        elif value is not None:
+            result = NeighborSnapshot("malformed")
+        else:
+            result = None
+        self.scenario_page.finish_default_neighbor(owner, result)
+
     def _on_conflict_history_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("conflict_history.busy"))
@@ -1706,6 +1743,9 @@ class MainWindow(QMainWindow):
         if kind == "power_config":
             self._finish_power_config(value)
             return
+        if kind == "default_neighbor":
+            self._finish_default_neighbor(value)
+            return
         if kind == "conflict_history":
             self._finish_conflict_history(value)
             return
@@ -1879,6 +1919,8 @@ class MainWindow(QMainWindow):
 
         if kind == "power_config":
             self._finish_power_config(None)
+        if kind == "default_neighbor":
+            self._finish_default_neighbor(None)
         if kind == "conflict_history":
             self._finish_conflict_history(None)
         if kind == "wpad_config":
@@ -1955,6 +1997,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "power_config":
             self._finish_power_config(None, failed=True)
+            return
+        if kind == "default_neighbor":
+            self._finish_default_neighbor(None, failed=True)
             return
         if kind == "conflict_history":
             self._finish_conflict_history(None, failed=True)
