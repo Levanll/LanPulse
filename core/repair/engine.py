@@ -549,6 +549,14 @@ class RepairEngine:
             report.finished_at = pw.now()
             return report
 
+        # A directly constructed/legacy plan must not bypass availability.
+        if "mtu.optimize" in actions:
+            report.aborted = True
+            report.abort_reason = t("repair.mtu.persistent_baseline_unavailable")
+            report.rollback_hint = report.abort_reason
+            report.finished_at = pw.now()
+            return report
+
         if "adapter.renew_dhcp" in actions:
             try:
                 primary = getattr(ctx, "primary", None) if plan.dhcp_target is not None else None
@@ -826,7 +834,7 @@ def create_manual_backup(store: BackupStore, ctx: Any) -> BackupSession:
     """不执行任何修改，只把"当前可修复项涉及的状态"全部抓一份快照。
 
     用途：用户在做危险操作（改注册表、装驱动）之前，"先存一份能退回去的现场"。
-    与修复前自动备份走同一套 capture 调用，所以恢复能力完全一致。
+    与修复前自动备份走同一套 capture 调用；MTU 仅记录活动值，不代表可恢复持久策略。
 
     单项采集失败不中止整体：手工备份的价值在于"尽量多存一点"，
     但每个失败都必须写进会话 note，让用户知道哪一项没存下来。
@@ -874,20 +882,22 @@ def create_manual_backup(store: BackupStore, ctx: Any) -> BackupSession:
     # 手工备份的目的不是改 MTU，而是记录当前值以便将来核对。
     try:
         primary = ctx.primary
-        # 虚拟/隧道网卡的 MTU 由隧道协议决定，回滚层（rollback_items_of_kind
-        # 的 mtu 分支）会拒绝把值写回这类网卡。为它记一条 _rollback_mtu
-        # 永远拒绝恢复的条目，只会让用户看到"有备份却还原不了"的孤儿项。
-        if primary is not None and not primary.is_virtual and primary.mtu:
+        # Active observation only. This does not capture prior persistent
+        # policy and cannot authorize an automatic MTU rollback.
+        if primary is not None and primary.is_virtual is False and primary.mtu:
+            if (dhcp_target_identity(primary) is None or type(primary.mtu) is not int
+                    or not 68 <= primary.mtu <= 65535):
+                raise ValueError(t("repair.mtu.snapshot_unconfirmed"))
             store.capture_state(
                 session,
                 key=f"mtu:{primary.interface_guid}",
                 kind="mtu",
-                label=f"{primary.name} 的 MTU（手工备份记录）",
+                label=t("repair.mtu.manual_record", name=primary.name),
                 payload={
                     "interface_guid": primary.interface_guid,
                     "interface_index": primary.if_index,
                     "alias": primary.name,
-                    "mtu": int(primary.mtu),
+                    "mtu": primary.mtu,
                 },
             )
             captured.append(f"mtu:{primary.interface_guid}")

@@ -1334,8 +1334,8 @@ CATALOG: dict[str, str] = {
                                               "driver registrations (some security suites need "
                                               "their components reinstalled) and requires a "
                                               "reboot. Unselected by default.",
-    "action.mtu.optimize.title": "Persistent adapter MTU change (not automatically recommended)",
-    "action.mtu.optimize.description": "Compatibility for advanced callers with an explicitly confirmed target. Configuration readback does not establish improved connectivity; a single-target path sample does not justify this action.",
+    "action.mtu.optimize.title": "Persistent adapter MTU change (unavailable)",
+    "action.mtu.optimize.description": "Explicit parameters remain compatible for advanced callers, but persistent writes and automatic rollback are paused. Backups record the active MTU at the time, not the original persistent policy. A single-target path sample cannot justify this action.",
     "action.firewall.ensure_enabled.title": "Re-enable Windows Firewall",
     "action.firewall.ensure_enabled.description": "Turns the firewall back on when a profile is "
                                                   "found unexpectedly disabled.",
@@ -1616,8 +1616,14 @@ CATALOG: dict[str, str] = {
     "preview.mtu.target": "{adapter} / MTU",
     "preview.mtu.before": "{value} (ifIndex={index})",
     "preview.mtu.before_fail": "Read failed",
-    "preview.mtu.note": "Written with store=persistent and kept across reboots; the original value "
-                        "is backed up and restorable in one click",
+    "preview.mtu.note": "No MTU change or automatic rollback is available: the saved active value does not establish the original persistent policy. Review the record and network requirements with IT.",
+    "repair.mtu.persistent_baseline_unavailable": "Persistent MTU change is unavailable: the original persistent policy cannot be safely captured and restored. No MTU write was sent.",
+    "repair.mtu.requested_unavailable": "Requested MTU {value}; not applied",
+    "repair.mtu.snapshot_unconfirmed": "The MTU record has an invalid or unconfirmed identity or value. No MTU write was sent.",
+    "repair.mtu.receipt_only": "Saved active MTU: {value}. Original persistent policy is unconfirmed; no automatic restoration was attempted. Keep the record and consult IT if necessary.",
+    "repair.mtu.manual_record": "{name} active MTU (record only)",
+    "backup.mtu_record_only": "MTU records are active-value evidence only. They will not be restored automatically; a prior restored marker does not establish the original persistent policy. Preserve the record and consult IT if necessary.",
+    "backup.confirm_mtu_summary": "This backup contains {n} records from {time}. {skipped} MTU record(s) will not be restored. Attempt restoration of the remaining records?",
     "err.mtu_read": "Cannot read the current MTU of “{adapter}” (got {value}); without the original "
                     "value rollback is impossible, so the run was aborted",
     "label.mtu": "MTU of {adapter}",

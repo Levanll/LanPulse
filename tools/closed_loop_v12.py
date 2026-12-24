@@ -76,9 +76,7 @@ TARGETS = [
     # 第一档遗留项：只改一个 DWORD，且回滚有两条路径
     # （reg export 成功则整项导入；原本不存在则删除值），验证成本最低。
     "netbios.disable_public",
-    # 需要参数的动作：target_mtu 从 MTU_CONSTRUCT 取，不走 plan() 的默认路径。
-    # 选 1400 是因为它低于常见的 1500/1492，且远高于 1280（IPv6 最小 MTU），
-    # 改错方向也不至于让 TCP 立刻不可用；改动本身在几分钟内就会被还原。
+    # 历史闭环记录；当前 MTU 持久写入暂停，main 不会运行此项。
     "mtu.optimize",
 ]
 
@@ -295,38 +293,11 @@ def _mtu_now(alias: str) -> int:
 
 
 def _fabricate_mtu() -> str:
-    """把主网卡 IP 层 MTU 造到 MTU_CONSTRUCT，模拟"被优化软件改坏了"。
-
-    为什么要构造：本机当前 1492 已经是最优，若目标也是 1492，apply() 会返回
-    SKIPPED，整个闭环就没有可验证的改动。必须先造出一个"该修"的现状。
-    """
-    from core.repair.base import netsh_mtu_set, require_primary
-
-    if _CTX is None:
-        raise RuntimeError("_CTX 未注入")
-    primary = require_primary(_CTX)
-    original = _mtu_now(primary.name)
-    if original == MTU_CONSTRUCT:
-        # 已经是目标态，改到相邻的安全值，避免 apply 直接 SKIP
-        netsh_mtu_set(primary.name, MTU_CONSTRUCT - 40)
-    netsh_mtu_set(primary.name, MTU_CONSTRUCT)
-    now = _mtu_now(primary.name)
-    if now != MTU_CONSTRUCT:
-        raise RuntimeError(f"构造失败：期望 {MTU_CONSTRUCT}，读回 {now}")
-    log(f"     构造：{primary.name} MTU {original} -> {now}")
-    return json.dumps({"alias": primary.name, "mtu": original}, ensure_ascii=False)
+    raise RuntimeError("MTU persistent baseline unavailable; closed-loop MTU writes paused")
 
 
 def _restore_mtu(original_json: str) -> None:
-    from core.repair.base import netsh_mtu_set
-
-    data = json.loads(original_json)
-    netsh_mtu_set(data["alias"], int(data["mtu"]))
-    now = _mtu_now(data["alias"])
-    if now != int(data["mtu"]):
-        raise RuntimeError(
-            f"还原失败：期望 {data['mtu']}，读回 {now}")
-
+    raise RuntimeError("MTU persistent baseline unavailable; closed-loop MTU writes paused")
 
 FABRICATE = {
     "proxy.reset": (_fabricate_proxy, _restore_proxy),
@@ -360,6 +331,13 @@ def run_one(action_id: str, store: BackupStore, ctx: DiagnosticContext,
     log(f"\n{'=' * 70}")
     log(f"[{index}] {action_id}")
     log("=" * 70)
+
+    # Historical MTU closure is retained in coverage records, but must not
+    # fabricate a new persistent setting until a recoverable baseline exists.
+    if action_id == "mtu.optimize":
+        outcome["notes"].append("MTU persistent baseline unavailable; no fabrication or restoration")
+        log("     [暂停] MTU 持久策略未确认，未构造或恢复")
+        return outcome
 
     fabricate, restore = FABRICATE[action_id]
 
@@ -534,6 +512,9 @@ def main() -> int:
 
     results: list[dict] = []
     for i, action_id in enumerate(TARGETS, start=1):
+        if action_id == "mtu.optimize":
+            log("  [暂停，非本次实测] MTU 持久策略未确认，未执行")
+            continue
         results.append(run_one(action_id, store, ctx, i))
 
     # ---------------- 汇总 ----------------

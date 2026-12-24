@@ -140,9 +140,9 @@ ACTIONS: dict[str, ActionMeta] = {
     # ---------------- MTU ----------------
     "mtu.optimize": ActionMeta(
         action_id="mtu.optimize",
-        title="持久修改网卡 MTU（不自动推荐）",
+        title="持久修改网卡 MTU（暂不可执行）",
         risk=RiskLevel.MEDIUM,
-        description="仅用于已有明确目标参数的高级调用兼容。成功读回不代表连接改善；单目标探测不足以推荐此动作。",
+        description="保留高级调用的参数兼容，但当前暂停持久写入与自动回滚。备份只记录当时活动 MTU，无法确认原持久策略。单目标探测不足以推荐此动作。",
         default_selected=False,
     ),
     # ---------------- 其它 ----------------

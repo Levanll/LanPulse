@@ -138,7 +138,11 @@ def test_plan_allows_restore_dhcp_with_empty_servers_and_keeps_set_public_guard(
         eng.plan(["dns.set_public"], ctx, servers=[])
 
     plan_mtu = eng.plan([("mtu.optimize", {"target_mtu": 1440})], ctx)
-    assert "mtu.optimize" in plan_mtu.action_ids
+    assert plan_mtu.action_ids == []
+    assert plan_mtu.skipped_action_ids == ["mtu.optimize"]
+    assert plan_mtu.params == {}
+    from core.i18n import t
+    assert t("repair.mtu.persistent_baseline_unavailable") in plan_mtu.notes[0]
 
 
 def test_allow_probe_false_blocks_all_four_checks_from_network(monkeypatch):

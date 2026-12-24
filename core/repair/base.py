@@ -539,13 +539,8 @@ def _parse_dns_backup_snapshot(output: str, alias: str, *,
 
 
 def netsh_mtu_set(alias: str, mtu: int) -> str:
-    _check_alias(alias)
-    return run_or_raise(
-        ["netsh", "interface", "ipv4", "set", "subinterface", alias,
-         f"mtu={int(mtu)}", "store=persistent"],
-        timeout=_NETSH_TIMEOUT,
-        what=f"设置「{alias}」的 MTU 为 {mtu}",
-    )
+    """Fail closed: the old active MTU receipt cannot restore persistent policy."""
+    raise ValueError(t("repair.mtu.persistent_baseline_unavailable"))
 
 
 # --------------------------------------------------------------------------- #

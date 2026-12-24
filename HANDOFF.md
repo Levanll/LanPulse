@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2329 条双语文案 / 1150 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（MTU 暂停持久写入） / 12 套区域剖面 / 9 个界面页面 / 2336 条双语文案 / 1158 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1150 项）
+# 全量测试（1158 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -174,11 +174,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 2329 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 2336 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1150 项
+├── tests/                     1158 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -290,7 +290,7 @@ checks（测量） → rootcause（解释） → repair（动作） → backup�
 | 15 个修复动作 | 已实现，**8 个**做过真实闭环 |
 | 备份回滚 | 已实现，含 ADS 路径修复 |
 | 跨区域自适应 | 12 套剖面，设置页显示识别依据 |
-| 中英双语 | 2329 条，key 集合完全一致 |
+| 中英双语 | 2336 条，key 集合完全一致 |
 | 报告导出 | HTML / JSON / TXT |
 | CI + Release 工作流 | 四道门禁已强制，失败即阻断发布 |
 | GitHub 发布 | v1.1.0 / v1.2.0 / v1.2.1 / v1.2.2 / v1.3.0 / v1.3.1 / v1.3.2 均已发布 |
@@ -352,7 +352,7 @@ docs/release-notes/
 2. **区域自动识别是启发式的** —— 延迟只能排除「不在中国大陆」，具体区域靠时区 + 语言。
    大陆、香港、澳门共用 `China Standard Time`，港澳完全依赖系统地区码
    （`zh-HK` / `zh-MO`）。跨国专线、海外 VPS 可能判错，设置页可手动固定。
-3. **闭环实测覆盖 8/15 个动作** —— 已测：`dns.set_public`、`dns.flush_cache`、
+3. **闭环实测覆盖 8/15 个动作**（历史累计，MTU 当前暂停真实写入） —— 已测：`dns.set_public`、`dns.flush_cache`、
    `proxy.reset`、`firewall.ensure_enabled`、`tcp.autotuning`、`hosts.clean_bad_lines`、
    `netbios.disable_public`、`mtu.optimize`。
    未测：`tcp.reset_stack`、`adapter.reset_stack`（需重启）、
@@ -363,7 +363,7 @@ docs/release-notes/
    `tools/closed_loop_test.py` 的 `TEST_ACTIONS` 与 `tools/closed_loop_v12.py` 的
    `TARGETS` 反推覆盖集合，与本节的清单逐项比对。此前曾把 7 个实数写成 10 个，
    因为把 `dns.set_public` / `dns.flush_cache` 在"已测清单"和"另有 dns.* 两项"里
-   各数了一次。**新增闭环动作时改的是脚本，不是这段文字。**
+   各数了一次。**新增闭环动作时改的是脚本，不是这段文字。** MTU 原历史闭环记录仍保留；当前运行时跳过 MTU，不把它计入当次实测通过。
 4. ~~**回滚失败路径未测试**~~ **已消除（2026-11-21）** —— 见第七节「回滚失败
    路径：未知备份类型曾被当成功」与 `tests/test_rollback_failure.py`。
    覆盖备份文件被删/被改坏、未知备份类型、部分项失败不中断、修好后重试成功、
@@ -389,7 +389,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1150 项 |
+| 单元 | `pytest tests -q` | 1158 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1004,4 +1004,7 @@ ProxySettingsPerUser，KEY_QUERY_VALUE 单值读取，仅严格 REG_DWORD/int �
 澄清现有短时下载负载延迟检查：比较下载前与下载字节计数在采样窗口（IPv4 UDP A 查询及其后短暂间隔）增加时的 DNS 响应时间样本均值。下载前可能有其他后台流量；窗口内字节增量不证明 DNS 与下载数据包同时传输。原探测、下载源、流量与时间预算、A–F 阈值、诊断严重级别、健康分和原始证据字段均不变；下载前指标不再无条件标为正常。A/B 级仅说明此次样本均值增量较小，不能排除上传、其他负载或路径中的问题；D/F 级显示此次样本增量较大，但不定位排队位置，也不证明路由器缓冲膨胀。此检查不测上传负载、链路容量、链路跑满或游戏、浏览器、其他应用的往返延迟。DNS 服务端处理也会影响响应。根因提示置信度改为中，不再声称已排除其他原因；仅在独立测试确认您管理的路由器存在排队时考虑其文档支持的 SQM / QoS，不新增修复动作。本次新增双语摘要、详情和建议，并限定报告翻译的指标与备注键组合；保留历史结果原文、数值、严重级别、评分及旧备注。新增验证使用模拟下载和 DNS 样本及内存历史 JSON、报告渲染，不执行真实网络探测、原生网络设置读取或配置写入，不证明性能提升。当时 v1.7.45（#309）的正式 Windows PR CI 与主分支 CI 均通过 1144 个测试用例及 192 个子测试、零跳过，中英文各 2324 个键；既有只读 Windows 路由和接口状态回归仍保留。 现有 `_sample_rtts` 在调用 IPv4 UDP A 查询前读取下载字节计数，在查询返回及 80 ms 间隔后核对增量，采样窗口内增加而非 DNS 响应与下载包同时传输。前后样本仍采用同一 DNS 目标；不证明它和 HTTPS 下载源共用路径，保留原下载源选择及下载前、下载负载窗口样本数、非负平均差值、A–F 边界及原证据字段；不增加探测、网络流量或系统操作。下载前指标为中性，其余指标状态/诊断级别/分数和动作保持不变；D/F 根因置信度改为中，清除未证实的排除项。不新增生效或性能改善承诺。新增 3 个模拟测试及 10 个双语键，覆盖阈值、高下载前基线、跳过、旧新 JSON、UI 翻译辅助、HTML 与纯文本的正常记录备注显示，以及异常历史备注的 HTML 局部安全回退；未声称异常名称或普通文本渲染器整体可处理畸形历史输入。#309 正式 Windows PR CI（51587148656）及合并主分支 CI（51587596694）均通过 1144 passed + 192 subtests、零跳过、双语各 2324 键及一致性等门禁。发布前仍须完成版本发布门禁。依据：[Microsoft DNS latency](https://learn.microsoft.com/en-us/microsoft-365/enterprise/microsoft-365-network-connectivity-principles)、[Microsoft protocol-specific latency](https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-network/virtual-network-test-latency)、[Microsoft DNS queries and lookups](https://learn.microsoft.com/en-us/windows-server/networking/dns/queries-lookups)、[Waveform upload/download distinction](https://www.waveform.com/tools/bufferbloat)；公开案例仅作场景参考：[下载与上传响应差异](https://www.reddit.com/r/techsupport/comments/1uvzmn8)、[有线连接及 QoS 后仍有上传延迟](https://www.reddit.com/r/HomeNetworking/comments/1xjxizb/fixing_bufferbloat_without_qos/)。
 
 ### IPv4 DHCP 续租目标身份与模式核对（#311）
-加强现有 IPv4 DHCP 续租目标核对：仅在已明确启用 IPv4 DHCP、已有 DHCP 地址来源证据、且采集快照中 GUID、接口索引及原样别名唯一匹配的当前合格网卡上制定计划。目标仅在内存绑定；备份前刷新快照，释放前再次核对，释放后及续租前再次核对原目标与明确启用的模式（此时地址来源证据可以消失）。不能唯一确认则停止对应操作，不会改用另一块网卡或自动重试。若释放后目标、身份、模式或连接状态不再符合要求，停止续租，网络可能仍然不可用。核对仅代表当时观测，并非原子操作。备份仍记录原地址与网关，不能自动恢复 DHCP 租约；最终仅核对原 GUID 的唯一可信记录、明确启用的 IPv4 DHCP 模式与非 APIPA 的有效 Preferred IPv4，不验证互联网可达，不保证恢复原地址或租约。 释放命令返回非零时，只有随后核对仍通过才按原有策略尝试续租。IP 与网卡检查只在各自采集范围确认目标资格时提供续租建议；历史记录缺少这项明确资格证据或两项检查不一致时不再汇总续租建议，已有历史数据不重写。未增加修复动作或改变现有 release/renew 命令、超时和回滚范围。新增验证使用模拟适配器采集、命令、备份、历史 JSON 和界面确认，不实际释放或续租、修改网络设置或验证租约恢复；既有只读 Windows 路由与接口状态回归仍保留。 正式 Windows PR CI 与主分支 CI 均通过 1150 项测试及 192 项子测试、零跳过，中英文各 2329 个键。 计划目标采用规范 GUID、接口索引和原样别名三元组，仅在内存保留，不改变已有备份内容。采集原始身份无效或重复时禁止把规范化结果当作唯一可信记录；两个诊断检查各自形成嵌套资格布尔证据，普通适配器序列化结构不变。历史资格缺失不再产生续租汇总建议，不重写历史。测试覆盖计划未绑定或刷新漂移、释放前与释放后身份冲突、地址来源消失但模式仍明确启用、最终同 GUID 的原始身份无效或重复、未确认为明确模式或 Preferred、模拟采集到诊断 JSON 与根因汇总、双语确认及原有混合动作和备份/回滚收据。#311 首次正式 CI（51593935923）在新增资格证据与原 Windows 网络状态测试字典预期不符时失败；V3（51594639557）1150 passed + 192 subtests，文档计数检查因历史数字表述失败。V4 正式 Windows PR CI（51595708852/job159471768290）1150 passed + 192 subtests、零跳过、各 2329 个双语键及所有门禁通过。合并主分支 CI（51596299663/job159473747668）亦通过全部门禁。版本发布门禁仍须独立确认。 未进行实际 DHCP 释放、续租或互联网连通性/租约恢复验证，不声称原子性或生效持久性。
+加强现有 IPv4 DHCP 续租目标核对：仅在已明确启用 IPv4 DHCP、已有 DHCP 地址来源证据、且采集快照中 GUID、接口索引及原样别名唯一匹配的当前合格网卡上制定计划。目标仅在内存绑定；备份前刷新快照，释放前再次核对，释放后及续租前再次核对原目标与明确启用的模式（此时地址来源证据可以消失）。不能唯一确认则停止对应操作，不会改用另一块网卡或自动重试。若释放后目标、身份、模式或连接状态不再符合要求，停止续租，网络可能仍然不可用。核对仅代表当时观测，并非原子操作。备份仍记录原地址与网关，不能自动恢复 DHCP 租约；最终仅核对原 GUID 的唯一可信记录、明确启用的 IPv4 DHCP 模式与非 APIPA 的有效 Preferred IPv4，不验证互联网可达，不保证恢复原地址或租约。 释放命令返回非零时，只有随后核对仍通过才按原有策略尝试续租。IP 与网卡检查只在各自采集范围确认目标资格时提供续租建议；历史记录缺少这项明确资格证据或两项检查不一致时不再汇总续租建议，已有历史数据不重写。未增加修复动作或改变现有 release/renew 命令、超时和回滚范围。新增验证使用模拟适配器采集、命令、备份、历史 JSON 和界面确认，不实际释放或续租、修改网络设置或验证租约恢复；既有只读 Windows 路由与接口状态回归仍保留。 当时 v1.7.46（#311）的正式 Windows PR CI 与主分支 CI 均通过 1150 个测试用例及 192 个子测试、零跳过，中英文各 2329 个键。 计划目标采用规范 GUID、接口索引和原样别名三元组，仅在内存保留，不改变已有备份内容。采集原始身份无效或重复时禁止把规范化结果当作唯一可信记录；两个诊断检查各自形成嵌套资格布尔证据，普通适配器序列化结构不变。历史资格缺失不再产生续租汇总建议，不重写历史。测试覆盖计划未绑定或刷新漂移、释放前与释放后身份冲突、地址来源消失但模式仍明确启用、最终同 GUID 的原始身份无效或重复、未确认为明确模式或 Preferred、模拟采集到诊断 JSON 与根因汇总、双语确认及原有混合动作和备份/回滚收据。#311 首次正式 CI（51593935923）在新增资格证据与原 Windows 网络状态测试字典预期不符时失败；V3（51594639557）1150 passed + 192 subtests，文档计数检查因历史数字表述失败。V4 正式 Windows PR CI（51595708852/job159471768290）1150 passed + 192 subtests、零跳过、各 2329 个双语键及所有门禁通过。合并主分支 CI（51596299663/job159473747668）亦通过全部门禁。版本发布门禁仍须独立确认。 未进行实际 DHCP 释放、续租或互联网连通性/租约恢复验证，不声称原子性或生效持久性。
+
+### MTU 持久写入与自动恢复暂停（候选，待正式 CI）
+实际用户报告存在小包可通、部分 TLS 或应用流量失败的路径 MTU 场景，但它们不能证明被选中的本地接口应当修改：[Amnezia #2832](https://github.com/amnezia-vpn/amnezia-client/issues/2832)、[Microsoft WSL #41790](https://github.com/microsoft/WSL/issues/41790)。Microsoft [Get-NetIPInterface](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netipinterface#-policystore) 默认读取 ActiveStore，与 PersistentStore 不同；[netsh](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-interface) 的 persistent 设置跨重启保留，接口索引也可能变化（[Microsoft 接口索引说明](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/mapping-a-net-luid-value-to-an-interface-index)）。[Wireshark MTU](https://wiki.wireshark.org/MTU) 区分路径 MTU 与本地接口 MTU。旧备份记录活动 MTU，但不能据此安全恢复原持久策略；原高级动作和底层持久写入入口暂停，不自动推荐，直接构造旧计划也在创建会话前中止。保留高级参数校验与有效物理网卡手工活动 MTU 记录，旧/新记录可查看，合法记录在全部或单项回滚均标记跳过（verified=False），不下发写入，不误标已恢复；畸形身份/数值或不匹配备份类型/归属失败。原真实闭环工具保留历史覆盖记录但暂停实际 MTU 构造与恢复，不新增系统操作。备份详情明确标注 MTU 仅记录；仅含 MTU 的会话禁用自动回滚，混合会话仍允许其余项目，确认时明确 MTU 不恢复；保留历史还原标记但不将其解释为持久策略证据。新增 8 个测试及 7 个双语键；既有 MTU 路径样本、评分、证据、探测预算、VPN 判定和其他修复保持不变，不声称持久策略、网络连通性或性能已恢复。未来需要独立的只读持久/活动策略证据设计及实际提供程序验收，再考虑恢复写入。

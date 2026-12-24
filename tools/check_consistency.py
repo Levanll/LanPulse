@@ -90,11 +90,10 @@ def _page_count() -> int:
 
 
 def _closed_loop_actions() -> set[str]:
-    """从闭环脚本里反推"真正跑过真实闭环"的动作集合。
+    """从闭环脚本的历史动作清单反推累计真实闭环记录。
 
-    文档里的覆盖数没有可靠来源——它是手写的，且手写过一次 10（实际 7）。
-    真实来源只有脚本本身：动作出现在闭环脚本的动作清单里，才意味着它被
-    执行过 apply + verify + rollback 三轮并留下快照。
+    这里只交叉校验历史覆盖声明，不代表当前版本重新执行了这些动作，
+    也不代表每个历史动作仍可运行。暂停的 MTU 保留历史记录但不再写入。
     """
     actions: set[str] = set()
     for rel, var in (("tools/closed_loop_test.py", "TEST_ACTIONS"),
@@ -476,7 +475,7 @@ def main() -> int:
     section("[9] 闭环实测覆盖")
     tested = _closed_loop_actions()
     failures += 0 if check(
-        f"闭环脚本覆盖 {len(tested)} / {n_actions} 个动作",
+        f"历史闭环脚本覆盖 {len(tested)} / {n_actions} 个动作",
         bool(tested) and all(a in ACTIONS for a in tested),
         "脚本里出现了未登记的动作 id：" +
         ", ".join(sorted(a for a in tested if a not in ACTIONS))) else 1
@@ -488,7 +487,7 @@ def main() -> int:
         m = re.search(r"闭环实测覆盖 (\d+)/(\d+) 个动作", text)
         claimed = int(m.group(1)) if m else -1
         failures += 0 if check(
-            f"HANDOFF 声明覆盖 {len(tested)}/{n_actions} 个动作",
+            f"HANDOFF 声明历史覆盖 {len(tested)}/{n_actions} 个动作",
             claimed == len(tested) and m and int(m.group(2)) == n_actions,
             f"HANDOFF 写的是 {claimed}，脚本实际 {len(tested)}") else 1
 

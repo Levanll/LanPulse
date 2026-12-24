@@ -1136,7 +1136,7 @@ def test_plan_skips_virtual_primary_actions_and_keeps_the_rest(tmp_path):
 
 
 def test_manual_backup_skips_unrollbackable_mtu_item(tmp_path, monkeypatch):
-    """手工备份不为虚拟网卡写 _rollback_mtu 永远拒绝恢复的孤儿 MTU 项。"""
+    """手工备份保留有效物理网卡的活动 MTU 记录，不为虚拟网卡生成该记录。"""
     class _Spec:
         parameterized = False
 
@@ -1158,7 +1158,9 @@ def test_manual_backup_skips_unrollbackable_mtu_item(tmp_path, monkeypatch):
     assert [i for i in loaded.items if i.kind == "mtu"] == []
 
     physical_session = create_manual_backup(
-        store, _plan_ctx(pw.AdapterInfo(name="LAN", interface_guid="{LAN}", mtu=1500)))
+        store, _plan_ctx(pw.AdapterInfo(name="LAN", if_index=1,
+                                       interface_guid="{00000000-0000-0000-0000-000000000001}",
+                                       mtu=1500)))
     physical = store.load(physical_session.session_id)
     assert [i.payload["mtu"] for i in physical.items if i.kind == "mtu"] == [1500]
 
