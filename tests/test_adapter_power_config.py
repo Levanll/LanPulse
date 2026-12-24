@@ -333,11 +333,30 @@ def test_actual_power_main_min_window_both_locales_overflow_safe_no_probes(tmp_p
                             page.btn_power_details,page.btn_power_clear,page.power_config_status):
                 assert control.isVisible()
                 assert control.width()<=scroll.viewport().width() and control.height()<=scroll.viewport().height()
-                center=control.mapTo(scroll.widget(),control.rect().center())
-                scroll.ensureVisible(center.x(),center.y(),(control.width()+1)//2,(control.height()+1)//2)
-                app.processEvents()
-                assert scroll.viewport().rect().contains(control.mapTo(scroll.viewport(),QPoint(0,0)))
-                assert scroll.viewport().rect().contains(control.mapTo(scroll.viewport(),QPoint(control.width()-1,control.height()-1)))
+                # Keep horizontal alignment at the left scroll origin. For
+                # vertical positioning use the actual widget center in viewport
+                # coordinates, not ensureVisible's inclusive-edge rounding.
+                viewport=scroll.viewport()
+                top=control.mapTo(viewport,QPoint(0,0))
+                bottom=control.mapTo(viewport,QPoint(control.width()-1,control.height()-1))
+                assert 0<=top.x()<=bottom.x()<viewport.width()
+                if top.y()<0 or bottom.y()>=viewport.height():
+                    bar=scroll.verticalScrollBar()
+                    before=bar.value()
+                    center=control.mapTo(viewport,control.rect().center())
+                    target=max(bar.minimum(),min(bar.maximum(),before+center.y()-viewport.rect().center().y()))
+                    assert target!=before, (lang,control.objectName(),top,bottom,viewport.rect())
+                    bar.setValue(target)
+                    app.processEvents()
+                    assert bar.value()!=before
+                # Layout may have updated during scrolling; remeasure both
+                # actual inclusive corners and retain the strict full-fit oracle.
+                top=control.mapTo(viewport,QPoint(0,0))
+                bottom=control.mapTo(viewport,QPoint(control.width()-1,control.height()-1))
+                assert scroll.horizontalScrollBar().value()==0
+                assert control.width()<=viewport.width() and control.height()<=viewport.height()
+                assert viewport.rect().contains(top), (lang,control.objectName(),top,viewport.rect())
+                assert viewport.rect().contains(bottom), (lang,control.objectName(),bottom,viewport.rect())
                 if control in (page.power_config_hint,page.power_config_status):
                     assert control.height()>=control.heightForWidth(control.width())
             _inspect_dialog(page,"\n".join(power.display_lines(expected)))
