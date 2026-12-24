@@ -277,9 +277,15 @@ def test_actual_qt_export_choices_cancel_and_nested_ownership(app,monkeypatch,tm
                                     if include is not None:
                                         assert not include.autoDefault()
                                     assert box.width()<=window.width() and box.height()<=window.height()
-                                    for button in buttons.values():
+                                    roles=(("cancel",cancel),("omit",omit),("include",include))
+                                    for role,button in roles:
+                                        if button is None:
+                                            assert role=="include" and not policy
+                                            continue
                                         assert button.isVisible() and button.isEnabled()
-                                        assert button.width()>=button.sizeHint().width()
+                                        assert button.width()>=button.sizeHint().width(), (
+                                            lang,policy,fmt,action,role,button.width(),button.sizeHint().width(),
+                                            box.width(),box.height())
                                         assert box.rect().contains(button.mapTo(box,QPoint(0,0)))
                                         assert box.rect().contains(button.mapTo(box,QPoint(button.width()-1,button.height()-1)))
                                     seen.append("confirm")

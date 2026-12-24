@@ -212,6 +212,7 @@ class TestResultRetranslation:
             i18n.set_language(before)
 
     def _check_export_audit_write_failure(self, monkeypatch):
+        from core.settings import Settings
         from types import SimpleNamespace
         from unittest.mock import Mock
 
@@ -226,6 +227,7 @@ class TestResultRetranslation:
         class State(QObject):
             report_changed = Signal(object)
             report = DiagnosticReport(host="synthetic")
+            report_historical = False
 
         app = QApplication.instance() or QApplication(["report-export-audit", "-platform", "offscreen"])
         original_language = i18n.get_language()
@@ -262,17 +264,22 @@ class TestResultRetranslation:
                     forbidden = Mock(side_effect=AssertionError("unexpected Explorer launch"))
                     fixture.setattr(main_window.pw, "run_cmd", forbidden)
 
-                    page = page_module.ReportPage(State())
-                    window = SimpleNamespace(
-                        state=page.state, settings=SimpleNamespace(get_bool=lambda _key: True), report_page=page,
-                    )
+                    settings = Settings("synthetic-unused-prefs.json", {})
+                    page = page_module.ReportPage(State(), export_settings=settings)
+                    window = SimpleNamespace(state=page.state, settings=settings, report_page=page)
                     dispatch_errors = []
 
-                    def dispatch(fmt):
+                    def dispatch(request):
                         try:
-                            main_window.MainWindow._export_report(window, fmt)
+                            assert page_module.valid_export_request(request)
+                            assert request.owner is page._export_owner and request is page._pending_export
+                            assert request.report is page.state.report and request.settings is settings
+                            assert request.fmt == "html" and request.decision == "include"
+                            main_window.MainWindow._export_report(window, request)
                         except Exception as exc:
                             dispatch_errors.append(exc)
+                        finally:
+                            assert page._pending_export is None and page._export_owner is request.owner
 
                     def visible_box():
                         return next((b for b in page.findChildren(QMessageBox) if b.isVisible()), None)
@@ -281,7 +288,8 @@ class TestResultRetranslation:
                         box = visible_box()
                         if box is not None:
                             save = next((b for b in box.buttons()
-                                         if box.buttonRole(b) == QMessageBox.ButtonRole.AcceptRole), None)
+                                         if b.text() == i18n.t("report.export_confirm.save")
+                                         and box.buttonRole(b) == QMessageBox.ButtonRole.AcceptRole), None)
                             (save.click if save is not None else box.reject)()
 
                     def reject_unexpected_modal():
@@ -298,6 +306,8 @@ class TestResultRetranslation:
                         QTimer.singleShot(0, select_save)
                         page.export_buttons["html"].click()
                         fake_export.assert_called_once_with(page.state.report, "html")
+                        assert page._export_owner is None and page._pending_export is None
+                        assert settings.get("report_include_evidence") is True
                         forbidden.assert_not_called()
                         if outcome == "export-denied":
                             audit.assert_not_called()
@@ -439,6 +449,7 @@ class TestResultRetranslation:
 
     def _check_full_report_confirmation(self, monkeypatch):
         from copy import deepcopy
+        from core.settings import Settings
 
         from PySide6.QtCore import QObject, Qt, QTimer, Signal
         from PySide6.QtTest import QTest
@@ -453,10 +464,22 @@ class TestResultRetranslation:
         monkeypatch.setattr(page_module, "read_audit", lambda _: [])
         app = QApplication.instance() or QApplication(["report-confirm", "-platform", "offscreen"])
         state = State()
-        page = page_module.ReportPage(state)
+        settings = Settings("synthetic-unused-prefs.json", {})
+        page = page_module.ReportPage(state, export_settings=settings)
         emitted = []
         notices = []
-        page.request_export.connect(emitted.append)
+
+        def receive(request):
+            assert page_module.valid_export_request(request)
+            assert request.owner is page._export_owner and request is page._pending_export
+            assert request.report is state.report and request.historical is state.report_historical
+            assert request.settings is settings and request.policy is True
+            assert page.consume_export_request(request)
+            assert page._pending_export is None and page._export_owner is request.owner
+            assert not page.consume_export_request(request)
+            emitted.append(request)
+
+        page.request_export.connect(receive)
         monkeypatch.setattr(QMessageBox, "information",
                             lambda parent, title, message: notices.append((title, message)))
         original_language = i18n.get_language()
@@ -497,7 +520,8 @@ class TestResultRetranslation:
                                 return
                             try:
                                 assert box.textFormat() == Qt.TextFormat.PlainText
-                                message = i18n.t("report.export_confirm.message")
+                                message = (i18n.t("report.export_confirm.message") + "\n\n"
+                                           + i18n.t("report.export_confirm.evidence_on"))
                                 if historical:
                                     message += "\n\n" + i18n.t("report.export_confirm.historical")
                                     if fmt == "json":
@@ -531,7 +555,11 @@ class TestResultRetranslation:
                                         assert state.report is fixture
                                     elif action == "clear":
                                         state.report = None
-                                    save = next(b for b in box.buttons() if b is not cancel)
+                                    buttons = {b.text(): b for b in box.buttons()}
+                                    assert len(buttons) == 3
+                                    assert i18n.t("report.export_confirm.save_omit") in buttons
+                                    save = buttons[i18n.t("report.export_confirm.save")]
+                                    assert box.buttonRole(save) == QMessageBox.ButtonRole.AcceptRole
                                     QTest.mouseClick(save, Qt.MouseButton.LeftButton)
                                 assert not box.isVisible()
                             except Exception as exc:
@@ -555,7 +583,13 @@ class TestResultRetranslation:
                         if errors:
                             raise errors[0]
                         assert seen == [True]
-                        assert emitted == ([fmt] if action == "save" else []), action
+                        assert len(emitted) == (1 if action == "save" else 0), action
+                        if emitted:
+                            [request] = emitted
+                            assert request.fmt == fmt and request.decision == "include"
+                            assert request.report is fixture and request.historical is historical
+                        assert page._export_owner is None and page._pending_export is None
+                        assert settings.get("report_include_evidence") is True
                         expected_notice = (i18n.t("report.export_title"),
                                            i18n.t("report.export_confirm.changed"))
                         assert notices == ([expected_notice]
