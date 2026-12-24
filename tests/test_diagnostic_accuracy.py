@@ -1701,6 +1701,190 @@ def _fake_loader(failing=(), on_start=None):
     return _Fake
 
 
+def test_bufferbloat_sample_scope_preserves_all_grade_boundaries_and_no_actions(monkeypatch):
+    from core.rootcause import Confidence
+    from core.i18n import get_language, set_language
+
+    profile = get_profile("hk")
+    ctx = SimpleNamespace(profile=profile, allow_probe=True)
+    target = profile.ping_targets[0][0]
+    domain = profile.resolve_domains[0]
+    url = load._load_urls(profile)[0]
+    monkeypatch.setattr(load, "_Loader", _fake_loader())
+    previous = get_language()
+    try:
+        for lang in ("en", "zh"):
+            set_language(lang)
+            for increase, letter, severity, score in (
+                (-10, "A", Severity.OK, 100), (0, "A", Severity.OK, 100),
+                (29, "A", Severity.OK, 100), (30, "B", Severity.OK, 100),
+                (59, "B", Severity.OK, 100), (60, "C", Severity.INFO, 96),
+                (119, "C", Severity.INFO, 96), (120, "D", Severity.WARN, 82),
+                (249, "D", Severity.WARN, 82), (250, "F", Severity.WARN, 82),
+            ):
+                # An already high idle baseline is intentional; no rule may
+                # claim the idle latency was normal or identify the queue.
+                idle, loaded = 300.0, 300.0 + increase
+                calls = []
+
+                def sample(host, name, count=load.PING_COUNT, loader=None):
+                    calls.append((host, name, count, loader is not None))
+                    return [idle, idle] if loader is None else [loaded, loaded]
+
+                monkeypatch.setattr(load, "_sample_rtts", sample)
+                r = load.BufferbloatCheck().run(ctx)
+                delta = max(0.0, float(increase))
+                assert calls == [(target, domain, load.PING_COUNT, False),
+                                 (target, domain, 3, True)]
+                assert r.evidence == {
+                    "target": target, "idle_samples_ms": [idle, idle],
+                    "loaded_samples_ms": [loaded, loaded], "idle_avg_ms": idle,
+                    "loaded_avg_ms": loaded, "delta_ms": delta, "grade": letter,
+                    "load_bytes": load.MIN_LOAD_BYTES, "load_url": url, "load_error": "",
+                }
+                assert r.severity is severity and r.action_ids == []
+                assert DiagnosticReport(results=[r]).score == health_score([r]) == score
+                assert [(m.name, m.value, m.ok) for m in r.metrics] == [
+                    ("metric.bufferbloat_idle", f"{idle:.0f}ms", None),
+                    ("metric.bufferbloat_loaded", f"{loaded:.0f}ms", None),
+                    ("metric.bufferbloat_delta", f"+{delta:.0f}ms", delta < 60),
+                    ("metric.bufferbloat_grade", letter, letter in ("A", "B")),
+                ]
+                assert r.summary_key == "check.bufferbloat.summary_sampled"
+                assert r.detail_key == "check.bufferbloat.detail_sampled"
+                assert r.summary == t(r.summary_key, **r.summary_args)
+                assert r.detail == t(r.detail_key, **r.summary_args)
+                assert target in r.detail and url in r.detail
+                assert ("does not measure upload load" in r.detail
+                        and "do not prove simultaneous DNS and download packets" in r.detail
+                        and "does not locate a queue" in r.detail if lang == "en"
+                        else "不测上传负载" in r.detail and "不能定位排队位置" in r.detail
+                        and "并不证明 DNS 与下载数据包同时传输" in r.detail)
+                expected = ([] if letter in ("A", "B") else
+                            ["check.bufferbloat.advice.compare"] if letter == "C" else
+                            ["check.bufferbloat.advice.compare", "check.bufferbloat.advice.queue"])
+                assert r.advice_keys == expected
+                assert r.advice == [t(k) for k in expected]
+                a = analyze([r])
+                assert a.actions() == []
+                if severity is Severity.WARN:
+                    cause, = a.root_causes
+                    assert cause.rule_id == "bufferbloat"
+                    assert cause.confidence == Confidence.MEDIUM
+                    assert cause.excluded == [] and cause.action_ids == []
+                    assert ("does not locate a queue" in t(cause.impact_key)
+                            if lang == "en" else "不能定位排队位置" in t(cause.impact_key))
+                    assert ("If independent testing confirms" in t(cause.advice_key)
+                            if lang == "en" else "若独立测试确认" in t(cause.advice_key))
+                else:
+                    assert a.root_causes == []
+    finally:
+        set_language(previous)
+
+
+def test_bufferbloat_scope_skip_paths_do_not_grade_or_infer_health(monkeypatch):
+    profile = get_profile("hk")
+    disabled = SimpleNamespace(allow_probe=False)
+    ctx = SimpleNamespace(profile=profile, allow_probe=True)
+    sample = Mock(return_value=[])
+    loader = Mock(side_effect=AssertionError("loader not expected"))
+    monkeypatch.setattr(load, "_sample_rtts", sample)
+    monkeypatch.setattr(load, "_Loader", loader)
+    off = load.BufferbloatCheck().run(disabled)
+    assert off.severity is Severity.SKIP and not off.metrics and not off.evidence
+    sample.assert_not_called()
+    loader.assert_not_called()
+
+    unread = load.BufferbloatCheck().run(ctx)
+    assert unread.severity is Severity.SKIP and not unread.metrics and not unread.evidence
+    assert unread.summary_key == "check.bufferbloat.summary_unmeasurable"
+    assert unread.detail_key == "check.bufferbloat.detail_unmeasurable"
+    assert unread.detail == t(unread.detail_key)
+    loader.assert_not_called()
+
+    monkeypatch.setattr(load, "_sample_rtts", Mock(return_value=[12.0, 15.0]))
+    monkeypatch.setattr(load, "_Loader", _fake_loader(failing=load._load_urls(profile)))
+    absent = load.BufferbloatCheck().run(ctx)
+    assert absent.severity is Severity.SKIP and not absent.metrics
+    assert absent.summary_key == "check.bufferbloat.summary_no_load"
+    assert absent.detail_key == "check.bufferbloat.detail_no_load"
+    assert absent.detail == t(absent.detail_key)
+    assert set(absent.evidence) == {"tried_urls", "load_errors"}
+    assert absent.evidence["tried_urls"]
+    for r in (off, unread, absent):
+        assert r.action_ids == [] and not r.advice and not analyze([r]).root_causes
+
+
+def test_bufferbloat_history_and_bilingual_metric_rendering(monkeypatch):
+    import json
+    from html import escape
+    from app.report import _metrics_html, _build_text, _metric_note
+    from app.ui.i18n_ui import tr_metric, tr_result_summary, tr_result_detail, tr_result_advice
+    from core.i18n import get_language, set_language
+    from core.models import Metric
+
+    profile = get_profile("hk")
+    monkeypatch.setattr(load, "_Loader", _fake_loader())
+    monkeypatch.setattr(load, "_sample_rtts",
+                        lambda host, domain, count=load.PING_COUNT, loader=None:
+                        [300.0, 300.0] if loader is None else [550.0, 550.0])
+    previous = get_language()
+    try:
+        set_language("zh")
+        r = load.BufferbloatCheck().run(SimpleNamespace(profile=profile, allow_probe=True))
+        old = CheckResult("bufferbloat", "check.bufferbloat.title", "check.bufferbloat.category",
+                          Severity.WARN, summary="缓冲膨胀严重（F 级）", detail="旧检测原文",
+                          metrics=[Metric("metric.bufferbloat_idle", "300ms", "2 次采样", True),
+                                   Metric("metric.bufferbloat_grade", "F", "A 最好 / F 最差", False)],
+                          advice=["旧建议原文"], evidence={"grade": "F", "delta_ms": 250.0})
+        report = DiagnosticReport(results=[r, old])
+        frozen = json.loads(report.to_json())
+        saved, legacy = [CheckResult.from_dict(x) for x in frozen["results"]]
+        assert saved.to_dict() == r.to_dict() and legacy.to_dict() == old.to_dict()
+        assert DiagnosticReport(results=[saved, legacy]).score == frozen["score"]
+        # The historical loader does not type-check metric names/notes. The
+        # new export allowlist must not hash malformed values or translate
+        # unknown note/name combinations merely because a token looks known.
+        malformed = CheckResult.from_dict(json.loads(json.dumps({
+            "check_id": "bufferbloat", "title": "legacy", "category": "legacy",
+            "metrics": [
+                {"name": ["metric.bufferbloat_idle"], "value": "300ms",
+                 "note": "check.bufferbloat.note.idle"},
+                {"name": "metric.bufferbloat_idle", "value": "300ms",
+                 "note": ["check.bufferbloat.note.idle"]},
+                {"name": "metric.bufferbloat_idle", "value": "300ms",
+                 "note": "check.bufferbloat.note.loaded"},
+            ],
+        })))
+        for m in malformed.metrics:
+            assert _metric_note(m) == m.note
+        # HTML has always stringified note values. Preserve that behavior for
+        # list notes and unknown pairs, without extending malformed name or
+        # plain-text export support outside this narrowly scoped allowlist.
+        malformed_html = _metrics_html(malformed.metrics[1:])
+        assert escape(str(malformed.metrics[1].note)) in malformed_html
+        assert '<td class="note">check.bufferbloat.note.loaded</td>' in malformed_html
+        for lang in ("en", "zh"):
+            set_language(lang)
+            assert tr_result_summary(saved) == t(saved.summary_key, **saved.summary_args)
+            assert tr_result_detail(saved) == t(saved.detail_key, **saved.summary_args)
+            assert tr_result_advice(saved) == [t(k) for k in saved.advice_keys]
+            html = _metrics_html(saved.metrics + legacy.metrics)
+            txt = _build_text(DiagnosticReport(results=[saved, legacy]), historical=True)
+            for m in saved.metrics:
+                label, note = tr_metric(m)
+                assert label == t(m.name) and note == t(m.note)
+                assert escape(note) in html and note in txt
+                assert m.note not in html and m.note not in txt
+            assert legacy.metrics[0].note in html and legacy.metrics[1].note in txt
+            assert tr_result_summary(legacy) == old.summary
+            assert tr_result_detail(legacy) == old.detail
+            assert tr_result_advice(legacy) == old.advice
+            assert legacy.to_dict() == old.to_dict()
+    finally:
+        set_language(previous)
+
+
 def test_bufferbloat_falls_back_after_ssl_error_and_records_skip_errors(monkeypatch):
     """首源证书失败要平滑回退到第二源；全部失败时 SKIP 必须交代试过谁。"""
     profile = get_profile("cn")

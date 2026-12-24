@@ -1,15 +1,8 @@
-"""检测单元：Bufferbloat（缓冲膨胀）评级。
+"""检测单元：短时下载负载下的 DNS 响应延迟样本。
 
-现象：空闲时 ping 很快，但一下载东西延迟就飙到几百毫秒——打游戏卡、
-视频会议卡顿。原因是路由器/光猫的缓冲区太大，队列积压。
-
-这是"网速够快但体验差"的最常见原因，而传统测速完全测不出来
-（测速只看带宽，不看延迟随负载的变化）。
-
-测量方法：
-  1. 空闲基线：无负载时 ping 若干次，取平均
-  2. 负载中：启动下载（只读不落盘），同时 ping
-  3. 差值 = 负载延迟 - 空闲延迟，据此评级
+使用现有 IPv4 A 查询和 HTTPS 下载，比较下载前和下载字节在采样窗口内增加的
+DNS 响应时间样本均值。该代理指标不测上传负载、链路容量、应用或其他路径的 RTT，
+也不能确定队列位置或成因。保留原流量、时间及评级预算。
 """
 from __future__ import annotations
 
@@ -49,17 +42,10 @@ GRADE_BOUNDS = (
 
 
 def _ping_rtt(host: str, domain: str, timeout: float = PING_TIMEOUT) -> float | None:
-    """用一次 DNS 查询的往返时间作为延迟样本。
+    """向固定目标发起 IPv4 UDP A 查询，记录其响应时间。
 
-    为什么不用 ICMP 或 TCP 握手（实测依据）：
-
-    * ICMP：普通用户环境下常被防火墙拦截，且需要额外进程；
-    * TCP 握手：实测样本在 0.3ms 与 26ms 之间剧烈跳动（标准差 8.6ms），
-      因为握手可能命中本地代理或连接复用路径，反映的不是真实往返延迟。
-      这种抖动比要测的缓冲膨胀本身还大，无法用于判断。
-
-    DNS 查询同机实测标准差仅 2.1ms，且每次都是真实的请求-响应往返，
-    能如实反映链路延迟随负载的变化。
+    这只是 DNS 请求响应样本，包含服务端处理和传输耗时，
+    不等同于 ICMP、TCP 或应用程序的 RTT。
     """
     from .dns_hijack_check import query_dns
 
@@ -198,8 +184,7 @@ class BufferbloatCheck:
                 summary_key="check.bufferbloat.summary_skipped",
             )
 
-        # 延迟测量目标：用区域剖面里的 ping 目标（TCP 53 端口不一定开放，
-        # 所以改用能连通的公共 DNS 的 53 端口）
+        # 使用区域剖面的固定 DNS 查询目标，不代表下载源或应用的路径。
         profile = ctx.profile
         targets = [ip for ip, _ in profile.ping_targets[:2]]
         target = targets[0] if targets else "1.1.1.1"
@@ -218,9 +203,10 @@ class BufferbloatCheck:
             return CheckResult(
                 check_id=self.check_id, title=self.title, category=self.category,
                 severity=Severity.SKIP,
-                summary=f"无法测量到 {target} 的延迟，跳过缓冲膨胀测试",
+                summary=t("check.bufferbloat.summary_unmeasurable"),
                 summary_key="check.bufferbloat.summary_unmeasurable",
-                detail="目标未返回足够的 DNS 响应。这是环境限制，不代表网络有问题。",
+                detail=t("check.bufferbloat.detail_unmeasurable"),
+                detail_key="check.bufferbloat.detail_unmeasurable",
             )
         idle_avg = sum(idle) / len(idle)
 
@@ -269,14 +255,10 @@ class BufferbloatCheck:
             return CheckResult(
                 check_id=self.check_id, title=self.title, category=self.category,
                 severity=Severity.SKIP,
-                summary="无法产生有效下载负载，本次不给出缓冲膨胀评级",
+                summary=t("check.bufferbloat.summary_no_load"),
                 summary_key="check.bufferbloat.summary_no_load",
-                detail=(
-                    "缓冲膨胀必须在真实下载负载下才能测出。\n"
-                    "下载流量不足，或有效延迟样本未与负载重叠。\n"
-                    "这不是网络故障，只是该测试在当前环境不可用——\n"
-                    "为避免给出虚假的「A 级」，本项标记为跳过。"
-                ),
+                detail=t("check.bufferbloat.detail_no_load"),
+                detail_key="check.bufferbloat.detail_no_load",
                 evidence={"tried_urls": tried_urls, "load_errors": load_errors},
             )
 
@@ -286,51 +268,46 @@ class BufferbloatCheck:
 
         metrics = [
             Metric("metric.bufferbloat_idle", f"{idle_avg:.0f}ms",
-                   f"{len(idle)} 次采样", ok=True),
+                   "check.bufferbloat.note.idle", ok=None),
             Metric("metric.bufferbloat_loaded", f"{loaded_avg:.0f}ms",
-                   f"{len(loaded)} 次采样"),
+                   "check.bufferbloat.note.loaded"),
             Metric("metric.bufferbloat_delta", f"+{delta:.0f}ms",
-                   f"{letter} 级", ok=delta < 60),
+                   "check.bufferbloat.note.delta", ok=delta < 60),
             Metric("metric.bufferbloat_grade", letter,
-                   "A 最好 / F 最差", ok=letter in ("A", "B")),
+                   "check.bufferbloat.note.grade", ok=letter in ("A", "B")),
         ]
 
         if letter in ("A", "B"):
             severity = Severity.OK
-            summary = f"缓冲膨胀轻微（{letter} 级）：空闲 {idle_avg:.0f}ms → 负载 {loaded_avg:.0f}ms"
-            advice: list[str] = []
+            advice_keys: list[str] = []
         elif letter == "C":
             severity = Severity.INFO
-            summary = f"缓冲膨胀中等（C 级）：延迟增加 {delta:.0f}ms"
-            advice = ["下载时延迟升高属常见现象；若影响视频会议可考虑限制并发下载"]
+            advice_keys = ["check.bufferbloat.advice.compare"]
         else:
             severity = Severity.WARN
-            summary = (f"缓冲膨胀严重（{letter} 级）：空闲 {idle_avg:.0f}ms "
-                       f"→ 负载 {loaded_avg:.0f}ms（+{delta:.0f}ms）")
-            advice = [
-                "这是「网速够快但游戏/视频卡顿」的典型原因",
-                "在路由器上启用 SQM / QoS（智能队列）通常能显著改善",
-                "或降低上行带宽占用：限制后台上传与云盘同步",
-            ]
+            advice_keys = ["check.bufferbloat.advice.compare",
+                           "check.bufferbloat.advice.queue"]
 
-        detail = (
-            f"• 测量目标：{target}（DNS 查询往返）\n"
-            f"• 空闲基线：{idle_avg:.0f}ms\n"
-            f"• 负载期间：{loaded_avg:.0f}ms\n"
-            f"• 增量：+{delta:.0f}ms → {letter} 级\n"
-            f"• 负载源：{used_url}\n"
-            f"• 负载读取：{loader.bytes_read / 1024 / 1024:.1f} MiB（只读不落盘）"
-        )
+        summary_key = "check.bufferbloat.summary_sampled"
+        detail_key = "check.bufferbloat.detail_sampled"
+        args = {"target": target, "idle": f"{idle_avg:.0f}",
+                "loaded": f"{loaded_avg:.0f}", "delta": f"{delta:.0f}",
+                "grade": letter, "idle_n": len(idle), "loaded_n": len(loaded),
+                "url": used_url, "mib": f"{loader.bytes_read / 1024 / 1024:.1f}"}
 
         return CheckResult(
             check_id=self.check_id,
             title=self.title,
             category=self.category,
             severity=severity,
-            summary=summary,
-            detail=detail,
+            summary=t(summary_key, **args),
+            summary_key=summary_key,
+            summary_args=args,
+            detail=t(detail_key, **args),
+            detail_key=detail_key,
             metrics=metrics,
-            advice=advice,
+            advice=[t(key) for key in advice_keys],
+            advice_keys=advice_keys,
             action_ids=[],  # 下载时延不能直接证明本机 TCP 参数异常
             evidence={
                 "target": target,

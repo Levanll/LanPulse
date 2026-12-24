@@ -298,6 +298,14 @@ def _metric_note(metric: Metric) -> str:
     # dynamic/legacy notes keep their original literal representation.
     if metric.name == "metric.resolve_methods" and metric.note == "check.dns_resolve.note.method_scope":
         return t(metric.note)
+    if (type(metric.name) is str and type(metric.note) is str
+            and (metric.name, metric.note) in {
+        ("metric.bufferbloat_idle", "check.bufferbloat.note.idle"),
+        ("metric.bufferbloat_loaded", "check.bufferbloat.note.loaded"),
+        ("metric.bufferbloat_delta", "check.bufferbloat.note.delta"),
+        ("metric.bufferbloat_grade", "check.bufferbloat.note.grade"),
+    }):
+        return t(metric.note)
     return t(metric.note) if isinstance(metric.note, str) and metric.note in (SECONDARY_NOTE_KEYS | WEB_HTTP_NOTE_KEYS | WEB_ADDRESS_FAMILY_NOTE_KEYS | WEB_CERT_VERIFICATION_NOTE_KEYS) else metric.note
 
 
