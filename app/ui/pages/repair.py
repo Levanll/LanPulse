@@ -182,6 +182,9 @@ def confirm_repair_actions(
     detail_note: str = "",
 ) -> bool:
     """统一的修复前二次确认对话框（含高危操作强制额外勾选）。"""
+    if not STACK_RESET_IDS.isdisjoint(ids):
+        QMessageBox.warning(parent, t("page.repair.confirm_title"), t("page.repair.confirm_stack_reset"))
+        return False
     high = [i for i in ids if action_meta_safe(i).risk is RiskLevel.HIGH]
     recovery = requires_recovery_ack(ids)
     lines = [t("page.repair.confirm_head", n=len(ids)), ""]
@@ -200,8 +203,6 @@ def confirm_repair_actions(
     if "netbios.disable_public" in ids:
         lines.append(t("action.netbios.disable_public.description"))
         lines.append(t("preview.netbios.note"))
-    if not _STACK_RESET_IDS.isdisjoint(ids):
-        lines.append(t("page.repair.confirm_stack_reset"))
     if recovery:
         lines.append("")
         lines.append(t("page.repair.confirm_recovery_access"))
@@ -267,7 +268,8 @@ class ActionRow(QWidget):
         lay.setSpacing(10)
 
         self.check = QCheckBox()
-        self.check.setChecked(meta.default_selected)
+        self.check.setChecked(meta.default_selected and meta.action_id not in STACK_RESET_IDS)
+        self.check.setEnabled(meta.action_id not in STACK_RESET_IDS)
         self.check.setToolTip(meta.description)
         self.check.setAccessibleName(meta.title)
         lay.addWidget(self.check, 0, Qt.AlignmentFlag.AlignTop)
@@ -301,9 +303,8 @@ class ActionRow(QWidget):
         self.desc.setWordWrap(True)
         body.addWidget(self.desc)
 
-        # 需要重启的动作必须把「回滚只在重启前有效」这条边界摆到界面上。
-        # 只在代码注释里写是不够的——用户看不到，会以为它和其它动作一样
-        # 可以完全撤销。这是产品承诺的诚实边界，不是警告装饰。
+        # Preserve the restart flag for historical receipts, but never imply
+        # that a partial stack registry backup can restore the original state.
         if meta.needs_restart:
             self.restart_warn = QLabel(t("action.needs_restart"))
             self.restart_warn.setStyleSheet(f"color:{T.DANGER};")
@@ -355,13 +356,13 @@ class ActionRow(QWidget):
                                     else action.error or action.message)
 
     def selected(self) -> bool:
-        return self.check.isChecked()
+        return self.meta.action_id not in STACK_RESET_IDS and self.check.isChecked()
 
     def set_selected(self, on: bool) -> None:
-        self.check.setChecked(on)
+        self.check.setChecked(on and self.meta.action_id not in STACK_RESET_IDS)
 
     def set_enabled_row(self, on: bool) -> None:
-        self.check.setEnabled(on)
+        self.check.setEnabled(on and self.meta.action_id not in STACK_RESET_IDS)
 
 
 class RepairPage(QWidget):
@@ -575,7 +576,9 @@ class RepairPage(QWidget):
     def on_report(self, report) -> None:
         """体检后重建动作列表，默认勾选检测结果建议的动作。"""
         # Report-derived plans must not offer advanced persistent changes.
-        self._rebuild([aid for aid in self.state.suggested_actions() if aid not in ("mtu.optimize", "hosts.clean_bad_lines", "netbios.disable_public")])
+        self._rebuild([aid for aid in self.state.suggested_actions()
+                       if aid not in ("mtu.optimize", "hosts.clean_bad_lines", "netbios.disable_public")
+                       and aid not in STACK_RESET_IDS])
 
     def _rebuild(self, action_ids: list[str], params: dict[str, dict] | None = None,
                  *, receipt_only: bool = False) -> None:

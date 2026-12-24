@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,7 @@ from .. import platform_win as pw
 from ..backup import BackupItem, validate_registry_export
 from ..models import ActionState, ActionResult
 from ..i18n import t
+from ..action_ids import STACK_RESET_IDS
 from ..dhcp_suggestions import canonical_dhcp_guid, safe_dhcp_alias
 from ..firewall_repair_evidence import FIREWALL_SNAPSHOT_KEY, snapshot_profiles
 from .base import (
@@ -51,11 +53,73 @@ KIND_DHCP = "dhcp"
 KIND_WINHTTP = "winhttp"
 KIND_NETBIOS = "netbios"
 
+STACK_ROLLBACK_RESULT_IDS = frozenset(("rollback:reg:tcpip", "rollback:reg:winsock2", "rollback:stack"))
+
 
 def is_mtu_item(item: BackupItem) -> bool:
     """Identify every MTU-labelled record, including conflicting type/key/owner."""
     return (item.kind == KIND_MTU or item.action_id == "mtu.optimize"
             or (isinstance(item.key, str) and item.key.startswith("mtu:")))
+
+
+def _stack_hives() -> dict[str, str]:
+    from .tcp_actions import TCPIP_PARAMS, WINSOCK_PARAMS
+    return {"reg:tcpip": TCPIP_PARAMS, "reg:winsock2": WINSOCK_PARAMS}
+
+
+def is_stack_item(item: BackupItem) -> bool:
+    """Identify paused stack records even if their key, owner or hive disagree."""
+    key = item.key.strip().casefold() if type(item.key) is str else ""
+    owner = item.action_id.strip().casefold() if type(item.action_id) is str else ""
+    if key in _stack_hives() or owner in STACK_RESET_IDS:
+        return True
+    raw = item.payload.get("hive_path") if type(item.payload) is dict else None
+    if type(raw) is not str:
+        return False
+    # The current-control-set link is not the only spelling of this
+    # registry scope. Classify competing aliases/ancestors before any restore;
+    # this is only a conservative match, never authorization to import.
+    parts = [part for part in raw.strip().replace("/", "\\").casefold().split("\\") if part]
+    if parts and parts[0] == "computer":
+        parts = parts[1:]
+    if parts and parts[0] in ("hkey_local_machine", "hklm:", "registry::hkey_local_machine"):
+        parts[0] = "hklm"
+    elif parts[:2] == ["registry", "machine"]:
+        parts = ["hklm", *parts[2:]]
+    if parts and parts[0] == "system":
+        parts.insert(0, "hklm")
+    if not parts:
+        return False
+    if (len(parts) >= 3 and parts[:2] == ["hklm", "system"]
+            and re.fullmatch(r"controlset[0-9]{3}", parts[2])):
+        parts[2] = "currentcontrolset"
+    path = "\\".join(parts)
+    # Microsoft documents TCP/IP reset touching DHCP and NetBT as well as
+    # TCP/IP; WinSock2 is the other legacy exported scope.
+    roots = (*_stack_hives().values(),
+             r"HKLM\SYSTEM\CurrentControlSet\Services\DHCP\Parameters",
+             r"HKLM\SYSTEM\CurrentControlSet\Services\NetBT\Parameters")
+    return any(path == root.casefold() or path.startswith(root.casefold() + "\\")
+               or root.casefold().startswith(path + "\\") for root in roots)
+
+
+def is_review_only_item(item: BackupItem) -> bool:
+    return is_mtu_item(item) or is_stack_item(item)
+
+
+def _stack_receipt_only(item: BackupItem, result: ActionResult) -> str:
+    # Metadata validation is not file integrity or a restoration guarantee.
+    # Both old and newer matching records are retained only for local review.
+    if (item.kind != KIND_REGISTRY or type(item.key) is not str
+            or item.key not in _stack_hives() or type(item.action_id) is not str
+            or item.action_id not in ("", *STACK_RESET_IDS)
+            or type(item.payload) is not dict
+            or item.payload.get("hive_path") != _stack_hives()[item.key]):
+        raise ValueError(t("repair.stack.snapshot_unconfirmed"))
+    result.state = ActionState.SKIPPED
+    result.verified = False
+    result.message = t("repair.stack.record_only")
+    return ""
 
 
 def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
@@ -69,13 +133,19 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
     firewall_item = item.kind == KIND_FIREWALL or item.key == FIREWALL_SNAPSHOT_KEY
     autotuning_item = is_autotuning_item(item)
     mtu_item = is_mtu_item(item)
-    rollback_key = ("tcp:autotuning" if autotuning_item else
+    stack_item = is_stack_item(item)
+    rollback_key = ((item.key if type(item.key) is str and item.key in _stack_hives() else "stack")
+                    if stack_item else "tcp:autotuning" if autotuning_item else
                     FIREWALL_SNAPSHOT_KEY if firewall_item else item.key)
     result = ActionResult(action_id=f"rollback:{rollback_key}",
                           started_at=pw.now())
-    if elevated is None and not mtu_item:
+    if elevated is None and not mtu_item and not stack_item:
         elevated = pw.is_elevated()
     try:
+        if stack_item:
+            _stack_receipt_only(item, result)
+            result.finished_at = pw.now()
+            return result
         if mtu_item and (item.kind != KIND_MTU or item.action_id not in ("", "mtu.optimize")):
             raise ValueError(t("repair.mtu.snapshot_unconfirmed"))
         if autotuning_item and (item.kind != KIND_TCP or item.key != "tcp:autotuning"
@@ -94,7 +164,7 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
         detail = _dispatch(store, session, ctx, item, result)
     except Exception as exc:  # noqa: BLE001 - 逐项容错是刻意设计，但必须记录
         result.state = ActionState.ROLLBACK_FAILED
-        if autotuning_item or firewall_item or mtu_item or item.kind in (KIND_HOSTS, KIND_DNS):
+        if autotuning_item or firewall_item or mtu_item or stack_item or item.kind in (KIND_HOSTS, KIND_DNS):
             result.verified = False
         result.message = f"恢复「{item.label}」失败"
         result.error = f"{type(exc).__name__}: {exc}"
@@ -145,6 +215,8 @@ def _elevation_gate(item: BackupItem, elevated: bool) -> str:
 
 def _dispatch(store: Any, session: Any, ctx: Any, item: BackupItem,
               result: ActionResult) -> str:
+    if is_stack_item(item):
+        return _stack_receipt_only(item, result)
     kind = item.kind
     if kind == KIND_HOSTS:
         return _rollback_hosts(store, session, item, result)
@@ -374,12 +446,12 @@ def _current_alias(guid: str, ctx: Any) -> str | None:
 
 
 def _rollback_registry(store, session, item, result: ActionResult) -> str:
-    from .tcp_actions import TCPIP_PARAMS, WINSOCK_PARAMS
+    if is_stack_item(item):
+        return _stack_receipt_only(item, result)
     from .proxy_actions import WININET_KEY_FULL
 
     backup_path, raw = _verified_snapshot(store, session, item, "reg")
-    hive = {"reg:tcpip": TCPIP_PARAMS, "reg:winsock2": WINSOCK_PARAMS,
-            "reg:wininet": WININET_KEY_FULL}.get(item.key)
+    hive = {"reg:wininet": WININET_KEY_FULL}.get(item.key)
     if not hive or hive != item.payload.get("hive_path"):
         raise ValueError("注册表快照与预期配置不一致")
     validate_registry_export(raw, hive)
@@ -518,6 +590,8 @@ def _belongs_to(item: BackupItem, kind: str, action_id: str) -> bool:
         # Include every competing key OR owner (including malformed matches)
         # so single-action rollback cannot bypass whole-session uniqueness.
         return is_autotuning_item(item)
+    if kind == KIND_REGISTRY and action_id in STACK_RESET_IDS:
+        return is_stack_item(item)
     if kind == KIND_MTU and action_id == "mtu.optimize":
         # Direct action rollback must not silently drop competing/malformed
         # MTU type, key or owner records. Every such record stays non-mutating.
@@ -555,7 +629,7 @@ def rollback_items_of_kind(store: Any, session: Any, ctx: Any, *, kind: str,
         result.finished_at = pw.now()
         return result
 
-    elevated = pw.is_elevated()
+    elevated = pw.is_elevated() if any(not is_review_only_item(item) for item in items) else False
     failures: list[str] = []
     restored = 0
     skipped: list[str] = []
@@ -622,6 +696,8 @@ __all__ = [
     "KIND_TCP",
     "KIND_WINHTTP",
     "is_mtu_item",
+    "is_stack_item",
+    "is_review_only_item",
     "rollback_item",
     "rollback_items_of_kind",
 ]

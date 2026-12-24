@@ -1,7 +1,6 @@
 """Synthetic reset receipts only: no registry export, native reset, show or reboot."""
 from __future__ import annotations
 
-import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -13,17 +12,8 @@ from core.backup import BackupStore
 from core.models import ActionResult, ActionState as S
 from core.repair import engine as E
 from core.repair.base import REGISTRY
-from core.repair.tcp_actions import TCPIP_PARAMS, WINSOCK_PARAMS
 
 IDS = ("tcp.reset_stack", "adapter.reset_stack")
-IP = (["netsh", "int", "ip", "reset"], 60)
-WINSOCK = (["netsh", "winsock", "reset"], 60)
-COMMANDS = {
-    IDS[0]: (IP, WINSOCK, (["netsh", "int", "ip", "show", "global"], 20)),
-    IDS[1]: (WINSOCK, IP, (["netsh", "winsock", "show", "catalog"], 30)),
-}
-HIVES = {IDS[0]: (TCPIP_PARAMS, WINSOCK_PARAMS),
-         IDS[1]: (WINSOCK_PARAMS, TCPIP_PARAMS)}
 
 
 @pytest.fixture(autouse=True)
@@ -59,35 +49,16 @@ def synthetic_store(tmp_path, monkeypatch):
     ("tcp.reset_stack", "show_exception"),
     ("adapter.reset_stack", "show_exception"),
 ])
-def test_real_action_engine_receipt(tmp_path, monkeypatch, forbidden_native, aid, outcome):
-    store, hives = synthetic_store(tmp_path, monkeypatch)
-    ctx = SimpleNamespace(refresh_adapters=Mock(), invalidate_snapshot=Mock())
-    calls = []
-    phases = []
-    expected = COMMANDS[aid]
-
-    def provider(argv, *, timeout):
-        i = len(calls)
-        calls.append((argv, timeout))
-        assert (argv, timeout) == expected[i]
-        manifest, = list((tmp_path / "bk").glob("*/manifest.json"))
-        assert [item["action_id"] for item in json.loads(manifest.read_text(encoding="utf-8"))["items"]] == [aid, aid]
-        if i == 2 and outcome == "show_exception":
-            raise OSError("synthetic show failure")
-        bad = (i == 0 and outcome == "first_fail" or i == 1 and outcome == "second_fail"
-               or i == 2 and outcome == "show_fail")
-        return (5 if bad else 0), "synthetic response"
-
-    forbidden_native.side_effect = provider
-    eng = E.RepairEngine(store=store)
-    report = eng.execute(E.RepairPlan([aid]), ctx,
-                         progress=lambda i, n, action, phase: phases.append(phase))
-    result, = report.results
+def test_historical_action_engine_receipt(forbidden_native, aid, outcome):
+    # Preserve historical semantic receipts, not invocation of now-paused
+    # actions. No fabricated current command or provider evidence.
     pending = outcome == "pending"
-    assert tuple(hives) == HIVES[aid]
-    assert tuple(calls) == expected[:2 if outcome in ("first_fail", "second_fail") else 3]
-    assert phases == (["backup", "apply"] if outcome in ("first_fail", "second_fail")
-                      else ["backup", "apply", "verify"])
+    result = ActionResult(aid, S.APPLIED if pending else S.FAILED,
+                          verified=None if pending else False,
+                          message=i18n.t("repair.stack.dispatched") if pending else "historical failure",
+                          error="" if pending else outcome)
+    report = E.RepairReport(session_id="historical", results=[result], partial=not pending,
+                            rollback_hint=i18n.t("repair.stack.backup_hint", session="historical") if pending else "")
     assert result.action_id == aid
     assert result.state is (S.APPLIED if pending else S.FAILED)
     assert result.verified is (None if pending else False)
@@ -96,34 +67,43 @@ def test_real_action_engine_receipt(tmp_path, monkeypatch, forbidden_native, aid
     assert report.completed_count == report.verified_count == 0
     assert report.fail_count == int(not pending)
     assert report.partial is (not pending) and not report.aborted
-    assert store.load(report.session_id).restored_at is None
-    # Existing serialized keys preserved; pending is derived from the result.
     assert "pending_restart_count" not in report.to_dict()
     assert "completed_count" not in report.to_dict()
     assert "verified_count" not in report.to_dict()
     assert report.to_dict()["results"][0]["verified"] is (None if pending else False)
     if pending:
-        assert result.message == i18n.t("repair.stack.dispatched")
-        assert result.detail[-1] == "校验：" + i18n.t("repair.stack.pending_detail")
-        assert i18n.t("repair.stack.pre_backup_only") in result.detail
-        detail = "\n".join(result.detail)
-        assert "reset 前后" not in detail and "LSP 组件建议重装" not in detail
-        assert "被备份覆盖" not in detail
-        assert report.rollback_hint == i18n.t("repair.stack.backup_hint", session=report.session_id)
         assert i18n.t("repair.stack.pending_detail") in E.repair_summary_lines(report)
+        assert i18n.t("repair.stack.backup_caveat") in E.repair_summary_lines(report)
     else:
         assert result.error
         assert i18n.t("repair.stack.pending_detail") not in E.repair_summary_lines(report)
+    forbidden_native.assert_not_called()
 
 
 @pytest.mark.parametrize("aid", ["tcp.reset_stack", "adapter.reset_stack"])
-def test_dry_run_does_not_issue_reset_or_show(tmp_path, monkeypatch, forbidden_native, aid):
+def test_paused_direct_actions_and_forged_plans_never_start(tmp_path, monkeypatch, forbidden_native, aid):
     store, hives = synthetic_store(tmp_path, monkeypatch)
-    report = E.RepairEngine(store=store, dry_run=True).execute(
-        E.RepairPlan([aid]), SimpleNamespace())
-    assert report.dry_run and not report.aborted and report.results == []
-    assert report.pending_restart_count == report.verified_count == report.ok_count == 0
-    assert tuple(hives) == HIVES[aid]
+    action = REGISTRY.get(aid)
+    ctx = SimpleNamespace()
+    assert action.available(ctx) == (False, i18n.t("repair.stack.paused"))
+    assert action.preview(ctx).after == i18n.t("repair.stack.paused")
+    with pytest.raises(ValueError) as error:
+        action.backup(store, None, ctx)
+    assert str(error.value) == i18n.t("repair.stack.paused")
+    with pytest.raises(ValueError) as error:
+        action.apply(ctx)
+    assert str(error.value) == i18n.t("repair.stack.paused")
+    assert action.verify(ctx) == (False, i18n.t("repair.stack.paused"))
+    for dry in (False, True):
+        eng = E.RepairEngine(store=store, dry_run=dry)
+        plan = eng.plan([aid, "dns.flush_cache"], ctx)
+        assert plan.action_ids == ["dns.flush_cache"] and plan.skipped_action_ids == [aid]
+        assert any(i18n.t("repair.stack.paused") in note for note in plan.notes)
+        report = eng.execute(E.RepairPlan([aid, "dns.flush_cache"]), ctx)
+        assert report.aborted and report.abort_reason == i18n.t("repair.stack.paused")
+        assert report.results == [] and not report.session_id
+        assert report.pending_restart_count == report.verified_count == report.ok_count == 0
+    assert hives == [] and not list((tmp_path / "bk").glob("*/manifest.json"))
     forbidden_native.assert_not_called()
 
 
@@ -144,30 +124,16 @@ def test_missing_other_verifier_is_still_failure(tmp_path, monkeypatch, forbidde
 
 
 @pytest.mark.parametrize("aid", ["tcp.reset_stack", "adapter.reset_stack"])
-def test_actual_mixed_failure_backup_hint(tmp_path, monkeypatch, forbidden_native, aid):
-    class FakeFailure:
-        def backup(self, *args): return []
-        def apply(self, ctx):
-            return ActionResult("synthetic.failure", S.FAILED, error="synthetic failure")
-        def verify(self, ctx): raise AssertionError("failed action must not verify")
-
-    original_get = REGISTRY.get
-    monkeypatch.setattr(REGISTRY, "get", lambda key, params=None:
-                        FakeFailure() if key == "synthetic.failure" else original_get(key, params))
-    store, hives = synthetic_store(tmp_path, monkeypatch)
-    calls = []
-    def provider(argv, *, timeout):
-        calls.append((argv, timeout))
-        assert calls[-1] == COMMANDS[aid][len(calls)-1]
-        return 0, "synthetic"
-    forbidden_native.side_effect = provider
-    report = E.RepairEngine(store=store).execute(
-        E.RepairPlan(["synthetic.failure", aid]), None)
-    assert tuple(hives) == HIVES[aid] and tuple(calls) == COMMANDS[aid]
+def test_historical_mixed_failure_backup_hint(forbidden_native, aid):
+    report = E.RepairReport(session_id="historical", partial=True,
+                            results=[ActionResult("synthetic.failure", S.FAILED, error="historical failure"),
+                                     ActionResult(aid, S.APPLIED, verified=None)])
     assert report.partial and report.fail_count == report.pending_restart_count == 1
-    assert report.rollback_hint == i18n.t("repair.stack.partial_backup_hint", session=report.session_id)
-    assert "恢复原状" not in report.rollback_hint
+    lines = E.repair_summary_lines(report)
+    assert i18n.t("repair.stack.partial_backup_hint", session="historical") in lines
+    assert i18n.t("repair.stack.backup_caveat") in lines
     assert report.results[0].state is S.FAILED and report.results[1].verified is None
+    forbidden_native.assert_not_called()
 
 
 @pytest.mark.parametrize("lang,dns_mixed", [

@@ -30,7 +30,7 @@ from ..i18n import t
 from ..dhcp_suggestions import DhcpTarget, dhcp_target_identity, can_suggest_ipv4_renew
 from ..firewall_repair_evidence import FIREWALL_SNAPSHOT_KEY
 from .base import REGISTRY, RepairAction, conflict_pairs, _order_key
-from .rollback import rollback_item
+from .rollback import rollback_item, STACK_ROLLBACK_RESULT_IDS, is_review_only_item
 
 ProgressCb = Callable[[int, int, str, str], None]
 
@@ -345,15 +345,22 @@ def rollback_summary_lines(report: RollbackReport) -> list[str]:
         lines.append(report.error)
     autotuning_failure = any(r.action_id == "rollback:tcp:autotuning"
                              and r.state is ActionState.ROLLBACK_FAILED for r in report.results)
+    stack_failure = any(r.action_id in STACK_ROLLBACK_RESULT_IDS
+                        and r.state is ActionState.ROLLBACK_FAILED for r in report.results)
     if fail:
         lines.append("")
+        if stack_failure:
+            lines.append(t("repair.stack.record_only"))
         firewall_result = any(r.action_id == f"rollback:{FIREWALL_SNAPSHOT_KEY}" for r in report.results)
         if firewall_result:
             lines.append(t("repair.firewall.rollback_hint"))
         if autotuning_failure:
             lines.append(t("repair.autotuning.rollback_hint"))
-        elif not firewall_result:
-            lines.append("部分项目未能还原，可直接重试（备份文件未被改动）。")
+        elif not firewall_result and (not stack_failure or any(
+                r.state is ActionState.ROLLBACK_FAILED and r.action_id not in STACK_ROLLBACK_RESULT_IDS
+                for r in report.results)):
+            lines.append("其他未还原项目请按各项说明核对后决定是否重试（备份文件未被改动）。" if stack_failure
+                         else "部分项目未能还原，可直接重试（备份文件未被改动）。")
     if any(r.action_id == "rollback:tcp:autotuning" and r.state is ActionState.ROLLED_BACK
            for r in report.results):
         lines.append(t("repair.autotuning.scope"))
@@ -553,6 +560,13 @@ class RepairEngine:
         if "mtu.optimize" in actions:
             report.aborted = True
             report.abort_reason = t("repair.mtu.persistent_baseline_unavailable")
+            report.rollback_hint = report.abort_reason
+            report.finished_at = pw.now()
+            return report
+
+        if not STACK_RESET_IDS.isdisjoint(actions):
+            report.aborted = True
+            report.abort_reason = t("repair.stack.paused")
             report.rollback_hint = report.abort_reason
             report.finished_at = pw.now()
             return report
@@ -807,7 +821,7 @@ class RepairEngine:
         # 提权状态算一次即可：items 可能有十几项，每项都去问一次系统没必要。
         # 非管理员时会话里需要写 HKLM / 跑 netsh 的项会被标为 SKIPPED 并说明原因，
         # 而不是标成"失败"——后者会让用户以为备份文件坏了。
-        elevated = pw.is_elevated()
+        elevated = pw.is_elevated() if any(not is_review_only_item(item) for item in session.items) else False
         for item in reversed(session.items):
             report.results.append(rollback_item(self.store, session, ctx, item,
                                                 elevated=elevated))
@@ -833,8 +847,8 @@ class RepairEngine:
 def create_manual_backup(store: BackupStore, ctx: Any) -> BackupSession:
     """不执行任何修改，只把"当前可修复项涉及的状态"全部抓一份快照。
 
-    用途：用户在做危险操作（改注册表、装驱动）之前，"先存一份能退回去的现场"。
-    与修复前自动备份走同一套 capture 调用；MTU 仅记录活动值，不代表可恢复持久策略。
+    手工记录可取得的配置供核对，不是完整系统备份。
+    MTU 仅记录活动值；暂停完整协议栈重置相关的部分注册表快照采集。
 
     单项采集失败不中止整体：手工备份的价值在于"尽量多存一点"，
     但每个失败都必须写进会话 note，让用户知道哪一项没存下来。
@@ -845,12 +859,13 @@ def create_manual_backup(store: BackupStore, ctx: Any) -> BackupSession:
     session = store.begin(kind="手工备份", note="用户主动创建的系统状态快照")
     failures: list[str] = []
     captured: list[str] = []
-    # 不同动作会备份同一个底层对象（tcp.reset_stack 与 adapter.reset_stack 都备份
-    # tcpip / winsock2，hosts 两个动作都备份 hosts）。手工备份若不去重，同一份
-    # 状态会被采集成多个条目，回滚时就重复执行同一条恢复命令。
+    # 不同动作可能备份同一个底层对象（如 hosts 两个动作）。手工备份去重，
+    # 避免同一底层状态被采集成多个条目、回滚重复执行。
     seen_keys: set[str] = set()
 
     for action_id in REGISTRY.ids():
+        if action_id in STACK_RESET_IDS:
+            continue  # Incomplete historical stack exports are review-only.
         spec = REGISTRY.spec(action_id)
         if spec is None or spec.parameterized:
             # 需要参数的动作（mtu.optimize）无法在不知道目标值的情况下构造；
@@ -911,6 +926,7 @@ def create_manual_backup(store: BackupStore, ctx: Any) -> BackupSession:
     else:
         session.note = f"手工备份成功，共 {len(captured)} 项状态快照"
 
+    session.note += "\n" + t("repair.stack.manual_omitted")
     store.save(session)
     return session
 

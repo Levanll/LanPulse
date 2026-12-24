@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from core.backup import BackupSession, rollback_confirmation_fingerprint
 from core.i18n import t
-from core.repair.rollback import is_mtu_item
+from core.repair.rollback import is_mtu_item, is_stack_item, is_review_only_item
 from core.firewall_repair_evidence import FIREWALL_SNAPSHOT_KEY, PROFILE_IDS, snapshot_profiles
 from app.ui.theme import T, mono_font, ui_font
 from app.ui.widgets import Panel
@@ -164,7 +164,9 @@ class BackupPage(QWidget):
                 it.setFont(mono_font(8.5))
                 self.table.setItem(row, 0, it)
 
-                kind = QTableWidgetItem(s.kind + (t("backup.restored_suffix") if s.restored_at else ""))
+                history_key = ("backup.stack_historical_suffix" if any(is_stack_item(item) for item in s.items)
+                               else "backup.restored_suffix")
+                kind = QTableWidgetItem(s.kind + (t(history_key) if s.restored_at else ""))
                 kind.setForeground(QColor(T.WARN if s.restored_at else T.TEXT_DIM))
                 self.table.setItem(row, 1, kind)
 
@@ -173,8 +175,13 @@ class BackupPage(QWidget):
                 if not s.items:
                     cell.setToolTip(t("backup.not_restorable"))
                     cell.setForeground(QColor(T.TEXT_FAINT))
-                elif all(is_mtu_item(item) for item in s.items):
-                    cell.setToolTip(t("backup.mtu_record_only"))
+                elif all(is_review_only_item(item) for item in s.items):
+                    warnings = []
+                    if any(is_mtu_item(item) for item in s.items):
+                        warnings.append(t("backup.mtu_record_only"))
+                    if any(is_stack_item(item) for item in s.items):
+                        warnings.append(t("repair.stack.record_only"))
+                    cell.setToolTip("\n".join(warnings))
                     cell.setForeground(QColor(T.TEXT_FAINT))
                 self.table.setItem(row, 2, cell)
                 self.table.setRowHeight(row, 34)
@@ -207,7 +214,7 @@ class BackupPage(QWidget):
                 self.detail.setPlainText(t("backup.pick_hint"))
             return
         self._show(s)
-        has_state = any(not is_mtu_item(item) for item in s.items)
+        has_state = any(not is_review_only_item(item) for item in s.items)
         self.btn_rollback.setEnabled(has_state)
         if has_state:
             self.btn_rollback.setText(
@@ -237,8 +244,10 @@ class BackupPage(QWidget):
         )
         if s.restored_at:
             restored = time.strftime("%Y-%m-%d %H:%M", time.localtime(s.restored_at))
+            history_key = ("backup.stack_historical_timestamp" if any(is_stack_item(item) for item in s.items)
+                           else "backup.restored_once")
             parts.append(f"<div style='color:{T.WARN};margin-top:8px'>"
-                         f"{escape(t('backup.restored_once', time=restored))}</div>")
+                         f"{escape(t(history_key, time=restored))}</div>")
         parts.append(
             f"<div style='color:{T.TEXT_FAINT};margin-top:10px;font-size:8.5pt;"
             f"letter-spacing:1px'>{escape(t('backup.items', n=len(s.items)))}</div>"
@@ -246,6 +255,9 @@ class BackupPage(QWidget):
         if any(is_mtu_item(item) for item in s.items):
             parts.append(f"<div style='color:{T.WARN};margin-top:4px'>"
                          f"{escape(t('backup.mtu_record_only'))}</div>")
+        if any(is_stack_item(item) for item in s.items):
+            parts.append(f"<div style='color:{T.WARN};margin-top:4px'>"
+                         f"{escape(t('repair.stack.record_only'))}</div>")
         if s.items:
             parts.append("<ul style='margin:4px 0 0 16px'>")
             for item in s.items:
@@ -266,7 +278,7 @@ class BackupPage(QWidget):
     def _do_rollback(self) -> None:
         session = self._current_session()
         if (self._rollback_confirming or session is None
-                or not any(not is_mtu_item(item) for item in session.items)):
+                or not any(not is_review_only_item(item) for item in session.items)):
             return
         try:
             _firewall_restore_warning(session)
@@ -313,6 +325,8 @@ class BackupPage(QWidget):
 def _firewall_restore_warning(session: BackupSession) -> str:
     off = set()
     for item in session.items:
+        if is_stack_item(item):
+            continue  # Competing stack-labelled records cannot restore any profile.
         if item.kind == "firewall" or item.key == FIREWALL_SNAPSHOT_KEY:
             profiles = snapshot_profiles(item.kind, item.key, item.payload)
             off.update(key for key, value in profiles.items() if value == "OFF")
@@ -324,15 +338,18 @@ def _firewall_restore_warning(session: BackupSession) -> str:
 
 def _confirm_session_rollback(parent: QWidget, session: BackupSession) -> bool:
     mtu_count = sum(is_mtu_item(item) for item in session.items)
-    if mtu_count and mtu_count == len(session.items):
+    stack_count = sum(is_stack_item(item) for item in session.items)
+    review_count = sum(is_review_only_item(item) for item in session.items)
+    if review_count and review_count == len(session.items):
         return False
     firewall_warning = _firewall_restore_warning(session)
     dialog = QDialog(parent)
     dialog.setWindowTitle(t("backup.confirm_title"))
     layout = QVBoxLayout(dialog)
     stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(session.created_at))
-    summary = (t("backup.confirm_mtu_summary", n=len(session.items), skipped=mtu_count,
-                 time=f"{stamp} ({session.session_id})") if mtu_count else
+    summary = (t("backup.confirm_review_summary" if stack_count else "backup.confirm_mtu_summary",
+                 n=len(session.items), skipped=review_count, time=f"{stamp} ({session.session_id})")
+               if review_count else
                t("backup.confirm_summary", n=len(session.items), time=f"{stamp} ({session.session_id})"))
     header = QLabel(summary)
     header.setTextFormat(Qt.TextFormat.PlainText)
@@ -350,11 +367,13 @@ def _confirm_session_rollback(parent: QWidget, session: BackupSession) -> bool:
     warning = t("backup.confirm_tail")
     if mtu_count:
         warning = t("backup.mtu_record_only") + "\n" + warning
+    if stack_count:
+        warning = t("repair.stack.record_only") + "\n" + warning
     if firewall_warning:
         warning = firewall_warning + "\n" + warning
-    if any(i.kind == "dns" for i in session.items):
+    if any(i.kind == "dns" and not is_stack_item(i) for i in session.items):
         warning = t("backup.confirm_dns_registration") + "\n" + warning
-    if any(i.payload.get("created_file") for i in session.items):
+    if any(i.payload.get("created_file") for i in session.items if not is_stack_item(i)):
         warning = t("backup.confirm_hosts_created") + "\n" + warning
     # Keep the complete warning independently scrollable; a long wrapped
     # QLabel can be clipped at the nominal dialog size with enlarged fonts.

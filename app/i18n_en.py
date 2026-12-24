@@ -308,9 +308,7 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "page.repair.subtitle": "Items are pre-selected from the checkup; adjust them as you like. "
                             "High-risk items start unchecked",
-    "page.repair.pledge": "🔒 Before applying fixes, LanPulse creates a backup. If backup fails, no fixes are applied. "
-                          "Backups & Rollback can attempt to restore supported settings recorded in the backup; "
-                          "protocol stack resets cannot be fully undone after a restart.",
+    "page.repair.pledge": "🔒 Supported fixes require their backups first. If a necessary backup fails, no fixes are applied. Full-stack reset and automatic stack rollback are paused; old partial records are for review only.",
     "page.repair.empty": "Run a network checkup first; suggested fixes will be listed here.",
     "page.repair.nothing": "This checkup found nothing that needs fixing ✓",
     "page.repair.selected": "{n} item(s) selected",
@@ -342,7 +340,7 @@ CATALOG: dict[str, str] = {
     "page.repair.confirm_backup": "A backup session is created beforehand (location: {path}).",
     "page.repair.confirm_high": "Warning: {n} high-risk action(s) may require a restart or overwrite custom settings.",
     "page.repair.confirm_high_ack": "I understand the high-risk actions and their effects.",
-    "page.repair.confirm_stack_reset": "Resets TCP/IP settings and the Winsock catalog; custom settings may be lost and third-party network software may need recovery. Restart is required for full effect. LanPulse can only attempt to restore saved registry settings before restart; this is not a full system backup or a guarantee of recovery.",
+    "page.repair.confirm_stack_reset": "Full TCP/IP and Winsock reset is paused. Existing partial registry exports cannot establish restoration even before restarting. No reset or automatic stack rollback will be started.",
     "page.repair.confirm_recovery_access": "Network access may be lost, including remote control, VPN or file transfers. Save work first. Continue only if you have local physical access or an independent recovery path that does not rely on this connection. On a managed PC consult IT before proceeding.",
     "page.repair.confirm_recovery_ack": "I understand the risks and have independent recovery access.",
     "page.repair.confirm_ask": "Continue?",
@@ -512,7 +510,7 @@ CATALOG: dict[str, str] = {
     "settings.language.title": "Interface language",
     "settings.language.desc": "Applies immediately, no restart needed",
     "settings.language.auto": "Follow system",
-    "action.needs_restart": "⚠ Takes effect after a restart; rollback is only valid before restarting",
+    "action.needs_restart": "⚠ Historical reset requires restart and retest; reset and automatic rollback are now paused",
     "settings.region.title": "Network region",
     "settings.region.desc": "Chooses which probe targets and DNS plans are used",
     "settings.region.auto": "Detect automatically",
@@ -1314,10 +1312,8 @@ CATALOG: dict[str, str] = {
                                          "10 1803 and changing them has no effect. The item is "
                                          "kept only for older systems; on current Windows it is "
                                          "skipped automatically.",
-    "action.tcp.reset_stack.title": "Reset the TCP/IP stack",
-    "action.tcp.reset_stack.description": "Equivalent to netsh int ip reset + winsock reset, used "
-                                          "to repair a damaged stack. A reboot is required for it "
-                                          "to take full effect, so it is unselected by default.",
+    "action.tcp.reset_stack.title": "Reset the TCP/IP stack (unavailable)",
+    "action.tcp.reset_stack.description": "Full-stack reset and automatic rollback are paused. Old exports contain partial registry state only and cannot establish recovery before or after restart. The historical restart flag and compatibility action ID remain.",
     "action.proxy.reset.title": "Disable the manual WinINET proxy and remove its server address",
     "action.proxy.reset.description": "Sets ProxyEnable=0 and removes ProxyServer. PAC, automatic detection and WinHTTP are unchanged; direct browser or Internet connectivity is not guaranteed. Not automatically recommended.",
     "action.proxy.restore_auto.title": "Disable the manual proxy and keep its address",
@@ -1325,11 +1321,8 @@ CATALOG: dict[str, str] = {
                                              "WinHTTP, PAC and automatic detection settings.",
     "action.adapter.renew_dhcp.title": "Reacquire IP address (DHCP renewal)",
     "action.adapter.renew_dhcp.description": "Uses the current eligible adapter at plan preparation (the dialog does not select a specific adapter). Only an explicitly enabled IPv4 DHCP interface with existing DHCP-origin evidence and a unique identity qualifies. The identity and mode are checked before release and again before renew; these are point-in-time checks, not atomic. If the second check fails, renew is not sent and connectivity may remain lost. The backup records the original address and gateway but cannot automatically restore the lease. Address verification is not Internet reachability.",
-    "action.adapter.reset_stack.title": "Reset Winsock and the TCP/IP stack",
-    "action.adapter.reset_stack.description": "netsh winsock reset clears third-party network filter "
-                                              "driver registrations (some security suites need "
-                                              "their components reinstalled) and requires a "
-                                              "reboot. Unselected by default.",
+    "action.adapter.reset_stack.title": "Reset Winsock and the TCP/IP stack (unavailable)",
+    "action.adapter.reset_stack.description": "Full-stack reset and automatic rollback are paused. Old exports contain partial registry state only and cannot establish recovery before or after restart. The historical restart flag and compatibility action ID remain.",
     "action.mtu.optimize.title": "Persistent adapter MTU change (unavailable)",
     "action.mtu.optimize.description": "Explicit parameters remain compatible for advanced callers, but persistent writes and automatic rollback are paused. Backups record the active MTU at the time, not the original persistent policy. A single-target path sample cannot justify this action.",
     "action.firewall.ensure_enabled.title": "Re-enable Windows Firewall",
@@ -1566,8 +1559,7 @@ CATALOG: dict[str, str] = {
     "preview.adapter_reset.after": "Winsock catalog rebuilt and IP stack parameters reset; "
                                    "third-party LSPs are removed, so affected security suites may "
                                    "need their network components reinstalled",
-    "preview.adapter_reset.note": "{restart}; the registry is fully backed up and can be rolled "
-                                  "back from the backup page before rebooting",
+    "preview.adapter_reset.note": "{restart}; historical partial stack records are for review only; reset and automatic rollback are paused",
     "label.winsock_params": "WinSock2 parameters registry",
     "label.tcpip_params": "TCP/IP parameters registry",
     "detail.cmd_rc": "{command} -> exit code {rc}",
@@ -1756,8 +1748,7 @@ CATALOG: dict[str, str] = {
                             "netsh winsock reset returned {winsock_rc}: {winsock_out}",
     "msg.tcp_reset_done": "The TCP/IP stack and Winsock were reset; a reboot is required for full "
                           "effect",
-    "detail.tcp_reset_rollback": "⚠ Rollback can only restore registry parameters; the applied "
-                                 "stack state can only be overwritten by the backup after a reboot",
+    "detail.tcp_reset_rollback": "Historical partial stack registry exports are for review only; automatic restoration is paused.",
     "err.tcp_show_global": "After the stack reset, `netsh int ip show global` returned {rc}: {out}",
     "msg.tcp_reset_verify_ok": "Applied; a reboot is required (this process cannot observe the "
                                "result)",
@@ -2796,14 +2787,21 @@ CATALOG: dict[str, str] = {
     'update.up_to_date': "You're up to date",
     'settings.update.title': 'Check for updates',
     'settings.update.desc': 'Requests only a version file from the official site; nothing is uploaded',
+    "backup.stack_historical_suffix": " (historical restore record; not verified)",
+    "backup.stack_historical_timestamp": "Historical restore record time: {time}. This timestamp does not establish restoration of the original stack.",
+    "repair.stack.paused": "Full TCP/IP and Winsock reset is paused because a recoverable baseline is not established.",
+    "repair.stack.record_only": "Historical stack exports contain partial registry state only and will not be restored automatically, before or after restart. Review locally or consult IT; a previous restored marker is not proof of recovery.",
+    "repair.stack.snapshot_unconfirmed": "Stack backup metadata is inconsistent; automatic restoration is refused.",
+    "repair.stack.manual_omitted": "Full-stack registry exports omitted: historical partial stack records are for review only.",
+    "backup.confirm_review_summary": "This backup contains {n} records from {time}. {skipped} review-only record(s) will not be restored. Attempt restoration of remaining supported records?",
     "repair.stack.dispatched": "Reset commands dispatched",
     "repair.stack.pending_detail": "The reset commands returned success and the existing read command ran. The reset effect is unverified. Restart Windows yourself when convenient, then run a checkup or retest the affected app; restarting alone does not prove recovery.",
     "repair.stack.pending_row": "Restart & retest",
     "repair.stack.summary": "Execution ended: {completed} other successful; {pending} dispatched, restart and retest required",
-    "repair.stack.backup_hint": "Backup session: {session}; actions awaiting restart and retest do not have a verified effect.",
-    "repair.stack.backup_caveat": "The backup records prior registry parameters; it does not guarantee reversal of an effective stack change.",
-    "repair.stack.pre_backup_only": "Only pre-reset registry parameters were recorded; restoration of the effective stack is not guaranteed.",
-    "repair.stack.partial_backup_hint": "Some actions failed. Review the specific errors and backup session {session}; the backup records prior parameters only and does not guarantee restoration of the effective stack.",
+    "repair.stack.backup_hint": "Backup session: {session}; historical dispatched actions do not have a verified effect. Stack records are for review only.",
+    "repair.stack.backup_caveat": "Historical partial registry exports are for review only; they cannot establish restoration of the original stack before or after restart.",
+    "repair.stack.pre_backup_only": "Historical pre-reset exports record partial registry settings only; automatic stack restoration is paused.",
+    "repair.stack.partial_backup_hint": "Some actions failed. Review the specific errors and backup session {session}; historical stack exports are partial records for review only, not automatic restoration.",
     "repair.stack.pending_title": "Execution ended; restart and retest required",
     "repair.stack.audit": "Other successful {completed}, dispatched awaiting restart/retest {pending}, failed {failed}, skipped {skipped}",
     "ipv6_global_policy.hint": "IPv6 binding appears enabled, but WSL, VPN or individual apps have network trouble? Read the configured global IPv6 restriction/preference separately.",
