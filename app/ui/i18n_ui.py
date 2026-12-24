@@ -40,6 +40,21 @@ def tr_metric(m: Metric) -> tuple[str, str]:
     return tr_or_raw(m.name), tr_or_raw(m.note)
 
 
+def tr_metric_value(m: Metric) -> str:
+    # Only these fixed diagnostic method tokens are translatable. Dynamic
+    # network values and unrecognized legacy values remain literal.
+    if type(m.value) is str:
+        if m.name == "metric.resolve_via":
+            key = {"dnsapi": "value.dnsapi", "getaddrinfo": "value.getaddrinfo"}.get(m.value)
+            if key is not None:
+                return t(key)
+        elif m.name == "metric.resolve_methods" and m.value in (
+            "value.dnsapi", "value.getaddrinfo", "check.dns_resolve.method_mixed", "common.unknown",
+        ):
+            return t(m.value)
+    return m.value
+
+
 def _resolve_args(args: dict[str, Any]) -> dict[str, Any]:
     """委托给 core 层的同一实现。
 
@@ -141,7 +156,7 @@ def tr_all(texts: Iterable[str]) -> list[str]:
 
 
 __all__ = [
-    "tr_or_raw", "tr", "tr_metric", "tr_result_summary", "tr_result_title",
+    "tr_or_raw", "tr", "tr_metric", "tr_metric_value", "tr_result_summary", "tr_result_title",
     "tr_result_category", "tr_result_advice", "tr_result_detail",
     "sev_label", "risk_label", "action_title", "action_desc", "dns_vendor",
     "region_name", "tr_all", "MISSING_PREFIX",

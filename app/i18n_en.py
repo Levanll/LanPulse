@@ -110,8 +110,8 @@ CATALOG: dict[str, str] = {
     "value.bytes_signed": "{n:+d} bytes",
     "value.seconds": "{n} s",
     "value.ms": "{n}ms",
-    "value.dnsapi": "Windows DnsQuery API",
-    "value.getaddrinfo": "socket.getaddrinfo fallback",
+    "value.dnsapi": "Windows DnsQuery (A)",
+    "value.getaddrinfo": "getaddrinfo (IPv4) fallback",
     "value.remote": "Remote",
     "value.inconsistent": "Mismatched",
     "value.consistent": "Matched",
@@ -660,7 +660,8 @@ CATALOG: dict[str, str] = {
     "metric.probe_domains": "Probe hostnames",
     "metric.avg_resolve_ms": "Average lookup time",
     "metric.min_max_ms": "Fastest / slowest",
-    "metric.resolve_via": "Lookup method",
+    "metric.resolve_via": "First recorded lookup method (legacy)",
+    "metric.resolve_methods": "Recorded lookup methods",
     "metric.interface": "Active adapter",
     "metric.dns_count": "DNS server count",
     "metric.config_mode": "Configuration mode",
@@ -1015,36 +1016,33 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     # Check: dns_resolve
     # ------------------------------------------------------------------ #
-    "check.dns_resolve.title": "Domain resolution and response speed",
+    "check.dns_resolve.title": "Sampled IPv4 name lookups",
     "check.dns_resolve.category": "DNS",
     "check.dns_resolve.summary_skip": "No DNS query could be issued within the time budget; check "
                                       "skipped",
     "check.dns_resolve.detail_skip": "The whole {budget} s budget was used up without producing a "
                                      "judgeable sample.",
-    "check.dns_resolve.summary_ok": "DNS resolution is healthy: {n} hostnames averaged {ms}ms "
-                                    "({grade})",
-    "check.dns_resolve.summary_ok_noms": "{n} hostnames resolved successfully",
-    "check.dns_resolve.summary_incomplete": "No conclusive success yet; {n} DNS targets were inconclusive within the time budget.",
-    "check.dns_resolve.summary_ok_partial": "DNS targets resolved: {ok}. Inconclusive targets within the time budget: {n}.",
+    "check.dns_resolve.summary_ok": "IPv4 address lookup succeeded for {n} sampled names, averaging {ms}ms ({grade})",
+    "check.dns_resolve.summary_ok_noms": "IPv4 address lookup succeeded for {n} sampled names",
+    "check.dns_resolve.summary_incomplete": "No confirmed IPv4 lookup success; {n} sampled names were inconclusive within the time budget.",
+    "check.dns_resolve.summary_ok_partial": "IPv4 lookup succeeded for {ok} sampled names; {n} were inconclusive within the time budget.",
     "check.dns_resolve.budget_unverified": "Inconclusive within time budget",
     "check.dns_resolve.detail.budget": "• {name} → inconclusive within the time budget",
     "check.dns_resolve.detail.incomplete": "• Inconclusive DNS targets within the time budget: {n}",
-    "check.dns_resolve.problem.all_fail": "All {n} probe hostnames failed to resolve; domains are "
-                                          "unreachable although direct IP traffic may still work",
-    "check.dns_resolve.problem.avg_very_slow": "Average lookup time is {ms}ms, which severely "
-                                               "slows page loads",
-    "check.dns_resolve.problem.avg_slow": "Average lookup time is {ms}ms, slower than normal "
-                                          "(should be < {limit}ms)",
-    "check.dns_resolve.problem.partial": "{n} hostnames failed to resolve; a single DNS record may "
-                                         "be broken",
-    "check.dns_resolve.problem.hijacked": "{n} hostnames resolved to invalid addresses (possible "
-                                          "HOSTS blocking or DNS hijacking): {names}",
+    "check.dns_resolve.problem.all_fail": "IPv4 address lookup failed for all {n} sampled names",
+    "check.dns_resolve.problem.avg_very_slow": "Sampled IPv4 lookups averaged {ms}ms (very slow)",
+    "check.dns_resolve.problem.avg_slow": "Sampled IPv4 lookups averaged {ms}ms, above the normal threshold of {limit}ms",
+    "check.dns_resolve.problem.partial": "IPv4 address lookup failed for {n} sampled names",
+    "check.dns_resolve.problem.hijacked": "IPv4 lookups for {n} sampled names returned at least one flagged address (possible local filtering or redirection; not proof of DNS hijacking): {names}",
     "check.dns_resolve.advice.flush": "Try “Flush DNS cache” first; if it still fails, review the "
                                       "network's DNS requirements and service status. Do not change DNS based on this result alone.",
     "check.dns_resolve.advice.switch_public": "Check the network link, gateway and current DNS service. "
                                               "Even a healthy link does not establish that public DNS suits private, domain or VPN names. Consult IT on managed networks.",
     "check.dns_resolve.advice.try_ali_tencent": "Review the network’s DNS requirements first. Do not change DNS based on lookup speed alone.",
     "check.dns_resolve.advice.check_hosts": "Review HOSTS for matching local mappings. No match alone does not establish DNS hijacking; the resolver, cache or policy may also affect the answer.",
+    "check.dns_resolve.method_mixed": "Mixed (DnsQuery / getaddrinfo)",
+    "check.dns_resolve.note.method_scope": "Recorded labels only, not proof of completed lookups",
+    "check.dns_resolve.detail.method_scope": "Scope: sampled IPv4 address lookups only. DnsQuery requests A records with the Windows resolver-cache bypass flag; the getaddrinfo IPv4 fallback may use cached results. Recorded method labels do not prove completed requests or actual network exchanges. IPv6, other DNS record types, browser or app caches, Secure DNS and proxy paths were not separately tested. These samples do not establish website reachability or page-load speed.",
     "check.dns_resolve.note.probe_domains": "{ok} succeeded / {fail} failed",
     "check.dns_resolve.note.probe_domains_incomplete": "{ok} succeeded / {fail} failed / {n} inconclusive within the time budget",
     "check.dns_resolve.detail.ok": "• {name} → {ips} ({ms}ms)",
@@ -2603,7 +2601,7 @@ CATALOG: dict[str, str] = {
     'rootcause.hosts_hijack.impact': "HOSTS mappings may override normal name resolution; their intent and effect are not established by this snapshot.",
     'rootcause.hosts_hijack.advice': "Open the HOSTS page to reload and review the mappings before confirming unwanted entries. If unexpected, consider a security scan.",
     'rootcause.dns_hijack.title': 'Possible DNS filtering or redirection',
-    'rootcause.dns_hijack.impact': 'Public domains resolve only to non-public addresses. This may be intentional network policy.',
+    'rootcause.dns_hijack.impact': 'For sampled A-record comparisons, the queried configured DNS server returned only non-public IPv4 addresses while reference replies contained only public IPv4 addresses. This may be intentional policy, not proof of hijacking.',
     'rootcause.dns_hijack.advice': 'Check internal routing, parental controls and local filters before changing DNS.',
     "rootcause.proxy_residual.title": "Possible manual proxy configuration issue",
     "rootcause.proxy_residual.impact": "The configured local endpoint connection attempt failed, or the enabled manual proxy has no server setting. This may affect applications using that setting; the effective route is unknown.",
@@ -2611,8 +2609,8 @@ CATALOG: dict[str, str] = {
     'rootcause.gateway_poor.title': 'The link to the router is poor',
     'rootcause.gateway_poor.impact': 'Packet loss or high latency makes the whole connection unstable',
     'rootcause.gateway_poor.advice': 'On Wi-Fi try 5 GHz or move closer; on Ethernet check the cable and port',
-    'rootcause.dns_slow.title': 'DNS lookups are slow',
-    'rootcause.dns_slow.impact': 'Every new site waits on resolution first, which feels like a stall',
+    'rootcause.dns_slow.title': 'Sampled IPv4 name lookups are slow',
+    'rootcause.dns_slow.impact': 'Slow sampled IPv4 lookups may contribute to delays; browser and app lookup paths or page-load times are not established.',
     'rootcause.dns_slow.advice': 'Check the network link and gateway first, then follow the suggestions below.',
     'rootcause.web_break.title': 'Web probe stage observation',
     'rootcause.web_break.impact': 'A LanPulse sample was slow or did not complete; this does not establish the cause or another application’s path.',

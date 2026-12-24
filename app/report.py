@@ -33,7 +33,7 @@ except ImportError:  # 以 PYTHONPATH=<项目根> 导入 app.report 时，上一
         Severity,
     )
 
-from app.ui.i18n_ui import tr_or_raw
+from app.ui.i18n_ui import tr_metric_value, tr_or_raw
 from app.ui.theme import T
 from core.i18n import t
 from core.checks._secondary_ipv4 import SECONDARY_NOTE_KEYS
@@ -296,6 +296,8 @@ def _metric_name(metric: Metric) -> str:
 def _metric_note(metric: Metric) -> str:
     # Only allowlisted fixed notes follow the export language. Existing
     # dynamic/legacy notes keep their original literal representation.
+    if metric.name == "metric.resolve_methods" and metric.note == "check.dns_resolve.note.method_scope":
+        return t(metric.note)
     return t(metric.note) if isinstance(metric.note, str) and metric.note in (SECONDARY_NOTE_KEYS | WEB_HTTP_NOTE_KEYS | WEB_ADDRESS_FAMILY_NOTE_KEYS | WEB_CERT_VERIFICATION_NOTE_KEYS) else metric.note
 
 
@@ -307,7 +309,7 @@ def _metrics_html(metrics: list[Metric]) -> str:
         cls = "ok" if m.ok is True else ("bad" if m.ok is False else "na")
         rows.append(
             f'<tr><th scope="row">{_e(_metric_name(m))}</th>'
-            f'<td class="mono {cls}">{_e(m.value)}</td>'
+            f'<td class="mono {cls}">{_e(tr_metric_value(m))}</td>'
             f'<td class="note">{_e(_metric_note(m))}</td></tr>'
         )
     return (
@@ -573,7 +575,7 @@ def _build_text(report: DiagnosticReport, *, historical: bool = False) -> str:
             lines.extend(f"    {ln}" for ln in r.detail.splitlines())
         if r.metrics:
             lines.append("")
-            lines.append(_kv_table([(_metric_name(m), m.value, _metric_note(m)) for m in r.metrics]))
+            lines.append(_kv_table([(_metric_name(m), tr_metric_value(m), _metric_note(m)) for m in r.metrics]))
         if r.advice:
             lines.append("  建议:")
             lines.extend(f"    - {a}" for a in r.advice)

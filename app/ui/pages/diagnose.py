@@ -24,7 +24,7 @@ from core.i18n import t
 from app.ui.theme import T, mono_font, sev_color, ui_font
 from app.ui.widgets import Panel, SeverityBadge
 from app.ui.i18n_ui import (
-    tr_metric, tr_result_advice,
+    tr_metric, tr_metric_value, tr_result_advice,
     tr_result_detail, tr_result_summary, tr_result_title,
 )
 
@@ -302,7 +302,7 @@ class DiagnosePage(QWidget):
                         if metric_note else "")
                 parts.append(
                     f"<tr><td style='color:{T.TEXT_DIM};width:42%'>{html.escape(metric_name)}</td>"
-                    f"<td style='color:{col};font-family:Consolas'>{html.escape(m.value)}{status_text}"
+                    f"<td style='color:{col};font-family:Consolas'>{html.escape(tr_metric_value(m))}{status_text}"
                     f"&nbsp;&nbsp;{note}</td></tr>"
                 )
             parts.append("</table>")
