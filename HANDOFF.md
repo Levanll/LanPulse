@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2389 条双语文案 / 1184 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2418 条双语文案 / 1191 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1184 项）
+# 全量测试（1191 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1184 项
+├── tests/                     1191 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1184 项 |
+| 单元 | `pytest tests -q` | 1191 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1022,3 +1022,7 @@ Windows 的应用/发现故障可能和特定配置文件及规则相关，而�
 
 ### IPv6 默认路由的链路本地下一跳邻居缓存观察（#321）
 实际用户场景：[SagerNet/sing-box #4560](https://github.com/SagerNet/sing-box/issues/4560) 报告 Windows VPN 严格路由后 IPv6 默认网关邻居缓存为 Incomplete（个案，不证明故障成因或流行程度）。现有 gateway 检测仅记录 IPv6 默认路由候选，ip_address_states 观察本机地址状态而非下一跳缓存。参考 Microsoft [Get-NetRoute](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netroute)、[Get-NetNeighbor](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netneighbor)、[MSFT_NetRoute](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/nettcpipprov/msft-netroute)、[MSFT_NetNeighbor](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/nettcpipprov/msft-netneighbor)。场景页仅用户明确点击，使用单一本机 5 秒限时 PowerShell 进程：默认网络隔离区 Get-NetRoute 精确 IPv6、::/0、ActiveStore；收到最多两条记录，不保证提供程序内部枚举上限。仅唯一严格类型、命名空间、AddressFamily UInt16=23、Store UInt8=1、InterfaceIndex UInt32>0、精确默认前缀及可解析的未带范围标识链路本地下一跳记录，才调用固定 Get-NetNeighbor（同一网络隔离区、IPv6、ActiveStore、相同索引及经过解析的下一跳地址）；也最多接收两条。多条（包括重复）、未返回、直连或超出范围不选择，不检查其他目标，不回退。匹配记录严格核对类/命名空间、两者地址字节、索引、地址族及存储；仅严格 UInt8 State 0–6 映射七种缓存状态，未知/畸形无解释；成功但未返回与命令错误区分，命令错误（含未匹配异常）一律不可用。只向 Python 输出闭合状态枚举，无地址、MAC、接口标识或原始输出；命令可能返回附加属性，投影不访问 MAC/别名。两次读取非原子、不证明实际流量路径或当前网卡。Stale 可为正常；Reachable 仅近期可达记录；Permanent 静态配置，未返回/其它状态也不证明断网或故障原因。没有主动探测、远端查询、清空缓存、系统设置修改、自动建议/修复、评分或报告持久化。取消并丢弃结果、陈旧所有者保护、明确详情/清除、双语响应式标签布局。新增 7 个测试及 25 个双语键，合成 CIM 类型/匹配与 PowerShell 语法/完整影子命令、闭合 Python 枚举及异常、双语界面和真实最小窗口离屏布局、任务取消/拒绝/关窗；未运行真实提供程序，不证明兼容性、实际邻居读回或网络恢复。#321 V1 正式 Windows PR CI（51631969007/job159593237264，80.37 秒）及合并主分支 CI（51632529189/job159595096606，57.08 秒）均通过 1184 passed + 192 subtests、零跳过、各 2389 个双语键及所有门禁；一致性报告 8/15 为历史闭环工具覆盖，不是本版本实际系统操作。版本发布门禁仍须独立确认。
+
+
+### DNS Client 服务状态与配置启动模式观察（候选，待正式 CI）
+实际用户场景：[Mandiant FLARE-VM #659](https://github.com/mandiant/flare-vm/issues/659) 报告 Windows 11 上禁用 DNS Client 后 nslookup 仍能解析但应用异常，[Tailscale #21001](https://github.com/tailscale/tailscale/issues/21001) 报告系统解析路径卡顿而直接 nslookup 快，[OpenVPN #1024](https://github.com/OpenVPN/openvpn/issues/1024) 报告 VPN 中类似解析路径差异；个案不证明成因或流行程度。已有 A 样本、DNS 策略/后缀、OS 名称查询及独立 DNS 缓存清理，不等于服务状态与启动模式。参考 Microsoft [Win32_Service](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-service)、[Windows DNS 客户端解析故障](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/troubleshoot-dns-client-resolution-issues)、[DNS 客户端缓存支持策略](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/support-policy-for-dns-client-side-caching)、[Windows 系统服务说明](https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/optimize/services)。场景页 DNS 详情旁仅明确点击后使用一个 5 秒限时本机 PowerShell 进程，固定 Get-CimInstance root/cimv2 Win32_Service，过滤 Name='Dnscache'，只请求 Name/State/StartMode，最多接收两条返回记录，不保证提供程序内部枚举上限。仅唯一严格 CIM 类、命名空间及实际 String Name（按固定名称序数忽略大小写）相符时解释两个独立字段：State String 文档七种服务状态及未知，StartMode String Auto/Manual/Disabled，Boot/System 仅驱动服务有效故不解释；缺失/错误类型/未知值仅该字段为未确认，零条/多条不可用，身份不符不接受任何字段。命令错误含无权限及超时不可用，闭合状态与模式枚举，不输出原始字段或其他服务、PID、路径、账户、依赖项。配置启动模式不是延迟/触发启动，运行中不证明解析正常，停止也不意味着全部解析失败；禁用可能影响依赖该服务的组件。无主动 DNS 查询、缓存读取或清理、系统设置/服务启停、提权、自动建议/修复、评分或报告持久化，不证明服务响应速度、实际应用/VPN 解析路径、故障原因或互联网可达性。可在 Windows 服务管理器核对，受管理网络咨询 IT；不要仅依据此结果改变服务或启动策略。支持明确读取、停止丢弃、陈旧所有者保护、双语详情/清除及测量换行布局。新增 7 个测试及 29 个双语键，覆盖合成 CIM 独立字段/身份、完整命令影子和 PowerShell 语法、闭合 Python 模型、双语离屏 Qt、任务拒绝/取消/关窗、真实最小窗口几何及无探测/清缓存调用；未查询真实 Windows 服务提供程序，不证明提供程序兼容性或实际 DNS 恢复。
