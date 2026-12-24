@@ -1086,26 +1086,26 @@ CATALOG: dict[str, str] = {
     "check.tcp.reason.cmd_rc": "`netsh int ip show global` 返回码 {rc}",
     "check.tcp.reason.parse_fail": "`netsh int tcp show global` 输出为空或无法解析",
     "check.tcp.advice.reset": "先执行「重置 TCP/IP 协议栈」，重启后再体检一次",
-    "check.tcp.note.autotuning_unknown": "未从输出中识别到该参数",
-    "check.tcp.note.autotuning_ok": "允许窗口随带宽时延积自动放大",
-    "check.tcp.note.autotuning_bad": "被限制，高延迟链路吞吐会下降",
+    "check.tcp.note.autotuning_unknown": "接收窗口设置缺失或未识别",
+    "check.tcp.note.autotuning_ok": "报告为 normal（Windows 默认值），允许接收窗口适应常见网络条件增长",
+    "check.tcp.note.autotuning_experimental": "报告为 experimental，用于测试或特殊场景，不证明速度或故障",
+    "check.tcp.note.autotuning_bad": "报告为受限设置，可能限制高延迟链路的接收吞吐",
     "check.tcp.note.ecn": "拥塞显式通知，关闭属常见默认值，不影响正常上网",
-    "check.tcp.note.rss": "多核分担收包，关闭会限制高带宽上限",
+    "check.tcp.note.rss": "RSS 全局设置；启用且受支持时，可将收包处理分布到多个 CPU",
+    "check.tcp.note.rss_unknown": "未识别的 RSS 全局值，不证明 RSS 已关闭",
     "check.tcp.note.timestamps": "RFC1323 时间戳，用于 RTT 测量与防序号回绕",
     "check.tcp.note.scaling": "disabled 为推荐值（Windows 默认）",
     "check.tcp.note.param_count": "取自 netsh int tcp show global",
-    "check.tcp.problem.autotuning_bad": "接收窗口自动调节被设为 {value}，"
-                                        "高延迟链路（跨省/出国）下载速度会明显下降",
+    "check.tcp.problem.autotuning_bad": "报告的接收窗口自动调节为 {value}，可能限制高延迟链路的接收吞吐",
     "check.tcp.problem.autotuning_unknown": "未能从命令输出中识别出接收窗口自动调节级别",
-    "check.tcp.advice.autotuning": "恢复为 normal：这是 Windows 默认值，"
-                                   "绝大多数『优化教程』改它都是负优化",
+    "check.tcp.advice.autotuning": "恢复 normal（Windows 默认值）前，请先核对预期设置；受管理设备请咨询 IT，更改设置不保证传输提速。",
     "check.tcp.advice.heuristics": "窗口缩放启发式为 enabled；"
                                    "但当前 Windows 版本已不再使用该参数，"
                                    "修改它不会产生任何效果，无需处理",
-    "check.tcp.advice.rss": "RSS 关闭会限制千兆以上带宽上限；若为省电而关可忽略",
-    "check.tcp.summary_ok": "协议栈参数正常（接收窗口自动调节 {auto}）",
-    "check.tcp.summary_ok_scaling": "协议栈参数正常（接收窗口自动调节 {auto}，"
-                                    "窗口缩放启发式 {scaling}）",
+    "check.tcp.advice.rss": "RSS 全局设置报告为关闭。对接收吞吐的影响取决于硬件、驱动和负载，更改前请核对预期设置；受管理设备请咨询 IT。",
+    "check.tcp.summary_ok": "报告的 TCP 全局设置（接收窗口自动调节 {auto}）；未测量吞吐",
+    "check.tcp.summary_ok_scaling": "报告的 TCP 设置（接收窗口自动调节 {auto}，窗口缩放启发式 {scaling}）；未测量吞吐",
+    "check.tcp.detail.observation_scope": "范围：读取时报告的 TCP 全局设置，不代表实际网卡或应用设置、连接生效情况、吞吐、持久化设置或整个协议栈健康状态。请对照受影响的业务负载；这些读数本身不能确定传输慢的原因。",
     "check.tcp.detail.kv": "• {key}：{value}",
     "check.tcp.detail.heuristics": "窗口缩放启发式：",
 

@@ -679,6 +679,155 @@ def test_tcp_disabled_shows_problem_but_missing_read_never_recommends_reset():
     assert not any(m.name == "metric.scaling_heuristics" for m in report.metrics)
 
 
+
+def test_tcp_global_setting_observation_keeps_known_findings_only(monkeypatch):
+    from core.i18n import get_language, set_language
+
+    auto_cases = (
+        ("normal", True, Severity.OK, "check.tcp.note.autotuning_ok", []),
+        ("EXPERIMENTAL", None, Severity.OK, "check.tcp.note.autotuning_experimental", []),
+        ("disabled", False, Severity.WARN, "check.tcp.note.autotuning_bad", ["tcp.autotuning"]),
+        ("restricted", False, Severity.WARN, "check.tcp.note.autotuning_bad", ["tcp.autotuning"]),
+        (" highlyrestricted ", False, Severity.WARN, "check.tcp.note.autotuning_bad", ["tcp.autotuning"]),
+        ("normal-extra", None, Severity.INFO, "check.tcp.note.autotuning_unknown", []),
+        ("default", None, Severity.INFO, "check.tcp.note.autotuning_unknown", []),
+        (None, None, Severity.INFO, "check.tcp.note.autotuning_unknown", []),
+    )
+    rss_cases = (
+        ("enabled", True, "check.tcp.note.rss"),
+        (" ENABLED ", True, "check.tcp.note.rss"),
+        (" DISABLED ", False, "check.tcp.note.rss"),
+        ("default", None, "check.tcp.note.rss_unknown"),
+        ("unexpected", None, "check.tcp.note.rss_unknown"),
+        ("enabled-extra", None, "check.tcp.note.rss_unknown"),
+        ("已启用", None, "check.tcp.note.rss_unknown"),
+        (None, None, "value.not_read"),
+    )
+    previous = get_language()
+    try:
+        for lang in ("en", "zh"):
+            set_language(lang)
+            for auto, auto_ok, auto_severity, auto_note, actions in auto_cases:
+                for rss, rss_ok, rss_note in rss_cases:
+                    # Always include a recognized neutral global parameter so
+                    # missing auto/RSS can be assessed without changing skip logic.
+                    out_global = "ECN Capability : disabled\n"
+                    expected_params = {"ECN Capability": "disabled"}
+                    # Cover both supported label families without guessing
+                    # unknown native value spellings or adding new commands.
+                    auto_label = ("Receive Window Auto-Tuning Level" if lang == "en"
+                                  else "接收窗口自动调节级别")
+                    rss_label = ("Receive-Side Scaling State" if lang == "en" else "接收方缩放状态")
+                    if auto is not None:
+                        out_global += f"{auto_label} : {auto}\n"
+                        expected_params[auto_label] = auto.strip()
+                    if rss is not None:
+                        out_global += f"{rss_label} : {rss}\n"
+                        expected_params[rss_label] = rss.strip()
+                    out_ip = "Synthetic IP global output"
+                    out_heur = "Window Scaling Heuristics : disabled"
+                    cmd = Mock(side_effect=[(0, out_global), (0, out_ip), (0, out_heur)])
+                    report = tcp_check.TcpParamCheck().run(SimpleNamespace(cmd=cmd))
+                    assert [(c.args, c.kwargs) for c in cmd.call_args_list] == [
+                        ((("netsh", "int", "tcp", "show", "global"),), {"timeout": 20}),
+                        ((("netsh", "int", "ip", "show", "global"),), {"timeout": 20}),
+                        ((("netsh", "int", "tcp", "show", "heuristics"),), {"timeout": 20}),
+                    ]
+                    severity = (Severity.INFO if rss_ok is False and auto_severity is Severity.OK
+                                else auto_severity)
+                    assert report.severity is severity
+                    assert health_score([report]) == {Severity.OK: 100, Severity.INFO: 96,
+                                                      Severity.WARN: 82}[severity]
+                    assert report.action_ids == actions
+                    assert report.advice == ([t("check.tcp.advice.autotuning")] if actions else []) + (
+                        [t("check.tcp.advice.rss")] if rss_ok is False else []
+                    )
+                    metric_auto = next(m for m in report.metrics if m.name == "metric.autotuning")
+                    metric_rss = next(m for m in report.metrics if m.name == "metric.rss")
+                    assert metric_auto.ok is auto_ok
+                    assert metric_rss.ok is rss_ok
+                    assert metric_auto.note == t(auto_note)
+                    assert metric_rss.note == t(rss_note)
+                    assert metric_auto.value == (auto.strip() if auto is not None else t("common.unknown"))
+                    assert metric_rss.value == (rss.strip() if rss is not None else t("common.unknown"))
+                    assert report.evidence == {
+                        "tcp_global": expected_params,
+                        "heuristics": {"Window Scaling Heuristics": "disabled"},
+                        "tcp_global_rc": 0, "ip_global_rc": 0, "heuristics_rc": 0,
+                        "raw_tcp_global": out_global, "raw_heuristics": out_heur,
+                    }
+                    assert report.detail.endswith(t("check.tcp.detail.observation_scope"))
+                    if actions:
+                        assert report.summary == t("check.tcp.problem.autotuning_bad", value=auto.strip())
+                    elif auto_severity is Severity.INFO:
+                        assert report.summary == t("check.tcp.problem.autotuning_unknown")
+                    else:
+                        assert report.summary_key == "check.tcp.summary_ok_scaling"
+                        assert report.summary == t(report.summary_key, auto=auto.strip(), scaling="disabled")
+                    assert "1 Gbps" not in " ".join(report.advice)
+                    assert "千兆以上" not in " ".join(report.advice)
+            # No heuristics result: the simpler summary key is equally neutral.
+            cmd = Mock(side_effect=[
+                (0, "Receive Window Auto-Tuning Level : experimental\nReceive-Side Scaling State : default"),
+                (0, "Synthetic IP global output"), (5, ""),
+            ])
+            report = tcp_check.TcpParamCheck().run(SimpleNamespace(cmd=cmd))
+            assert report.severity is Severity.OK and health_score([report]) == 100
+            assert report.action_ids == [] and report.advice == []
+            assert report.summary_key == "check.tcp.summary_ok"
+            assert report.summary == t(report.summary_key, auto="experimental")
+            assert not any(m.name == "metric.scaling_heuristics" for m in report.metrics)
+    finally:
+        set_language(previous)
+
+
+def test_tcp_global_setting_observation_preserves_historical_json_score_and_actions():
+    import json
+    from app.ui.i18n_ui import tr_metric, tr_result_summary
+    from core.i18n import get_language, set_language
+    from core.models import Metric
+
+    # Former INFO could arise solely from a nonempty unknown RSS token.
+    # Retain the persisted metric, original text, severity and score, while
+    # allowing the historical summary key to render in current language.
+    old = CheckResult(
+        "tcp", "check.tcp.title", "check.tcp.category", Severity.INFO,
+        summary="Stack parameters are healthy (receive window auto-tuning normal)",
+        summary_key="check.tcp.summary_ok", summary_args={"auto": "normal"},
+        metrics=[Metric("metric.rss", "default", "Synthetic historical RSS note", False)],
+        advice=["Synthetic historical RSS advice"], action_ids=[],
+        evidence={"tcp_global": {"Receive-Side Scaling State": "default"}},
+    )
+    restricted = CheckResult(
+        "tcp", "check.tcp.title", "check.tcp.category", Severity.WARN,
+        summary="Synthetic historical restricted setting",
+        metrics=[Metric("metric.autotuning", "restricted", "Synthetic historical note", False)],
+        advice=["Synthetic historical restore advice"], action_ids=["tcp.autotuning"],
+    )
+    previous = get_language()
+    try:
+        for original, score in ((old, 96), (restricted, 82)):
+            payload = json.loads(DiagnosticReport(results=[original]).to_json())
+            restored = CheckResult.from_dict(payload["results"][0])
+            assert payload["score"] == score and health_score([restored]) == score
+            assert restored.to_dict() == original.to_dict()
+            assert restored.severity is original.severity
+            assert restored.action_ids == original.action_ids
+            for lang in ("en", "zh"):
+                set_language(lang)
+                metric = restored.metrics[0]
+                assert tr_metric(metric) == (t(metric.name), metric.note)
+                assert metric.value == original.metrics[0].value
+                assert metric.ok is False
+                if original is old:
+                    assert tr_result_summary(restored) == t("check.tcp.summary_ok", auto="normal")
+                else:
+                    assert tr_result_summary(restored) == original.summary
+                assert restored.to_dict() == original.to_dict()
+    finally:
+        set_language(previous)
+
+
 @pytest.mark.parametrize("reply", [TimeoutError, b"", b"HTTP/1.1 200 OK\r\n"])
 def test_web_uses_one_lookup_and_closes_socket(monkeypatch, reply):
     addresses = [(2, 1, 6, "", (ip, 80)) for ip in ("192.0.2.1", "192.0.2.2")]
