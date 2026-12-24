@@ -1214,6 +1214,28 @@ def test_close_waits_for_real_worker_and_never_restarts_update(app, tmp_path, mo
     window.deleteLater()
 
 
+def _deliver_test_export(window, fmt, decision):
+    """Strict synthetic pending owner for downstream renderer/dialog tests."""
+    from app.ui.pages.report import ReportExportRequest, ReportPage
+
+    page = window.report_page
+    owner = object()
+    policy = window.settings.get("report_include_evidence")
+    request = ReportExportRequest(owner, window.state.report,
+                                  window.state.report_historical, window.settings,
+                                  policy, fmt, decision)
+    page._export_settings = window.settings
+    page._export_owner = owner
+    page._pending_export = request
+    page.consume_export_request = lambda token: ReportPage.consume_export_request(page, token)
+    try:
+        MainWindow._export_report(window, request)
+        assert page._pending_export is None
+    finally:
+        page._pending_export = None
+        page._export_owner = None
+
+
 def _assert_export_success_keyboard(app, monkeypatch):
     from PySide6.QtCore import Qt, QTimer
     from PySide6.QtTest import QTest
@@ -1226,8 +1248,8 @@ def _assert_export_success_keyboard(app, monkeypatch):
     report = DiagnosticReport(host="synthetic")
     path = "synthetic-report-path"
     window = QWidget()
-    window.state = SimpleNamespace(report=report)
-    window.settings = SimpleNamespace(get_bool=Mock(return_value=True))
+    window.state = SimpleNamespace(report=report, report_historical=False)
+    window.settings = Settings("synthetic-unused-prefs.json", {})
     window.report_page = SimpleNamespace(refresh_audit=Mock())
     try:
         with monkeypatch.context() as patch:
@@ -1261,7 +1283,7 @@ def _assert_export_success_keyboard(app, monkeypatch):
                             box.done(0)
 
                 QTimer.singleShot(0, interact)
-                main_window.MainWindow._export_report(window, "json")
+                _deliver_test_export(window, "json", "include")
                 assert observed == [True], f"{action} did not close the export success dialog"
                 exporter.assert_called_once_with(report, "json")
                 audit.assert_called_once_with(event="export", target="JSON 报告", detail=path, ok=True)
@@ -1277,28 +1299,36 @@ def _assert_export_success_keyboard(app, monkeypatch):
 
 
 def _assert_full_export_evidence_confirmation(monkeypatch):
+    from dataclasses import replace
     from app.ui.pages import report as report_page
     from core import i18n
+    from core.models import DiagnosticReport
 
     previous_language = i18n.get_language()
     try:
         for language in ("en", "zh"):
             i18n.set_language(language)
             for fmt in ("html", "json", "text"):
-                for include in (False, True, None):
-                    for outcome in ("cancel", "save", "policy", "report", "history", "historical-save"):
-                        if include is None and outcome == "policy":
-                            continue
-                        current = [include]
-                        settings = (None if include is None else
-                                    SimpleNamespace(get_bool=Mock(side_effect=lambda _key: current[0])))
-                        state = SimpleNamespace(report=object(), report_historical=outcome == "historical-save")
+                for policy in (False, True, None):
+                    for outcome in ("cancel", "save", "omit", "policy", "report", "history",
+                                    "historical-save", "settings", "malformed-policy", "malformed-policy-int",
+                                    "malformed-policy-null", "malformed-history", "malformed-history-int", "missing-history"):
+                        current = [policy]
+                        settings = Settings("synthetic-unused-prefs.json", {"report_include_evidence": policy})
+                        settings.get = Mock(side_effect=lambda _key: current[0])
+                        settings.get_bool = Mock(side_effect=AssertionError("no coercion"))
+                        settings.set = Mock()
+                        settings.save = Mock()
+                        report = DiagnosticReport()
+                        historical = outcome == "historical-save"
+                        state = SimpleNamespace(report=report, report_historical=historical)
                         request_export = Mock()
                         surface = SimpleNamespace(state=state, _export_settings=settings,
-                                                  request_export=request_export)
-                        save, cancel = Mock(), Mock()
+                                                  request_export=request_export, _export_owner=None,
+                                                  _pending_export=None)
+                        include, omit, cancel = Mock(), Mock(), Mock()
                         dialog = Mock()
-                        dialog.addButton.side_effect = [save, cancel]
+                        dialog.addButton.side_effect = [include, omit, cancel] if policy is True else [omit, cancel]
                         box = Mock(return_value=dialog)
                         box.Icon = SimpleNamespace(Warning=1)
                         box.ButtonRole = SimpleNamespace(AcceptRole=2, RejectRole=3)
@@ -1307,43 +1337,89 @@ def _assert_full_export_evidence_confirmation(monkeypatch):
                             request_export.emit.assert_not_called()
                             dialog.setDefaultButton.assert_called_once_with(cancel)
                             dialog.setEscapeButton.assert_called_once_with(cancel)
+                            assert surface._export_owner is not None
+                            report_page.ReportPage._confirm_full_export(surface, fmt)
+                            box.assert_called_once_with(surface)
                             if outcome == "policy":
-                                current[0] = not include
+                                current[0] = not policy
                             elif outcome == "report":
-                                state.report = object()
+                                state.report = DiagnosticReport()
                             elif outcome == "history":
-                                state.report_historical = True
+                                state.report_historical = not historical
+                            elif outcome == "settings":
+                                surface._export_settings = Settings("synthetic-unused-prefs.json", {"report_include_evidence": policy})
+                            elif outcome in ("malformed-policy", "malformed-policy-int", "malformed-policy-null"):
+                                current[0] = {"malformed-policy":"false", "malformed-policy-int":1, "malformed-policy-null":None}[outcome]
+                            elif outcome in ("malformed-history", "malformed-history-int"):
+                                state.report_historical = None if outcome == "malformed-history" else 0
+                            elif outcome == "missing-history":
+                                del state.report_historical
 
+                        seen = []
+
+                        def consume(request):
+                            assert report_page.valid_export_request(request)
+                            assert request is surface._pending_export and request.owner is surface._export_owner
+                            assert request.report is report and request.settings is settings
+                            assert request.historical is historical and request.policy is policy
+                            assert request.fmt == fmt
+                            assert not report_page.ReportPage.consume_export_request(surface, replace(request))
+                            assert surface._pending_export is request
+                            assert report_page.ReportPage.consume_export_request(surface, request)
+                            assert surface._pending_export is None and surface._export_owner is request.owner
+                            report_page.ReportPage._confirm_full_export(surface, fmt)
+                            box.assert_called_once_with(surface)
+                            assert not report_page.ReportPage.consume_export_request(surface, request)
+                            seen.append(request.decision)
+
+                        request_export.emit.side_effect = consume
                         dialog.exec.side_effect = finish
-                        dialog.clickedButton.return_value = cancel if outcome == "cancel" else save
+                        chosen = "omit" if policy is not True or outcome == "omit" else "include"
+                        dialog.clickedButton.return_value = cancel if outcome == "cancel" else (omit if chosen == "omit" else include)
                         with monkeypatch.context() as isolated:
                             isolated.setattr(report_page, "QMessageBox", box)
-                            isolated.setattr(report_page, "QApplication", SimpleNamespace(
-                                clipboard=Mock(side_effect=AssertionError("unexpected clipboard access"))
-                            ))
+                            clipboard = Mock(side_effect=AssertionError("unexpected clipboard access"))
+                            isolated.setattr(report_page, "QApplication", SimpleNamespace(clipboard=clipboard))
                             report_page.ReportPage._confirm_full_export(surface, fmt)
+                            clipboard.assert_not_called()
 
+                        assert surface._export_owner is None and surface._pending_export is None
+                        settings.get_bool.assert_not_called()
+                        settings.set.assert_not_called()
+                        settings.save.assert_not_called()
+                        if policy is None:
+                            box.assert_not_called()
+                            request_export.emit.assert_not_called()
+                            box.information.assert_called_once_with(surface, i18n.t("report.export_title"),
+                                                                     i18n.t("report.export_confirm.evidence_invalid"))
+                            continue
                         expected = i18n.t("report.export_confirm.message")
-                        if settings is not None:
-                            settings.get_bool.assert_any_call("report_include_evidence")
-                            evidence_key = "evidence_on" if include else "evidence_off"
-                            expected += "\n\n" + i18n.t(f"report.export_confirm.{evidence_key}")
-                        if outcome == "historical-save":
+                        settings.get.assert_any_call("report_include_evidence")
+                        evidence_key = "evidence_on" if policy else "evidence_off"
+                        expected += "\n\n" + i18n.t(f"report.export_confirm.{evidence_key}")
+                        if historical:
                             expected += "\n\n" + i18n.t("report.export_confirm.historical")
                             if fmt == "json":
                                 expected += "\n\n" + i18n.t("report.export_confirm.historical_json")
                         dialog.setText.assert_called_once_with(expected)
-                        save.setAutoDefault.assert_called_once_with(False)
-                        if outcome in ("save", "historical-save"):
-                            request_export.emit.assert_called_once_with(fmt)
+                        omit.setAutoDefault.assert_called_once_with(False)
+                        if policy:
+                            include.setAutoDefault.assert_called_once_with(False)
+                        else:
+                            include.setAutoDefault.assert_not_called()
+                            assert all(call.args[0] != i18n.t("report.export_confirm.save")
+                                       for call in dialog.addButton.call_args_list)
+                        if outcome in ("save", "omit", "historical-save"):
+                            request_export.emit.assert_called_once()
+                            assert seen == [chosen]
                             box.information.assert_not_called()
                         else:
                             request_export.emit.assert_not_called()
-                            if outcome in ("policy", "report", "history"):
-                                key = ("report.export_confirm.evidence_changed" if outcome == "policy"
+                            if outcome in ("policy", "settings", "malformed-policy", "malformed-policy-int", "malformed-policy-null",
+                                           "report", "history", "malformed-history", "malformed-history-int", "missing-history"):
+                                key = ("report.export_confirm.evidence_changed" if outcome in ("policy", "settings", "malformed-policy", "malformed-policy-int", "malformed-policy-null")
                                        else "report.export_confirm.changed")
-                                box.information.assert_called_once_with(
-                                    surface, i18n.t("report.export_title"), i18n.t(key))
+                                box.information.assert_called_once_with(surface, i18n.t("report.export_title"), i18n.t(key))
                             else:
                                 box.information.assert_not_called()
     finally:
@@ -1374,6 +1450,8 @@ def test_full_report_export_respects_raw_evidence_setting(app, monkeypatch, subt
                     evidence={"command": {"stdout": [marker]}}),
     ])
     original = report.to_dict()
+    original_result = report.results[0]
+    original_evidence = original_result.evidence
     atomic_write = Mock()
     success_box = Mock()
     success_box.exec.return_value = QMessageBox.StandardButton.Ok
@@ -1396,16 +1474,19 @@ def test_full_report_export_respects_raw_evidence_setting(app, monkeypatch, subt
             assert i18n.t("nav.backup") == backup_page
             for label, data, include in (
                 ("default", {}, True), ("opt-out", {"report_include_evidence": False}, False),
-                ("text-opt-out", {"report_include_evidence": "false"}, False),
+                ("one-time-omit", {"report_include_evidence": True}, False),
                 ("opt-in", {"report_include_evidence": True}, True),
             ):
                 settings = Settings("synthetic-settings-not-written.json", data)
-                window = SimpleNamespace(settings=settings, state=SimpleNamespace(report=report),
+                window = SimpleNamespace(settings=settings, state=SimpleNamespace(report=report, report_historical=False),
                                          report_page=SimpleNamespace(refresh_audit=Mock()))
+                decision = "include" if include else "omit"
+                original_policy = settings.get("report_include_evidence")
                 for fmt in ("html", "json", "text"):
                     with subtests.test(preference=label, format=fmt, language=lang):
                         atomic_write.reset_mock()
-                        main_window.MainWindow._export_report(window, fmt)
+                        _deliver_test_export(window, fmt, decision)
+                        assert settings.get("report_include_evidence") is original_policy
                         atomic_write.assert_called_once()
                         _, body = atomic_write.call_args.args
                         assert backup_marker not in body and "fixture-account" not in body
@@ -1437,12 +1518,14 @@ def test_full_report_export_respects_raw_evidence_setting(app, monkeypatch, subt
                                         original | {"results": [original["results"][0] | {"evidence": {}}]})
                             assert json.loads(body) == expected
                         assert window.state.report is report and report.to_dict() == original
+                        assert report.results[0] is original_result and original_result.evidence is original_evidence
                         notice = i18n.t("report.export.historical_notice")
                         assert notice not in body
                         window.state.report_historical = True
                         try:
                             atomic_write.reset_mock()
-                            main_window.MainWindow._export_report(window, fmt)
+                            _deliver_test_export(window, fmt, decision)
+                            assert settings.get("report_include_evidence") is original_policy
                             atomic_write.assert_called_once()
                             historical_body = atomic_write.call_args.args[1]
                             if fmt == "json":
@@ -1451,6 +1534,7 @@ def test_full_report_export_respects_raw_evidence_setting(app, monkeypatch, subt
                                 assert notice in html.unescape(historical_body)
                                 assert (marker in historical_body) is include
                             assert window.state.report is report and report.to_dict() == original
+                            assert report.results[0] is original_result and original_result.evidence is original_evidence
                         finally:
                             window.state.report_historical = False
     finally:
