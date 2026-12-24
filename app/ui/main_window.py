@@ -44,6 +44,7 @@ from core.protocol_bindings import BindingSnapshot, BindingReadResult, read_owne
 from core.ipv6_global_policy import IPv6PolicySnapshot, IPv6PolicyReadResult, read_owned_ipv6_policy, valid_result as valid_ipv6_policy
 from core.firewall_profile_hint import FirewallPolicySnapshot, FirewallPolicyReadResult, read_owned_firewall_policy, valid_result as valid_firewall_snapshot
 from core.wired_link_rates import WiredSnapshot, WiredReadResult, read_owned_wired_rates, valid_result as valid_wired_snapshot
+from core.adapter_power_config import PowerSnapshot, PowerReadResult, read_owned_power_config, valid_result as valid_power_snapshot
 from core.tcpip_conflict_history import ConflictSnapshot, ConflictReadResult, read_owned_conflict_history, valid_result as valid_conflict_snapshot
 from core.proxy_autodetect import WpadSnapshot, WpadReadResult, read_owned_wpad_config, valid_result as valid_wpad_snapshot
 from core.connection_cost import CostSnapshot, CostReadResult, read_owned_connection_cost, valid_result as valid_cost_snapshot
@@ -136,6 +137,7 @@ class MainWindow(QMainWindow):
         self._ipv6_policy_owner: object | None = None
         self._firewall_owner: object | None = None
         self._wired_owner: object | None = None
+        self._power_owner: object | None = None
         self._conflict_owner: object | None = None
         self._wpad_owner: object | None = None
         self._cost_owner: object | None = None
@@ -396,6 +398,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.firewall_policy_stop_requested.connect(self._on_firewall_policy_stop_requested)
         self.scenario_page.wired_rates_requested.connect(self._on_wired_rates_requested)
         self.scenario_page.wired_rates_stop_requested.connect(self._on_wired_rates_stop_requested)
+        self.scenario_page.power_config_requested.connect(self._on_power_config_requested)
+        self.scenario_page.power_config_stop_requested.connect(self._on_power_config_stop_requested)
         self.scenario_page.conflict_history_requested.connect(self._on_conflict_history_requested)
         self.scenario_page.conflict_history_stop_requested.connect(self._on_conflict_history_stop_requested)
         self.scenario_page.wpad_config_requested.connect(self._on_wpad_config_requested)
@@ -1091,6 +1095,40 @@ class MainWindow(QMainWindow):
             result = None
         self.scenario_page.finish_wired_rates(owner, result)
 
+
+    def _on_power_config_requested(self) -> None:
+        if self._closing or self._runner.busy:
+            self.toast.show_message(t("power_config.busy"))
+            return
+        owner = object()
+        if not self.scenario_page.begin_power_config(owner):
+            return
+        self._power_owner = owner
+        self._pending_kind = "power_config"
+        if not self._runner.run(read_owned_power_config, owner=owner):
+            self._pending_kind = ""
+            self._finish_power_config(None, failed=True)
+
+    def _on_power_config_stop_requested(self) -> None:
+        if self._pending_kind == "power_config" and self._runner.cancel():
+            self.scenario_page.stop_power_config(self._power_owner)
+
+    def _finish_power_config(self, value, *, failed: bool = False) -> None:
+        owner, self._power_owner = self._power_owner, None
+        if owner is None:
+            return
+        if self._closing:
+            result = None
+        elif type(value) is PowerReadResult and value.owner is owner and valid_power_snapshot(value.snapshot):
+            result = value.snapshot
+        elif failed:
+            result = PowerSnapshot()
+        elif value is not None:
+            result = PowerSnapshot("malformed")
+        else:
+            result = None
+        self.scenario_page.finish_power_config(owner, result)
+
     def _on_conflict_history_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("conflict_history.busy"))
@@ -1663,6 +1701,9 @@ class MainWindow(QMainWindow):
         if kind == "wired_rates":
             self._finish_wired_rates(value)
             return
+        if kind == "power_config":
+            self._finish_power_config(value)
+            return
         if kind == "conflict_history":
             self._finish_conflict_history(value)
             return
@@ -1833,6 +1874,9 @@ class MainWindow(QMainWindow):
             self._finish_firewall_policy(None)
         if kind == "wired_rates":
             self._finish_wired_rates(None)
+
+        if kind == "power_config":
+            self._finish_power_config(None)
         if kind == "conflict_history":
             self._finish_conflict_history(None)
         if kind == "wpad_config":
@@ -1906,6 +1950,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "wired_rates":
             self._finish_wired_rates(None, failed=True)
+            return
+        if kind == "power_config":
+            self._finish_power_config(None, failed=True)
             return
         if kind == "conflict_history":
             self._finish_conflict_history(None, failed=True)

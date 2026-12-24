@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（MTU 暂停持久写入） / 12 套区域剖面 / 9 个界面页面 / 2336 条双语文案 / 1165 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（MTU 暂停持久写入） / 12 套区域剖面 / 9 个界面页面 / 2357 条双语文案 / 1172 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1165 项）
+# 全量测试（1172 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1165 项
+├── tests/                     1172 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -389,7 +389,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1165 项 |
+| 单元 | `pytest tests -q` | 1172 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1011,3 +1011,7 @@ ProxySettingsPerUser，KEY_QUERY_VALUE 单值读取，仅严格 REG_DWORD/int �
 
 ### 防火墙配置文件诊断证据的完整性核对（#315）
 Windows 的应用/发现故障可能和特定配置文件及规则相关，而不是全局 ON/OFF 状态：[CrossPaste #4401](https://github.com/CrossPaste/crosspaste-desktop/issues/4401)、[xtool #346](https://github.com/xtool-org/xtool/issues/346)、[Claude Code #22052](https://github.com/anthropics/claude-code/issues/22052) 为用户场景参考，不证明 LanPulse 或 Windows 防火墙导致这些故障。Microsoft [netsh advfirewall](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-advfirewall) 将状态、规则及默认策略区分；[Windows Firewall](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall) 说明三类配置文件应用场景，[WFAS 故障排查](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/troubleshoot-windows-firewall-with-advanced-security-guidance) 提供更深入规则诊断。本次仍使用同一条现有 allprofiles 命令、相同参数和超时，无新增原生命令或网络探测。仅精确唯一配置文件标题及单条受支持的 State 行可作为单项观察；重复标题或开关行（即使相同）不可确认该项，未知或畸形标题、无所属 State、错误或异常控制字符不产生部分观测；诊断语法比既有修复解析器更窄，仅接受已知 Settings/Logging 内部标题及信息行、分隔线和最终成功标记，不把未知标题后的开关归给上一配置文件。完整三项状态须同时符合既有严格修复解析器；新完整证据字段仅在此条件下记录。根因和汇总建议必须有唯一检查、明确完整且一致的三个 OFF 状态、成功返回码与相应建议，旧报告缺少完整证据或其它检查夹带旧动作时不再汇总防火墙建议；保留无关建议与历史记录，不更改此前存储分数、严重级别或记录。合法完整/部分状态原判定级别不变，畸形或重复状态不再误报全开/全关。文字只解释检测时 Windows 报告的配置文件状态及安全风险，不证明有效规则、流量过滤、应用或互联网可达，不排除其它网络故障原因。既有防火墙修复与回滚严格读回实现、命令及备份保持不变；无新增修复动作。新增 7 个合成测试，调整既有两处严格预期，不增加双语键，覆盖完整/部分/重复/畸形/历史 JSON、冲突/重复检查、其他建议保留、双语文案。未读真实系统配置或执行网络操作、不证明本机策略生效。 #315 正式 Windows PR CI（51609687427/job159518606385，71.01 秒）和合并主分支 CI（51610214428/job159520340459，74.69 秒）均通过 1165 passed + 192 subtests、零跳过、各 2336 个双语键及所有门禁；一致性报告的 8/15 为历史闭环脚本覆盖，不是当前实际系统修改验证。版本发布门禁仍须独立确认。
+
+### 休眠后网络异常：网卡电源管理配置观察（候选，待正式 CI）
+用户场景参考：[Microsoft Q&A 5900237](https://learn.microsoft.com/en-gb/answers/questions/5900237/internet-becomes-unstable-after-booting-from-sleep)、[4374974](https://learn.microsoft.com/en-us/answers/questions/4374974/windows-11-network-lan-and-wifi-gone-after-sleep)、[Intel AX201 讨论](https://community.intel.com/t5/Wireless/Wi-Fi-disconnects-in-Windows-11-Pro-when-the-Lenovo-ideapad-goes/m-p/1683982/highlight/true)，并非故障原因或流行程度证明。现有休眠前后比较仅含接口/Windows 连接状态与设备代码；新增独立按需观察，参考 [Microsoft 网卡电源管理类](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/netadaptercimprov/msft-netadapterpowermanagementsettingdata)、[Get-NetAdapterPowerManagement](https://learn.microsoft.com/powershell/module/netadapter/get-netadapterpowermanagement)、[新式待机网络电源管理](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/networking-power-management-for-modern-standby-platforms) 和 [Windows 获取帮助/设备管理器指南](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/fix-wi-fi-connection-issues-in-windows)。仅明确点击时向本机固定 CIM 类请求三个属性，使用一个 5 秒限时 PowerShell 进程；最多向投影脚本传入 257 条返回记录（超过 256 条即拒绝全部计数），不保证提供程序内部枚举上限，权限/不支持/超时均不可用，不自动提权或回退。仅类型正确的 UInt32 配置值可解释；提供程序可能为每条记录返回三个属性，投影脚本仅在上级 AllowComputerToTurnOffDevice 明确为 Enabled 时才访问和解释已返回的子属性（SelectiveSuspend 0/1/2、DeviceSleepOnDisconnect 0/1/2/3，Inactive 独立）；其他已确认上级状态的子项按文档未定义，上级未确认时也不解释子项，均不发布原始值。类型/范围异常未确认，错误类记录无效。匿名聚合计数不是唯一网卡或 Wi-Fi/当前连接；不显示/持久化名称、标识或原始输出。仅观察检测时返回的设置，不证明实际电源状态、是否休眠、断网原因或提供程序兼容性；不因结果建议关闭电源管理，不更改设置、评分、自动建议、历史、现有休眠比较或探测。场景页休眠比较旁独立读取、停止丢弃、详情及清除，复用单任务所有权和关窗保护。新增 7 个测试、21 个双语键，覆盖严格计数/JSON、合成 CIM 投影及完整命令影子（无真实提供程序调用）、进程错误/超时、双语详情、任务拒绝/取消/陈旧所有者、实际最小窗口布局及关闭，不代表真实网卡或复现实际休眠故障。
+
