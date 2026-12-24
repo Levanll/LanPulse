@@ -294,6 +294,22 @@ def test_actual_main_geometry_runner_cancel_close(tmp_path,monkeypatch):
     page=window.scenario_page;panel=page.local_listener;scroll=page._scenario_scroll
     finished=QSignalSpy(window._runner.finished);cancelled=QSignalSpy(window._runner.cancelled)
     old=i18n.get_language()
+    def assert_whole_widget_reachable(control):
+        # QScrollArea.ensureWidgetVisible() can use an input widget's
+        # ImCursorRectangle instead of the whole widget (Qt 6.12.1).
+        # Scroll explicitly to its full rectangle in content coordinates.
+        QTest.qWait(30);app.processEvents()
+        viewport=scroll.viewport()
+        width,height=control.width(),control.height()
+        assert control.isVisible() and 0<width<=viewport.width() and 0<height<=viewport.height()
+        top=control.mapTo(scroll.widget(),QPoint(0,0))
+        center=top+QPoint(width//2,height//2)
+        scroll.ensureVisible(center.x(),center.y(),(width+1)//2,(height+1)//2)
+        app.processEvents()
+        assert control.isVisible()
+        assert 0<control.width()<=viewport.width() and 0<control.height()<=viewport.height()
+        assert viewport.rect().contains(control.mapTo(viewport,QPoint(0,0)))
+        assert viewport.rect().contains(control.mapTo(viewport,QPoint(control.width()-1,control.height()-1)))
     try:
         for lang in ("zh","en"):
             i18n.set_language(lang);page.retranslate();QTest.qWait(30);app.processEvents()
@@ -304,10 +320,7 @@ def test_actual_main_geometry_runner_cancel_close(tmp_path,monkeypatch):
                     assert scroll.widget().width()>scroll.viewport().width()
                 scroll.horizontalScrollBar().setValue(0)
                 for control in (panel.hint,panel.port_input,panel.btn_read,panel.btn_stop,panel.btn_details,panel.btn_clear):
-                    QTest.qWait(30);scroll.ensureWidgetVisible(control);app.processEvents()
-                    assert control.isVisible()
-                    assert scroll.viewport().rect().contains(control.mapTo(scroll.viewport(),QPoint(0,0)))
-                    assert scroll.viewport().rect().contains(control.mapTo(scroll.viewport(),QPoint(control.width()-1,control.height()-1)))
+                    assert_whole_widget_reachable(control)
                 assert panel.hint.wordWrap() and panel.hint.height()>=panel.hint.heightForWidth(panel.hint.width())>0
             scroll.widget().setMinimumWidth(prior);app.processEvents()
             assert not calls
@@ -329,11 +342,8 @@ def test_actual_main_geometry_runner_cancel_close(tmp_path,monkeypatch):
             i18n.set_language(lang);page.retranslate();QTest.qWait(30);app.processEvents()
             _inspect_details(panel,"\n".join(ls.display_lines(result)))
         def assert_actual_wrapped(label):
-            QTest.qWait(30);app.processEvents()
-            scroll.ensureWidgetVisible(label);app.processEvents()
-            assert label.isVisible() and label.wordWrap() and label.textFormat()==Qt.TextFormat.PlainText
-            assert scroll.viewport().rect().contains(label.mapTo(scroll.viewport(),QPoint(0,0)))
-            assert scroll.viewport().rect().contains(label.mapTo(scroll.viewport(),QPoint(label.width()-1,label.height()-1)))
+            assert_whole_widget_reachable(label)
+            assert label.wordWrap() and label.textFormat()==Qt.TextFormat.PlainText
             height=label.heightForWidth(label.width())
             assert height>0 and label.minimumHeight()==height and label.height()>=height
         # Every completion travels through the actual runner and dispatched
