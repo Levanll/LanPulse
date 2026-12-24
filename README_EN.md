@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.52-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.52-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.53-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.53-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -480,7 +480,7 @@ Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) fi
 
 ### Reporting a bug
 
-Check [existing issues](https://github.com/Levanll/LanPulse/issues) first. Include your LanPulse version, Windows version, and steps to reproduce. In a public issue, share only relevant, redacted check results or log excerpts. Turning off raw evidence does not anonymize a report. For public feedback, prefer the in-app redacted summary. Do not upload full reports or full logs.
+Check [existing issues](https://github.com/Levanll/LanPulse/issues) first. Include your LanPulse version, Windows version, and steps to reproduce. In a public issue, share only relevant, redacted check results or log excerpts. The full-report save confirmation can omit raw evidence for this export only without changing the global setting; when the global option is off, inclusion is unavailable. Omitting raw evidence does not anonymize a report. For public feedback, prefer the in-app redacted summary. Do not upload full reports or full logs.
 
 ### Credits
 
