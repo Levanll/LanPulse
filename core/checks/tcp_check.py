@@ -1,8 +1,7 @@
 """检测单元：TCP/IP 协议栈参数。
 
-「重装系统前网速正常，现在下载只有几百 KB/s」这类问题，很多是被人按网上的
-『优化教程』改过 netsh 参数：把接收窗口自动调节关掉（autotuning=disabled / restricted），
-在高延迟链路上吞吐会直接掉一个数量级。
+接收窗口自动调节被设为 disabled / restricted 可能限制高延迟链路的接收吞吐，
+但此检测只观察全局参数，不能据此确定应用实际吞吐或网速故障。
 
 这里读两个地方：
   * `netsh int tcp show global` —— 全局参数（autotuning / ECN / RSS / 时间戳）；
@@ -20,8 +19,9 @@ from ..context import DiagnosticContext
 from ..i18n import t
 from ..models import CheckResult, Metric, Severity
 
-# autotuning 只有 normal / experimental 是健康值；其余都会限制窗口增长。
-AUTOTUNING_GOOD = {"normal", "experimental"}
+# Normal is the documented default. Experimental is a distinct setting
+# for testing/unusual scenarios, not evidence of a healthy or faulty path.
+AUTOTUNING_GOOD = {"normal"}
 AUTOTUNING_BAD = {"disabled", "restricted", "highlyrestricted"}
 
 _KV_RE = re.compile(r"^\s*([^:：]+?)\s*[:：]\s*(.+?)\s*$")
@@ -85,8 +85,11 @@ class TcpParamCheck:
             )
 
         norm_auto = (autotuning or "").strip().lower()
-        if norm_auto not in AUTOTUNING_GOOD | AUTOTUNING_BAD:
+        if norm_auto == "experimental":
             auto_ok: bool | None = None
+            auto_note = t("check.tcp.note.autotuning_experimental")
+        elif norm_auto not in AUTOTUNING_GOOD | AUTOTUNING_BAD:
+            auto_ok = None
             auto_note = t("check.tcp.note.autotuning_unknown")
         else:
             auto_ok = norm_auto in AUTOTUNING_GOOD
@@ -96,9 +99,13 @@ class TcpParamCheck:
                               auto_note, ok=auto_ok))
         metrics.append(Metric("metric.ecn", ecn or t("common.unknown"),
                               t("check.tcp.note.ecn"), ok=None))
+        norm_rss = (rss or "").strip().lower()
+        rss_ok = {"enabled": True, "disabled": False}.get(norm_rss)
+        rss_note = (t("check.tcp.note.rss") if rss_ok is not None
+                    else t("check.tcp.note.rss_unknown") if rss
+                    else t("value.not_read"))
         metrics.append(Metric("metric.rss", rss or t("common.unknown"),
-                              t("check.tcp.note.rss") if rss else t("value.not_read"),
-                              ok=None if not rss else rss.strip().lower() == "enabled"))
+                              rss_note, ok=rss_ok))
         metrics.append(Metric("metric.timestamps", timestamps or t("common.unknown"),
                               t("check.tcp.note.timestamps"), ok=None))
         if scaling is not None:
@@ -117,7 +124,7 @@ class TcpParamCheck:
             problems.append(t("check.tcp.problem.autotuning_bad", value=autotuning))
             advice.append(t("check.tcp.advice.autotuning"))
             actions.append("tcp.autotuning")
-        elif auto_ok is None:
+        elif auto_ok is None and norm_auto != "experimental":
             severity = _worse(severity, Severity.INFO)
             problems.append(t("check.tcp.problem.autotuning_unknown"))
 
@@ -136,8 +143,8 @@ class TcpParamCheck:
             if value_l == "enabled":
                 advice.append(t("check.tcp.advice.heuristics"))
 
-        # ---- RSS 关闭（仅提示，笔记本省电场景常见）----
-        if rss and rss.strip().lower() != "enabled":
+        # ---- RSS: only an explicitly reported disabled state is a finding ----
+        if rss_ok is False:
             severity = _worse(severity, Severity.INFO)
             advice.append(t("check.tcp.advice.rss"))
 
@@ -148,6 +155,7 @@ class TcpParamCheck:
             detail_lines += [t("check.tcp.detail.kv", key=key, value=value)
                              for key, value in heur.items()]
 
+        detail_lines.append(t("check.tcp.detail.observation_scope"))
         ok_key, ok_args = _ok_summary(autotuning, scaling)
         summary_text = t("sep.summary").join(problems) if problems else t(ok_key, **ok_args)
         return CheckResult(

@@ -1159,31 +1159,29 @@ CATALOG: dict[str, str] = {
     "check.tcp.reason.parse_fail": "`netsh int tcp show global` produced empty or unparseable "
                                    "output",
     "check.tcp.advice.reset": "Run “Reset TCP/IP stack” first, reboot, then check again",
-    "check.tcp.note.autotuning_unknown": "The parameter was not found in the output",
-    "check.tcp.note.autotuning_ok": "Lets the window grow with the bandwidth-delay product",
-    "check.tcp.note.autotuning_bad": "Restricted; throughput drops on high-latency links",
+    "check.tcp.note.autotuning_unknown": "Missing or unrecognized receive-window setting",
+    "check.tcp.note.autotuning_ok": "Reported normal (Windows default); allows receive-window growth for typical conditions",
+    "check.tcp.note.autotuning_experimental": "Reported experimental setting for testing or unusual scenarios; not evidence of speed or a fault",
+    "check.tcp.note.autotuning_bad": "Reported restricted setting; may limit receive throughput on high-latency links",
     "check.tcp.note.ecn": "Explicit congestion notification; being off is a normal default and "
                           "does not affect internet access",
-    "check.tcp.note.rss": "Spreads packet reception across cores; disabling caps high bandwidth",
+    "check.tcp.note.rss": "Global RSS setting; when enabled and supported, receive processing can be distributed across CPUs",
+    "check.tcp.note.rss_unknown": "Unrecognized global RSS value; not evidence that RSS is disabled",
     "check.tcp.note.timestamps": "RFC1323 timestamps for RTT measurement and sequence-wrap "
                                  "protection",
     "check.tcp.note.scaling": "disabled is the recommended value (Windows default)",
     "check.tcp.note.param_count": "Taken from netsh int tcp show global",
-    "check.tcp.problem.autotuning_bad": "Receive window auto-tuning is set to {value}; download "
-                                        "speed drops noticeably on high-latency links "
-                                        "(long-distance or international)",
+    "check.tcp.problem.autotuning_bad": "Reported receive-window auto-tuning is {value}; this may limit receive throughput on high-latency links",
     "check.tcp.problem.autotuning_unknown": "The receive window auto-tuning level could not be "
                                             "identified in the command output",
-    "check.tcp.advice.autotuning": "Restore it to normal: that is the Windows default, and most "
-                                   "“optimization guides” that change it make things worse",
+    "check.tcp.advice.autotuning": "Review the intended setting before restoring normal (Windows default). Consult IT on managed devices; a setting change does not guarantee faster transfers.",
     "check.tcp.advice.heuristics": "Window scaling heuristics is enabled; current Windows versions "
                                    "no longer use this parameter, so changing it has no effect — "
                                    "nothing to do",
-    "check.tcp.advice.rss": "Disabling RSS caps bandwidth above 1 Gbps; ignore it if it was turned "
-                            "off to save power",
-    "check.tcp.summary_ok": "Stack parameters are healthy (receive window auto-tuning {auto})",
-    "check.tcp.summary_ok_scaling": "Stack parameters are healthy (receive window auto-tuning "
-                                    "{auto}, window scaling heuristics {scaling})",
+    "check.tcp.advice.rss": "Global RSS is reported disabled. This may affect receive throughput depending on hardware, driver and workload; review the intended setting before changing it. Consult IT on managed devices.",
+    "check.tcp.summary_ok": "Reported TCP global settings (receive-window auto-tuning {auto}); throughput not measured",
+    "check.tcp.summary_ok_scaling": "Reported TCP settings (receive-window auto-tuning {auto}, window scaling heuristics {scaling}); throughput not measured",
+    "check.tcp.detail.observation_scope": "Scope: reported TCP global settings at read time, not actual per-adapter or application settings, effective connection behavior, throughput, persisted settings or overall stack health. Compare the affected workload; these readings alone do not identify the cause of slow transfers.",
     "check.tcp.detail.kv": "• {key}: {value}",
     "check.tcp.detail.heuristics": "Window scaling heuristics:",
 
