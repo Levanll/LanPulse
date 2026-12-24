@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from core.backup import BackupSession, rollback_confirmation_fingerprint
 from core.i18n import t
+from core.repair.rollback import is_mtu_item
 from core.firewall_repair_evidence import FIREWALL_SNAPSHOT_KEY, PROFILE_IDS, snapshot_profiles
 from app.ui.theme import T, mono_font, ui_font
 from app.ui.widgets import Panel
@@ -172,6 +173,9 @@ class BackupPage(QWidget):
                 if not s.items:
                     cell.setToolTip(t("backup.not_restorable"))
                     cell.setForeground(QColor(T.TEXT_FAINT))
+                elif all(is_mtu_item(item) for item in s.items):
+                    cell.setToolTip(t("backup.mtu_record_only"))
+                    cell.setForeground(QColor(T.TEXT_FAINT))
                 self.table.setItem(row, 2, cell)
                 self.table.setRowHeight(row, 34)
             # Resizing can move the current index to a different backup.
@@ -203,7 +207,7 @@ class BackupPage(QWidget):
                 self.detail.setPlainText(t("backup.pick_hint"))
             return
         self._show(s)
-        has_state = bool(s.items)
+        has_state = any(not is_mtu_item(item) for item in s.items)
         self.btn_rollback.setEnabled(has_state)
         if has_state:
             self.btn_rollback.setText(
@@ -239,6 +243,9 @@ class BackupPage(QWidget):
             f"<div style='color:{T.TEXT_FAINT};margin-top:10px;font-size:8.5pt;"
             f"letter-spacing:1px'>{escape(t('backup.items', n=len(s.items)))}</div>"
         )
+        if any(is_mtu_item(item) for item in s.items):
+            parts.append(f"<div style='color:{T.WARN};margin-top:4px'>"
+                         f"{escape(t('backup.mtu_record_only'))}</div>")
         if s.items:
             parts.append("<ul style='margin:4px 0 0 16px'>")
             for item in s.items:
@@ -258,7 +265,8 @@ class BackupPage(QWidget):
     # ------------------------------------------------------------------ #
     def _do_rollback(self) -> None:
         session = self._current_session()
-        if self._rollback_confirming or session is None or not session.items:
+        if (self._rollback_confirming or session is None
+                or not any(not is_mtu_item(item) for item in session.items)):
             return
         try:
             _firewall_restore_warning(session)
@@ -315,12 +323,18 @@ def _firewall_restore_warning(session: BackupSession) -> str:
 
 
 def _confirm_session_rollback(parent: QWidget, session: BackupSession) -> bool:
+    mtu_count = sum(is_mtu_item(item) for item in session.items)
+    if mtu_count and mtu_count == len(session.items):
+        return False
     firewall_warning = _firewall_restore_warning(session)
     dialog = QDialog(parent)
     dialog.setWindowTitle(t("backup.confirm_title"))
     layout = QVBoxLayout(dialog)
     stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(session.created_at))
-    header = QLabel(t("backup.confirm_summary", n=len(session.items), time=f"{stamp} ({session.session_id})"))
+    summary = (t("backup.confirm_mtu_summary", n=len(session.items), skipped=mtu_count,
+                 time=f"{stamp} ({session.session_id})") if mtu_count else
+               t("backup.confirm_summary", n=len(session.items), time=f"{stamp} ({session.session_id})"))
+    header = QLabel(summary)
     header.setTextFormat(Qt.TextFormat.PlainText)
     header.setWordWrap(True)
     layout.addWidget(header)
@@ -334,6 +348,8 @@ def _confirm_session_rollback(parent: QWidget, session: BackupSession) -> bool:
     detail.setPlainText("\n".join(f"{idx}. {item.label}" for idx, item in enumerate(session.items, 1)))
     layout.addWidget(detail, 1)
     warning = t("backup.confirm_tail")
+    if mtu_count:
+        warning = t("backup.mtu_record_only") + "\n" + warning
     if firewall_warning:
         warning = firewall_warning + "\n" + warning
     if any(i.kind == "dns" for i in session.items):

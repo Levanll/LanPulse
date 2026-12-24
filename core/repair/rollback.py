@@ -23,6 +23,7 @@ from .. import platform_win as pw
 from ..backup import BackupItem, validate_registry_export
 from ..models import ActionState, ActionResult
 from ..i18n import t
+from ..dhcp_suggestions import canonical_dhcp_guid, safe_dhcp_alias
 from ..firewall_repair_evidence import FIREWALL_SNAPSHOT_KEY, snapshot_profiles
 from .base import (
     AutotuningReceiptError,
@@ -34,7 +35,6 @@ from .base import (
     netsh_dns_static,
     netsh_firewall_set,
     read_firewall_profiles,
-    netsh_mtu_set,
     netsh_tcp_set,
     reg_import,
     run_or_raise,
@@ -52,6 +52,12 @@ KIND_WINHTTP = "winhttp"
 KIND_NETBIOS = "netbios"
 
 
+def is_mtu_item(item: BackupItem) -> bool:
+    """Identify every MTU-labelled record, including conflicting type/key/owner."""
+    return (item.kind == KIND_MTU or item.action_id == "mtu.optimize"
+            or (isinstance(item.key, str) and item.key.startswith("mtu:")))
+
+
 def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
                   *, elevated: bool | None = None) -> ActionResult:
     """恢复单个备份项。失败返回 FAILED，不抛异常（由调用方汇总）。
@@ -62,13 +68,16 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
     """
     firewall_item = item.kind == KIND_FIREWALL or item.key == FIREWALL_SNAPSHOT_KEY
     autotuning_item = is_autotuning_item(item)
+    mtu_item = is_mtu_item(item)
     rollback_key = ("tcp:autotuning" if autotuning_item else
                     FIREWALL_SNAPSHOT_KEY if firewall_item else item.key)
     result = ActionResult(action_id=f"rollback:{rollback_key}",
                           started_at=pw.now())
-    if elevated is None:
+    if elevated is None and not mtu_item:
         elevated = pw.is_elevated()
     try:
+        if mtu_item and (item.kind != KIND_MTU or item.action_id not in ("", "mtu.optimize")):
+            raise ValueError(t("repair.mtu.snapshot_unconfirmed"))
         if autotuning_item and (item.kind != KIND_TCP or item.key != "tcp:autotuning"
                                or item.action_id not in ("", "tcp.autotuning")):
             raise ValueError(t("repair.autotuning.snapshot_unconfirmed"))
@@ -85,7 +94,7 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
         detail = _dispatch(store, session, ctx, item, result)
     except Exception as exc:  # noqa: BLE001 - 逐项容错是刻意设计，但必须记录
         result.state = ActionState.ROLLBACK_FAILED
-        if autotuning_item or firewall_item or item.kind in (KIND_HOSTS, KIND_DNS):
+        if autotuning_item or firewall_item or mtu_item or item.kind in (KIND_HOSTS, KIND_DNS):
             result.verified = False
         result.message = f"恢复「{item.label}」失败"
         result.error = f"{type(exc).__name__}: {exc}"
@@ -110,7 +119,6 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
 _NEEDS_ELEVATION = {
     KIND_REGISTRY,  # reg import 写 HKLM
     KIND_DNS,       # netsh set dnsservers
-    KIND_MTU,       # netsh set subinterface
     KIND_FIREWALL,  # netsh advfirewall
     KIND_TCP,       # netsh int tcp set global
     KIND_NETBIOS,   # winreg 写 HKLM
@@ -388,16 +396,28 @@ def _rollback_registry(store, session, item, result: ActionResult) -> str:
 
 
 def _rollback_mtu(ctx: Any, item: BackupItem, result: ActionResult) -> str:
-    payload = item.payload or {}
+    # Legacy and new receipts only record the active policy MTU. Never write
+    # the saved active value into the persistent policy or label it restored.
+    payload = item.payload
+    if type(payload) is not dict:
+        raise ValueError(t("repair.mtu.snapshot_unconfirmed"))
     target = payload.get("mtu")
-    if not isinstance(target, int) or target <= 0:
-        raise RuntimeError(f"备份中的 MTU 值无效：{target!r}")
-    guid = payload.get("interface_guid") or ""
-    alias = _current_alias(guid, ctx)
-    if not alias:
-        raise RuntimeError("找不到原网卡，拒绝按历史别名恢复 MTU")
-    netsh_mtu_set(alias, int(target))
-    return f"「{alias}」的 MTU 已恢复为 {target}"
+    guid = canonical_dhcp_guid(payload.get("interface_guid"))
+    key_guid = (canonical_dhcp_guid(item.key[4:])
+                if type(item.key) is str and item.key.startswith("mtu:") else None)
+    index = payload.get("interface_index")
+    alias = payload.get("alias")
+    requested = payload.get("target_mtu")
+    if (guid is None or key_guid != guid or type(index) is not int
+            or not 1 <= index <= 0xFFFFFFFF or not safe_dhcp_alias(alias)
+            or type(target) is not int or not 68 <= target <= 65535
+            or ("target_mtu" in payload
+                and (type(requested) is not int or not 1280 <= requested <= 1500))):
+        raise ValueError(t("repair.mtu.snapshot_unconfirmed"))
+    result.state = ActionState.SKIPPED
+    result.verified = False
+    result.message = t("repair.mtu.receipt_only", value=target)
+    return ""
 
 
 def _rollback_firewall(item: BackupItem, result: ActionResult) -> str:
@@ -498,6 +518,10 @@ def _belongs_to(item: BackupItem, kind: str, action_id: str) -> bool:
         # Include every competing key OR owner (including malformed matches)
         # so single-action rollback cannot bypass whole-session uniqueness.
         return is_autotuning_item(item)
+    if kind == KIND_MTU and action_id == "mtu.optimize":
+        # Direct action rollback must not silently drop competing/malformed
+        # MTU type, key or owner records. Every such record stays non-mutating.
+        return is_mtu_item(item)
     if item.action_id:
         return item.action_id == action_id and item.kind == kind
     if item.kind != kind:
@@ -597,6 +621,7 @@ __all__ = [
     "KIND_REGISTRY",
     "KIND_TCP",
     "KIND_WINHTTP",
+    "is_mtu_item",
     "rollback_item",
     "rollback_items_of_kind",
 ]
