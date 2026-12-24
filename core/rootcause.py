@@ -22,6 +22,7 @@ from typing import Callable
 from .dhcp_suggestions import can_suggest_ipv4_renew, dhcp_target_identity
 from .checks.proxy_check import is_numeric_loopback_endpoint
 from .firewall_repair_evidence import canonical_profile_state, validate_profile_map
+from .action_ids import STACK_RESET_IDS
 from .models import CheckResult, DiagnosticReport, Severity
 from .i18n import t
 
@@ -231,7 +232,7 @@ def suggested_repair_actions(report: DiagnosticReport) -> list[str]:
                 continue
             # A path sample is not tied to the adapter that a persistent
             # MTU action would modify. Block legacy suggestions from any check.
-            if action == "mtu.optimize":
+            if action == "mtu.optimize" or action in STACK_RESET_IDS:
                 continue
             # A DNS answer alone and a legacy report cannot establish safe
             # HOSTS line deletion; only the dedicated current snapshot can.
@@ -545,7 +546,7 @@ class Analysis:
             if rc.rule_id == "web_break":
                 continue
             for a in rc.action_ids:
-                if (a not in ("mtu.optimize", "dns.set_public", "netbios.disable_public") and a not in seen
+                if (a not in ("mtu.optimize", "dns.set_public", "netbios.disable_public") and a not in STACK_RESET_IDS and a not in seen
                         and (a != "hosts.clean_bad_lines" or (self.hosts_cleanup_eligible is True
                              and rc.rule_id == "hosts_hijack"))
                         and (a != "firewall.ensure_enabled" or (self.firewall_enable_eligible is True
@@ -557,7 +558,7 @@ class Analysis:
         return {
             "root_causes": [
                 {**rc.to_dict(), "action_ids": [aid for aid in rc.action_ids
-                                                if aid != "netbios.disable_public"
+                                                if aid != "netbios.disable_public" and aid not in STACK_RESET_IDS
                                                 and (aid != "firewall.ensure_enabled"
                                                      or (self.firewall_enable_eligible is True
                                                          and rc.rule_id == "firewall_off"))]}
@@ -601,7 +602,7 @@ def analyze(results: list[CheckResult]) -> Analysis:
         # Legacy results can carry arbitrary stale action IDs even in other
         # rules. Do not offer this persistent setting change through analysis.
         rc.action_ids = [aid for aid in rc.action_ids
-                         if aid not in ("mtu.optimize", "dns.set_public", "netbios.disable_public")
+                         if aid not in ("mtu.optimize", "dns.set_public", "netbios.disable_public") and aid not in STACK_RESET_IDS
                          and (aid != "hosts.clean_bad_lines" or (hosts_cleanup_eligible
                               and rc.rule_id == "hosts_hijack"))
                          and (aid != "firewall.ensure_enabled"

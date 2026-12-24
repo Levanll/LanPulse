@@ -1,12 +1,8 @@
-"""TCP/IP 全局参数与协议栈重置。
+"""TCP/IP global parameters and paused full-stack reset compatibility entry.
 
-三个动作的破坏性依次上升：
-    tcp.autotuning  -> 只改一个全局参数，核实本次 active 原值和读回，不保证完整恢复
-    tcp.heuristics  -> 旧版兼容动作
-    tcp.reset_stack -> 重置协议栈，必须重启，回滚只能靠注册表整体导入
-
-reset_stack 的回滚边界要在报告里说清：netsh ip reset 会重写注册表项，
-而"导回备份"只能在重启前把参数恢复，已经生效的协议栈状态无法在线撤销。
+Only the existing independently guarded global parameter actions may execute.
+Full-stack reset and automatic rollback are paused because historical partial
+registry exports cannot establish recovery of the original stack.
 """
 from __future__ import annotations
 
@@ -344,81 +340,30 @@ class TcpHeuristicsAction(BaseAction):
 # --------------------------------------------------------------------------- #
 @register_action("tcp.reset_stack")
 class TcpResetStackAction(BaseAction):
-    """重置 TCP/IP 协议栈 + Winsock 目录。
-
-    这是"最后一招"：修复 LSP 残留、驱动挂接错乱、以及 netsh 参数已经改不动的
-    情况。代价是必须重启，且部分安全软件的过滤驱动需要重装。
-    """
+    """Compatibility registration: full-stack reset and automatic restore paused."""
 
     action_id = "tcp.reset_stack"
 
+    def available(self, ctx: Any) -> tuple[bool, str]:
+        return False, t("repair.stack.paused")
+
     def preview(self, ctx: Any) -> ChangePreview:
-        return ChangePreview(
-            target="TCP/IP 协议栈与 Winsock 目录",
-            before="当前协议栈状态（含第三方 LSP / 过滤驱动注册）",
-            after="协议栈参数复位为系统默认，Winsock 目录重建；"
-                  "第三方 LSP 注册被清除，相关安全软件可能需重装组件",
-            note=f"{_RESTART_NOTE}；注册表会整份备份，重启前可用备份页回滚",
-        )
+        return ChangePreview(target=t("action.tcp.reset_stack.title"),
+                             before=t("repair.stack.record_only"),
+                             after=t("repair.stack.paused"),
+                             note=t("repair.stack.record_only"))
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
-        keys: list[str] = []
-        store.capture_registry(
-            session,
-            TCPIP_PARAMS,
-            key="reg:tcpip",
-            label="TCP/IP 参数注册表",
-        )
-        keys.append("reg:tcpip")
-        store.capture_registry(
-            session,
-            WINSOCK_PARAMS,
-            key="reg:winsock2",
-            label="WinSock2 参数注册表",
-        )
-        keys.append("reg:winsock2")
-        return keys
+        raise ValueError(t("repair.stack.paused"))
 
     def apply(self, ctx: Any) -> ActionResult:
-        result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
-                              started_at=pw.now())
-        result.detail.append(f"⚠ {_RESTART_NOTE}")
+        raise ValueError(t("repair.stack.paused"))
 
-        rc_ip, out_ip = pw.run_cmd(["netsh", "int", "ip", "reset"], timeout=60)
-        rc_winsock, out_winsock = pw.run_cmd(["netsh", "winsock", "reset"], timeout=60)
-        result.finished_at = pw.now()
-
-        result.detail.append(f"netsh int ip reset -> 返回码 {rc_ip}")
-        if out_ip:
-            result.detail.extend(line for line in out_ip.splitlines() if line.strip())
-        result.detail.append(f"netsh winsock reset -> 返回码 {rc_winsock}")
-        if out_winsock:
-            result.detail.extend(line for line in out_winsock.splitlines() if line.strip())
-
-        if rc_ip != 0 or rc_winsock != 0:
-            result.state = ActionState.FAILED
-            result.message = "协议栈重置未完全下发"
-            result.error = (
-                f"netsh int ip reset 返回码 {rc_ip}：{out_ip or '（无输出）'}\n"
-                f"netsh winsock reset 返回码 {rc_winsock}：{out_winsock or '（无输出）'}"
-            )
-            result.detail.append(f"⚠ {_RESTART_NOTE}")
-            return result
-
-        result.message = t("repair.stack.dispatched")
-        result.detail.append(t("repair.stack.pre_backup_only"))
-        return result
-
-    def verify(self, ctx: Any) -> tuple[bool | None, str]:
-        """Existing show command can be read, not proof of reset effect."""
-        rc, out = pw.run_cmd(["netsh", "int", "ip", "show", "global"], timeout=20)
-        if rc != 0:
-            return False, f"协议栈重置后 `netsh int ip show global` 返回 {rc}：{out[:300]}"
-        return None, t("repair.stack.pending_detail")
+    def verify(self, ctx: Any) -> tuple[bool, str]:
+        return False, t("repair.stack.paused")
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
         from .rollback import rollback_items_of_kind
-
         return rollback_items_of_kind(store, session, ctx, kind="registry",
                                       action_id=self.action_id)
 

@@ -299,8 +299,7 @@ CATALOG: dict[str, str] = {
     # 修复页
     # ------------------------------------------------------------------ #
     "page.repair.subtitle": "根据体检结果自动勾选，你可以逐项调整；高危项默认不勾选",
-    "page.repair.pledge": "🔒 执行修复前会创建备份；备份失败则不会执行任何修复。"
-                          "「备份与回滚」只能尝试还原备份中已记录且支持回滚的设置；协议栈重置在重启后不能完全撤销。",
+    "page.repair.pledge": "🔒 支持的修复先完成所需备份，必要备份失败则不执行修改。完整协议栈重置及自动回滚暂不可用，旧部分记录仅供核对。",
     "page.repair.empty": "先做一次网络体检，系统会在这里列出建议的修复项。",
     "page.repair.nothing": "本次体检未发现需要修复的问题，无需执行修复 ✓",
     "page.repair.selected": "已选 {n} 项",
@@ -332,7 +331,7 @@ CATALOG: dict[str, str] = {
     "page.repair.confirm_backup": "执行前会自动创建备份会话（位置：{path}）。",
     "page.repair.confirm_high": "注意：其中 {n} 项为高风险操作，可能需要重启计算机或覆盖自定义配置。",
     "page.repair.confirm_high_ack": "我已了解高风险操作及其影响。",
-    "page.repair.confirm_stack_reset": "重置 TCP/IP 参数及 Winsock 目录，可能丢失自定义配置，第三方网络软件可能需要恢复。需重启才完全生效；仅可在重启前尝试恢复已备份的注册表参数，这不是完整系统备份，也不保证恢复成功。",
+    "page.repair.confirm_stack_reset": "完整 TCP/IP 和 Winsock 重置暂停。原有部分注册表快照在重启前也不能证明恢复原状态，本次不下发重置或自动协议栈回滚。",
     "page.repair.confirm_recovery_access": "网络可能中断，包括远程控制、VPN 或文件传输。请先保存工作；仅在能现场操作计算机或具备不依赖当前连接的独立恢复途径时继续。受管理计算机请先咨询 IT。",
     "page.repair.confirm_recovery_ack": "我已了解风险，并具备独立恢复途径。",
     "page.repair.confirm_ask": "是否继续？",
@@ -494,7 +493,7 @@ CATALOG: dict[str, str] = {
     "settings.language.title": "界面语言",
     "settings.language.desc": "切换后立即生效，无需重启程序",
     "settings.language.auto": "跟随系统",
-    "action.needs_restart": "⚠ 需重启才能生效；回滚只在重启前有效",
+    "action.needs_restart": "⚠ 历史重置需重启复测；当前重置及自动回滚暂不可用",
     "settings.region.title": "网络区域",
     "settings.region.desc": "决定检测时使用哪一组探测目标与推荐 DNS",
     "settings.region.auto": "自动识别",
@@ -1233,19 +1232,16 @@ CATALOG: dict[str, str] = {
     "action.tcp.heuristics.description": "窗口缩放启发式在 Windows 10 1803 之后已被系统废弃，"
                                          "修改不会产生实际效果。保留此项仅为兼容旧系统；"
                                          "在现行 Windows 上执行会被自动跳过。",
-    "action.tcp.reset_stack.title": "重置 TCP/IP 协议栈",
-    "action.tcp.reset_stack.description": "等价于 netsh int ip reset + winsock reset，"
-                                          "用于修复协议栈损坏。会要求重启计算机才能完全生效，"
-                                          "因此默认不勾选。",
+    "action.tcp.reset_stack.title": "重置 TCP/IP 协议栈（暂不可执行）",
+    "action.tcp.reset_stack.description": "暂停完整协议栈重置及自动回滚。旧备份仅含部分注册表参数，重启前后均不能证明恢复原状态；保留历史需重启标记与高级调用 ID。",
     "action.proxy.reset.title": "关闭 WinINET 手动代理并删除服务器地址",
     "action.proxy.reset.description": "设置 ProxyEnable=0 并删除 ProxyServer，保留 PAC、自动检测和 WinHTTP；不保证浏览器直连或恢复互联网。本动作不会被自动推荐。",
     "action.proxy.restore_auto.title": "关闭静态代理并保留地址",
     "action.proxy.restore_auto.description": "仅关闭 WinINET 静态代理，保留地址、WinHTTP、PAC 和自动检测设置。",
     "action.adapter.renew_dhcp.title": "重新获取 IP 地址（DHCP 续租）",
     "action.adapter.renew_dhcp.description": "使用计划准备时的当前合格网卡（此对话框不选择具体网卡）。仅限明确启用 IPv4 DHCP、已有 DHCP 地址来源证据且身份唯一的网卡。释放前及续租前均重新核对身份与模式；这些检查仅反映当时观测，并非原子操作。若第二次核对失败，不下发续租，可能仍然断网。备份记录原地址与网关，但无法自动恢复租约。地址层校验不验证互联网可达。",
-    "action.adapter.reset_stack.title": "重置 Winsock 目录与 TCP/IP 协议栈",
-    "action.adapter.reset_stack.description": "netsh winsock reset 会清空第三方网络过滤驱动注册"
-                                              "（部分安全软件需重装组件），并需要重启。默认不勾选。",
+    "action.adapter.reset_stack.title": "重置 Winsock 目录与 TCP/IP 协议栈（暂不可执行）",
+    "action.adapter.reset_stack.description": "暂停完整协议栈重置及自动回滚。旧备份仅含部分注册表参数，重启前后均不能证明恢复原状态；保留历史需重启标记与高级调用 ID。",
     "action.mtu.optimize.title": "持久修改网卡 MTU（暂不可执行）",
     "action.mtu.optimize.description": "保留高级调用的参数兼容，但当前暂停持久写入与自动回滚。备份只记录当时活动 MTU，无法确认原持久策略。单目标探测不足以推荐此动作。",
     "action.firewall.ensure_enabled.title": "重新启用 Windows 防火墙",
@@ -1457,7 +1453,7 @@ CATALOG: dict[str, str] = {
     "preview.adapter_reset.before": "当前 Winsock LSP 注册与 IP 协议栈参数",
     "preview.adapter_reset.after": "Winsock 目录重建、IP 协议栈参数复位；第三方 LSP 被移除，"
                                    "相关安全软件可能需重装网络组件",
-    "preview.adapter_reset.note": "{restart}；注册表会整份备份，重启前可用备份页回滚",
+    "preview.adapter_reset.note": "{restart}；历史部分协议栈记录仅供核对，重置及自动回滚暂停",
     "label.winsock_params": "WinSock2 参数注册表",
     "label.tcpip_params": "TCP/IP 参数注册表",
     "detail.cmd_rc": "{command} -> 返回码 {rc}",
@@ -1633,8 +1629,7 @@ CATALOG: dict[str, str] = {
     "err.tcp_reset_failed": "netsh int ip reset 返回码 {ip_rc}：{ip_out}\n"
                             "netsh winsock reset 返回码 {winsock_rc}：{winsock_out}",
     "msg.tcp_reset_done": "TCP/IP 协议栈与 Winsock 已重置，需要重启计算机才能完全生效",
-    "detail.tcp_reset_rollback": "⚠ 回滚只能恢复注册表参数，"
-                                 "已生效的协议栈状态需重启后才能被备份覆盖",
+    "detail.tcp_reset_rollback": "历史部分协议栈注册表快照仅供核对，自动恢复暂停。",
     "err.tcp_show_global": "协议栈重置后 `netsh int ip show global` 返回 {rc}：{out}",
     "msg.tcp_reset_verify_ok": "已下发，需重启生效（当前进程无法观测生效结果）",
 
@@ -2646,14 +2641,21 @@ CATALOG: dict[str, str] = {
     'update.up_to_date': '已是最新版本',
     'settings.update.title': '检查更新',
     'settings.update.desc': '仅向官网请求一个版本号文件，不上传任何信息',
+    "backup.stack_historical_suffix": "（历史还原记录，未验证）",
+    "backup.stack_historical_timestamp": "历史还原记录时间：{time}。该时间不证明原协议栈已恢复。",
+    "repair.stack.paused": "完整 TCP/IP 与 Winsock 重置暂停，尚无可恢复原状态的可靠基线。",
+    "repair.stack.record_only": "历史协议栈快照仅含部分注册表参数，重启前后均不自动还原。可本机核对或咨询 IT；旧还原标记不证明已恢复原状态。",
+    "repair.stack.snapshot_unconfirmed": "协议栈备份元数据不一致，拒绝自动恢复。",
+    "repair.stack.manual_omitted": "已省略完整协议栈的注册表快照采集；历史部分记录仅供核对。",
+    "backup.confirm_review_summary": "此备份包含 {time} 的 {n} 项记录，其中 {skipped} 项仅供核对，不会还原。是否尝试恢复其余受支持记录？",
     "repair.stack.dispatched": "重置命令已下发",
     "repair.stack.pending_detail": "重置命令返回成功且原有读取命令可运行，尚未验证重置效果。请在合适时机由您重启 Windows，再运行体检或复测实际应用；重启本身不证明问题已修复。",
     "repair.stack.pending_row": "待重启复测",
     "repair.stack.summary": "执行结束：其他成功 {completed} 项；已下发、待重启复测 {pending} 项",
-    "repair.stack.backup_hint": "备份会话：{session}；待重启复测的动作不代表效果已验证。",
-    "repair.stack.backup_caveat": "备份只记录原注册表参数，不保证撤销已生效的协议栈状态。",
-    "repair.stack.pre_backup_only": "仅记录重置前的注册表参数；不保证恢复已生效的协议栈状态。",
-    "repair.stack.partial_backup_hint": "存在失败项，请查看具体错误及备份会话 {session}；备份仅记录原参数，不保证恢复已生效的协议栈状态。",
+    "repair.stack.backup_hint": "备份会话：{session}；历史已下发动作的效果未经验证，协议栈记录仅供核对。",
+    "repair.stack.backup_caveat": "历史部分注册表快照仅供核对；重启前后均不能证明恢复原协议栈。",
+    "repair.stack.pre_backup_only": "历史重置前快照仅记录部分注册表参数，暂停自动还原协议栈。",
+    "repair.stack.partial_backup_hint": "存在失败项，请查看具体错误及备份会话 {session}；历史协议栈快照仅为部分记录，供核对而非自动还原。",
     "repair.stack.pending_title": "执行结束，存在待重启复测项",
     "repair.stack.audit": "其他成功 {completed}，已下发待重启复测 {pending}，失败 {failed}，跳过 {skipped}",
     "ipv6_global_policy.hint": "网卡 IPv6 绑定看似开启，但 WSL、VPN 或部分应用网络异常？可单独只读查看本机已配置的全局 IPv6 限制/优先设置。",

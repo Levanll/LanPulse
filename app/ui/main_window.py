@@ -714,8 +714,10 @@ class MainWindow(QMainWindow):
         self.switch_page(self.PAGE_REPAIR)
 
     def _suggested_with_params(self) -> tuple[list[str], dict]:
-        """Use only report suggestions; never infer a persistent MTU change."""
-        return [aid for aid in self.state.suggested_actions() if aid not in ("mtu.optimize", "hosts.clean_bad_lines", "netbios.disable_public")], {}
+        """Use only report suggestions; exclude paused or explicit actions."""
+        return [aid for aid in self.state.suggested_actions()
+                if aid not in ("mtu.optimize", "hosts.clean_bad_lines", "netbios.disable_public",
+                               "tcp.reset_stack", "adapter.reset_stack")], {}
 
     # ------------------------------------------------------------------ #
     # 体检

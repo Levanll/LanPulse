@@ -3,7 +3,7 @@
 覆盖本轮修复的硬约束与关键链路（全本地 mock / tmp_path，不联网、不改系统）：
   1. RepairEngine.execute(): apply() 返回 FAILED 时不得走 verify()、必须记 fail
   2. repair_summary_lines(): aborted=True 时不得报“执行完成：成功 0 项”
-  3. tcp.reset_stack / adapter.reset_stack: 备份失败必须中止整轮，禁止 registry_missing 降级
+  3. 暂停的协议栈重置必须在创建备份会话前拒绝；独立受支持动作的 reg export 失败仍中止整轮
   4. RepairEngine.plan(): dns.restore_dhcp 传 servers=[] 不误杀；dns.set_public 仍拦截 []
   5. allow_probe=False 隐私边界：connectivity / dns_resolve / mtu / proxy 均不得发外网请求
   6. Settings.get_bool("false") / get_int("backup_keep") 与 BackupStore.prune(0) 边界
@@ -97,31 +97,57 @@ def test_repair_summary_lines_reports_aborted():
 
 
 @pytest.mark.parametrize("action_id", ["tcp.reset_stack", "adapter.reset_stack"])
-def test_reset_stack_backup_failure_aborts_without_apply(tmp_path, monkeypatch, action_id):
-    """reg export 失败时必须中止整轮修复，绝不允许降级成 registry_missing 后继续重置。"""
-    store = BackupStore(root=str(tmp_path / "bk"))
-
-    def _boom(*args, **kwargs):
-        raise RuntimeError("reg export 拒绝访问")
-
-    monkeypatch.setattr(store, "capture_registry", _boom)
-
+def test_reset_stack_paused_and_independent_registry_backup_failure_aborts_without_apply(tmp_path, monkeypatch, action_id):
+    """Paused stack never reaches backup; a supported HKCU export failure still blocks apply."""
     from unittest.mock import Mock
-    apply = Mock(side_effect=AssertionError("备份失败不得执行 apply"))
-    action_cls = type(REGISTRY.get(action_id))
-    monkeypatch.setattr(
-        action_cls,
-        "apply",
-        apply,
-    )
+    from core import i18n, platform_win as pw
+    from core.repair.proxy_actions import WININET_KEY_FULL
+    monkeypatch.setattr(pw, "computer_name", lambda: "SYNTHETIC")
+    monkeypatch.setattr(pw, "is_elevated", lambda: True)
+    native = Mock(side_effect=AssertionError("no native command"))
+    monkeypatch.setattr(pw, "run_cmd", native)
+    store = BackupStore(root=str(tmp_path / "bk"))
+    begin = Mock(wraps=store.begin)
+    monkeypatch.setattr(store, "begin", begin)
+    save = Mock(wraps=store.save)
+    monkeypatch.setattr(store, "save", save)
+    capture = Mock(side_effect=RuntimeError("synthetic reg export failure"))
+    monkeypatch.setattr(store, "capture_registry", capture)
+    stack_apply = Mock(side_effect=AssertionError("paused action cannot apply"))
+    proxy_apply = Mock(side_effect=AssertionError("backup failure cannot apply"))
+    monkeypatch.setattr(type(REGISTRY.get(action_id)), "apply", stack_apply)
+    monkeypatch.setattr(type(REGISTRY.get("proxy.reset")), "apply", proxy_apply)
 
     eng = RepairEngine(store=store, dry_run=False)
     rep = eng.execute(RepairPlan(action_ids=[action_id]), _FakeCtx())
+    assert rep.aborted is True and rep.abort_reason == i18n.t("repair.stack.paused")
+    assert not rep.session_id and rep.results == []
+    stack_apply.assert_not_called()
+    begin.assert_not_called()
+    save.assert_not_called()
+    capture.assert_not_called()
+    assert not list((tmp_path / "bk").glob("*/manifest.json"))
 
-    apply.assert_not_called()
-    assert rep.aborted is True
-    assert "备份失败" in rep.abort_reason
-    assert rep.results == []
+    # Exercise the real active proxy backup implementation under the same
+    # failed export, not a fake success or registry_missing fall-through.
+    rep = eng.execute(RepairPlan(action_ids=["proxy.reset"]), _FakeCtx())
+    begin.assert_called_once()
+    capture.assert_called_once()
+    assert capture.call_args.args[1] == WININET_KEY_FULL
+    assert capture.call_args.kwargs["key"] == "reg:wininet"
+    proxy_apply.assert_not_called()
+    stack_apply.assert_not_called()
+    assert rep.aborted is True and "备份失败" in rep.abort_reason
+    assert "synthetic reg export failure" in rep.abort_reason
+    assert rep.results == [] and rep.session_id
+    session = capture.call_args.args[0]
+    assert session.session_id == rep.session_id and session.path == rep.session_path
+    assert session.items == [] and Path(session.path).is_dir()
+    # begin() creates directories only; the failed export must not produce
+    # a manifest that would imply a captured registry snapshot.
+    assert not Path(session.manifest_path).exists()
+    save.assert_not_called()
+    native.assert_not_called()
 
 
 def test_plan_allows_restore_dhcp_with_empty_servers_and_keeps_set_public_guard(tmp_path):

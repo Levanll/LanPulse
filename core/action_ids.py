@@ -31,10 +31,8 @@ class ActionMeta:
     conflicts_with: tuple[str, ...] = ()
     #: 该动作需要重启才能完全生效。
     #:
-    #: 这个字段存在的理由：有些动作（重置协议栈）在重启前无法观测到效果，
-    #: 而且**回滚也只在重启前有效**——重启后协议栈已按新状态重建，
-    #: 再导回旧注册表并不能把已生效的协议栈状态"撤销"。
-    #: 界面必须把这条边界讲清楚，不能让用户以为它和其它动作一样可完全回滚。
+    #: 保留历史重置协议栈的待重启标记。当前完整重置及自动回滚已暂停；
+    #: 部分注册表备份在重启前后都不能证明恢复原状态。
     needs_restart: bool = False
 
 
@@ -96,11 +94,10 @@ ACTIONS: dict[str, ActionMeta] = {
     ),
     "tcp.reset_stack": ActionMeta(
         action_id="tcp.reset_stack",
-        title="重置 TCP/IP 协议栈",
+        title="重置 TCP/IP 协议栈（暂不可执行）",
         risk=RiskLevel.HIGH,
-        description="等价于 netsh int ip reset + winsock reset，用于修复协议栈损坏。"
-                    "必须重启才能生效。注意：回滚只在重启前有效——重启后协议栈已按新状态"
-                    "重建，再导回旧注册表无法撤销已经生效的协议栈状态。因此默认不勾选。",
+        description="暂停完整协议栈重置及自动回滚。旧备份仅含部分注册表参数，重启前后均不能证明恢复原状态；"
+                    "保留历史需重启标记与高级调用 ID，不自动推荐。",
         default_selected=False,
         needs_restart=True,
     ),
@@ -129,11 +126,10 @@ ACTIONS: dict[str, ActionMeta] = {
     ),
     "adapter.reset_stack": ActionMeta(
         action_id="adapter.reset_stack",
-        title="重置 Winsock 目录与 TCP/IP 协议栈",
+        title="重置 Winsock 目录与 TCP/IP 协议栈（暂不可执行）",
         risk=RiskLevel.HIGH,
-        description="netsh winsock reset 会清空第三方网络过滤驱动注册（部分安全软件需重装组件），"
-                    "必须重启才能生效。注意：回滚只在重启前有效，重启后已重建的 Winsock 目录"
-                    "无法通过导回旧注册表撤销。默认不勾选。",
+        description="暂停完整协议栈重置及自动回滚。旧备份仅含部分注册表参数，重启前后均不能证明恢复原状态；"
+                    "保留历史需重启标记与高级调用 ID，不自动推荐。",
         default_selected=False,
         needs_restart=True,
     ),

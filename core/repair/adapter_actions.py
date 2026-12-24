@@ -2,7 +2,7 @@
 
 两条动作都会短暂或显著影响网络，因此都排在执行顺序的后段：
     adapter.renew_dhcp  —— 可能暂时断网，验收仅涉及地址状态
-    adapter.reset_stack —— winsock + ip reset，需重启
+    adapter.reset_stack —— 历史需重启动作，当前完整重置与自动回滚暂停
 
 为什么要备份"看起来幂等"的 renew：renew 有可能拿到与原来不同的地址（路由器
 租约表被刷新、DHCP 服务器换了），用户的端口转发、共享打印、静态映射会全部
@@ -246,80 +246,30 @@ class AdapterRenewDhcpAction(BaseAction):
 # --------------------------------------------------------------------------- #
 @register_action("adapter.reset_stack")
 class AdapterResetStackAction(BaseAction):
-    """重置 Winsock 目录与 IP 协议栈。
-
-    与 tcp.reset_stack 的区别只在语义侧重：这条是"网卡侧连不上网"时的兜底，
-    实际命令相同，因此两者同时在计划里时由 plan() 剔除其一。
-    """
+    """Compatibility registration: full-stack reset and automatic restore paused."""
 
     action_id = "adapter.reset_stack"
 
+    def available(self, ctx: Any) -> tuple[bool, str]:
+        return False, t("repair.stack.paused")
+
     def preview(self, ctx: Any) -> ChangePreview:
-        return ChangePreview(
-            target="Winsock 目录与 IPv4 协议栈",
-            before="当前 Winsock LSP 注册与 IP 协议栈参数",
-            after="Winsock 目录重建、IP 协议栈参数复位；第三方 LSP 被移除，"
-                  "相关安全软件可能需重装网络组件",
-            note=f"{_RESTART_NOTE}；注册表会整份备份，重启前可用备份页回滚",
-        )
+        return ChangePreview(target=t("action.adapter.reset_stack.title"),
+                             before=t("repair.stack.record_only"),
+                             after=t("repair.stack.paused"),
+                             note=t("repair.stack.record_only"))
 
     def backup(self, store: Any, session: Any, ctx: Any) -> list[str]:
-        keys: list[str] = []
-        store.capture_registry(
-            session,
-            WINSOCK_PARAMS,
-            key="reg:winsock2",
-            label="WinSock2 参数注册表",
-        )
-        keys.append("reg:winsock2")
-        store.capture_registry(
-            session,
-            TCPIP_PARAMS,
-            key="reg:tcpip",
-            label="TCP/IP 参数注册表",
-        )
-        keys.append("reg:tcpip")
-        return keys
+        raise ValueError(t("repair.stack.paused"))
 
     def apply(self, ctx: Any) -> ActionResult:
-        result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
-                              started_at=pw.now())
-        result.detail.append(f"⚠ {_RESTART_NOTE}")
+        raise ValueError(t("repair.stack.paused"))
 
-        rc_winsock, out_winsock = pw.run_cmd(["netsh", "winsock", "reset"], timeout=60)
-        result.detail.append(f"netsh winsock reset -> 返回码 {rc_winsock}")
-        if out_winsock:
-            result.detail.extend(line for line in out_winsock.splitlines() if line.strip())
-
-        rc_ip, out_ip = pw.run_cmd(["netsh", "int", "ip", "reset"], timeout=60)
-        result.detail.append(f"netsh int ip reset -> 返回码 {rc_ip}")
-        if out_ip:
-            result.detail.extend(line for line in out_ip.splitlines() if line.strip())
-        result.finished_at = pw.now()
-
-        if rc_winsock != 0 or rc_ip != 0:
-            result.state = ActionState.FAILED
-            result.message = "网络组件重置未完全下发"
-            result.error = (
-                f"netsh winsock reset 返回码 {rc_winsock}：{out_winsock or '（无输出）'}\n"
-                f"netsh int ip reset 返回码 {rc_ip}：{out_ip or '（无输出）'}"
-            )
-            result.detail.append(f"⚠ {_RESTART_NOTE}")
-            return result
-
-        result.message = t("repair.stack.dispatched")
-        result.detail.append(t("repair.stack.pre_backup_only"))
-        return result
-
-    def verify(self, ctx: Any) -> tuple[bool | None, str]:
-        rc, out = pw.run_cmd(["netsh", "winsock", "show", "catalog"], timeout=30)
-        if rc != 0:
-            return False, f"重置后 `netsh winsock show catalog` 返回 {rc}：{out[:300]}"
-        return None, t("repair.stack.pending_detail")
+    def verify(self, ctx: Any) -> tuple[bool, str]:
+        return False, t("repair.stack.paused")
 
     def rollback(self, store: Any, session: Any, ctx: Any) -> ActionResult:
         from .rollback import rollback_items_of_kind
-
         return rollback_items_of_kind(store, session, ctx, kind="registry",
                                       action_id=self.action_id)
 

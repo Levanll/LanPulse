@@ -136,13 +136,16 @@ class TestResultRetranslation:
             i18n.set_language("zh")
             state = State()
             page = RepairPage(state)
-            for phrase in ("备份失败则不会执行任何修复", "已记录且支持回滚", "重启后不能完全撤销"):
+            assert page.pledge.text() == i18n.t("page.repair.pledge")
+            for phrase in ("支持的修复先完成所需备份", "必要备份失败则不执行修改",
+                           "完整协议栈重置及自动回滚暂不可用", "旧部分记录仅供核对"):
                 assert phrase in page.pledge.text()
             assert not page.btn_run.isEnabled() and not page.btn_dry.isEnabled()
             i18n.set_language("en")
             page.retranslate()
-            for phrase in ("If backup fails, no fixes are applied.", "supported settings recorded in the backup",
-                           "cannot be fully undone after a restart"):
+            assert page.pledge.text() == i18n.t("page.repair.pledge")
+            for phrase in ("Supported fixes require their backups first.", "If a necessary backup fails, no fixes are applied.",
+                           "Full-stack reset and automatic stack rollback are paused", "old partial records are for review only"):
                 assert phrase in page.pledge.text()
             assert not page.btn_run.isEnabled() and not page.btn_dry.isEnabled()
             i18n.set_language("zh")

@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（MTU 暂停持久写入） / 12 套区域剖面 / 9 个界面页面 / 2357 条双语文案 / 1172 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2364 条双语文案 / 1177 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1172 项）
+# 全量测试（1177 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1172 项
+├── tests/                     1177 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -246,8 +246,7 @@ checks（测量） → rootcause（解释） → repair（动作） → backup�
 
 ### 8. 「不可完全回滚」的动作必须把边界摆到界面上
 
-`tcp.reset_stack` / `adapter.reset_stack` 重启前无法观测效果，且**回滚只在重启前
-有效**（重启后协议栈已按新状态重建，导回旧注册表撤销不了）。
+`tcp.reset_stack` / `adapter.reset_stack` 当前完整重置及自动回滚暂停；历史部分注册表导出在重启前后均不能证明恢复原状态。仅保留旧记录供核对与历史待重启复测语义。
 
 这类边界写在代码注释里等于没写。`ActionMeta.needs_restart=True` 会让修复页显示
 红色警告。新增同类动作时必须设这个标志。
@@ -389,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1172 项 |
+| 单元 | `pytest tests -q` | 1177 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -812,7 +811,7 @@ document.elementFromPoint(cx, b.top + 15)   // 必须命中 IMG，不是 DIV.wra
 7. 若需重启才能生效，设 `needs_restart=True` 并在描述里写明回滚边界
 8. 同步 `localized_meta()`（它逐字段重建元数据，会丢新字段）
 
-#### 协议栈重置的待重启回执（仅两个既有 reset ID）
+#### 历史协议栈重置的待重启回执（#287；现在仅供历史解释）
 
 `tcp.reset_stack` 与 `adapter.reset_stack` 在两条原命令返回成功、原有 show
 读取命令返回成功后保留 `ActionState.APPLIED`，但 `verified=None`，仅表示已下发、
@@ -1015,3 +1014,7 @@ Windows 的应用/发现故障可能和特定配置文件及规则相关，而�
 ### 休眠后网络异常：网卡电源管理配置观察（#317）
 用户场景参考：[Microsoft Q&A 5900237](https://learn.microsoft.com/en-gb/answers/questions/5900237/internet-becomes-unstable-after-booting-from-sleep)、[4374974](https://learn.microsoft.com/en-us/answers/questions/4374974/windows-11-network-lan-and-wifi-gone-after-sleep)、[Intel AX201 讨论](https://community.intel.com/t5/Wireless/Wi-Fi-disconnects-in-Windows-11-Pro-when-the-Lenovo-ideapad-goes/m-p/1683982/highlight/true)，并非故障原因或流行程度证明。现有休眠前后比较仅含接口/Windows 连接状态与设备代码；新增独立按需观察，参考 [Microsoft 网卡电源管理类](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/netadaptercimprov/msft-netadapterpowermanagementsettingdata)、[Get-NetAdapterPowerManagement](https://learn.microsoft.com/powershell/module/netadapter/get-netadapterpowermanagement)、[新式待机网络电源管理](https://learn.microsoft.com/en-us/windows-hardware/design/device-experiences/networking-power-management-for-modern-standby-platforms) 和 [Windows 获取帮助/设备管理器指南](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/fix-wi-fi-connection-issues-in-windows)。仅明确点击时向本机固定 CIM 类请求三个属性，使用一个 5 秒限时 PowerShell 进程；最多向投影脚本传入 257 条返回记录（超过 256 条即拒绝全部计数），不保证提供程序内部枚举上限，权限/不支持/超时均不可用，不自动提权或回退。仅类型正确的 UInt32 配置值可解释；提供程序可能为每条记录返回三个属性，投影脚本仅在上级 AllowComputerToTurnOffDevice 明确为 Enabled 时才访问和解释已返回的子属性（SelectiveSuspend 0/1/2、DeviceSleepOnDisconnect 0/1/2/3，Inactive 独立）；其他已确认上级状态的子项按文档未定义，上级未确认时也不解释子项，均不发布原始值。类型/范围异常未确认，错误类记录无效。匿名聚合计数不是唯一网卡或 Wi-Fi/当前连接；不显示/持久化名称、标识或原始输出。仅观察检测时返回的设置，不证明实际电源状态、是否休眠、断网原因或提供程序兼容性；不因结果建议关闭电源管理，不更改设置、评分、自动建议、历史、现有休眠比较或探测。场景页休眠比较旁独立读取、停止丢弃、详情及清除，复用单任务所有权和关窗保护。新增 7 个测试、21 个双语键，覆盖严格计数/JSON、合成 CIM 投影及完整命令影子（无真实提供程序调用）、进程错误/超时、双语详情、任务拒绝/取消/陈旧所有者、实际最小窗口布局及关闭，不代表真实网卡或复现实际休眠故障。 #317 V2/V3 实际正式 CI 各有 1 个界面几何失败（51615794493/job159539041462：完整角点定位；51616710563/job159542130737：实际高度 32 不足所需 58）；V3 纠正测试滚动定位，V4 对新面板的两处标签复用实际宽度的测量式换行高度，不改其他面板。V4 正式 Windows PR CI（51617514214/job159544851129，74.43 秒）及合并主分支 CI（51618032580/job159546589925，76.04 秒）均通过 1172 passed + 192 subtests、零跳过、各 2357 个双语键及所有门禁；一致性报告 8/15 为历史闭环工具覆盖，不是实际系统修改验证。版本发布门禁仍须独立确认。
 
+
+
+### 完整 TCP/IP / Winsock 重置及自动回滚暂停（候选，待正式 CI）
+实际用户场景：[Microsoft WSL #12353](https://github.com/microsoft/WSL/issues/12353)、[Amnezia #3277](https://github.com/amnezia-vpn/amnezia-client/issues/3277)、[DefGuard #824](https://github.com/DefGuard/client/discussions/824) 报告通用重置对具体网络故障未必有效，并非故障成因或流行程度证明。Microsoft [TCP/IP 重置](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/reset-tcp-ip-net-shell) 文档涉及 Tcpip 与 DHCP 参数，示例还含 NetBT、新增和删除状态；[Winsock 重置](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-winsock) 会移除自定义 LSP；[reg import](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/reg-import) 复制导出的注册表项，不等于恢复完整前态。旧两条动作仅导出 Tcpip/WinSock2 参数，不足以证明重启前或后恢复完整协议栈。本次保留原 ID、风险、历史待重启标记与回执解释，停止两条完整重置、自动备份、校验调用及自动回滚；显式高级条目保持可见但不可勾选，修复页说明暂停原因，旧建议不进入当前计划、直接构造旧计划在建会话前中止。手工备份省略两项不完整协议栈导出并明确记载，其他独立配置仍按原流程备份。旧/新型匹配记录按键、动作归属及预期 hive 元数据识别，仅供本机核对，自动恢复跳过且 verified=False；同时保守识别 ControlSetNNN、长 hive 名、HKLM:、Registry::HKEY_LOCAL_MACHINE 及 Registry\Machine 有限前缀、祖先/子路径与 DHCP/NetBT 等竞争范围，不因其它备份类型标签绕开，冲突/畸形记录失败且 verified=False；不读取或导入旧文件，不新建或执行任何原生命令，仅供核对的全量及单项会话无需采集提权状态。仅含 MTU/协议栈核对项的会话不能自动恢复，混合会话仍可独立尝试其余支持项且不得标为全部恢复；已有历史还原标记在列表与详情明确标注为历史记录及未验证原状态，保持原时间戳，不作为恢复成功证明。保留历史 #287 待重启语义并转为合成回执回归，不再执行暂停动作；新增 5 个测试及 7 个双语键，覆盖直接入口/伪造计划、旧回执、全量与单项回滚、竞争元数据、手工备份省略、无关建议与 UI 混合确认。未进行真实重置、导入、恢复或重启，不证明互联网恢复。当前公共 README/Pages 对应仍已发布的 v1.7.49，须在 v1.7.50 独立发布元数据中同步两条动作表、登记计数的可用性限定、重启前回滚历史保证的移除及中英文 Pages/README 概览、FAQ 和说明；不提前部署未发布行为。
