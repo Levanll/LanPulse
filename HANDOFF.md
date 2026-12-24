@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2270 条双语文案 / 1122 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个可回滚修复动作 / 12 套区域剖面 / 9 个界面页面 / 2296 条双语文案 / 1127 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1122 项）
+# 全量测试（1127 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -174,11 +174,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 2270 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 2296 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1122 项
+├── tests/                     1127 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -290,7 +290,7 @@ checks（测量） → rootcause（解释） → repair（动作） → backup�
 | 15 个修复动作 | 已实现，**8 个**做过真实闭环 |
 | 备份回滚 | 已实现，含 ADS 路径修复 |
 | 跨区域自适应 | 12 套剖面，设置页显示识别依据 |
-| 中英双语 | 2270 条，key 集合完全一致 |
+| 中英双语 | 2296 条，key 集合完全一致 |
 | 报告导出 | HTML / JSON / TXT |
 | CI + Release 工作流 | 四道门禁已强制，失败即阻断发布 |
 | GitHub 发布 | v1.1.0 / v1.2.0 / v1.2.1 / v1.2.2 / v1.3.0 / v1.3.1 / v1.3.2 均已发布 |
@@ -389,7 +389,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1122 项 |
+| 单元 | `pytest tests -q` | 1127 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -984,3 +984,6 @@ ProxySettingsPerUser，KEY_QUERY_VALUE 单值读取，仅严格 REG_DWORD/int �
 
 ### SMB 访客登录拒绝的手动事件指引及窄窗换行（#297）
 现有双语 `smb_policy.hint` 补充手动事件查看器路径（应用程序和服务日志 > Microsoft > Windows > SMBClient > Security）及事件 31017。仅表示记录了访客登录被拒，须核对故障时间及目标；0x80070035 或事件编号本身不能认定本次共享访问失败原因，日志缺失、无法读取或无关均不能排除。优先使用身份验证 SMB2/3 和支持签名的服务器，受管理环境咨询 IT/管理员，不启用不安全访客或 SMB1、不关闭签名、加密、防火墙。LanPulse 不读该日志；既有本机 SMB 签名/访客配置读取、所有权、取消、诊断/评分/修复不变，无新增事件查询、共享连接、主动探测、写入或持久化。V1 正式 Windows PR CI（51547330632）发现最小窗口中文标签在实际宽520时高度88不足所需133；V2 缩短双语文字，并仅对该纯文本标签使用归属自身的单次 Qt 定时器，按实际宽度计算所需最小换行高度，响应文字、宽度、显示、字体和样式变化，不硬编码高度或改全局布局。严格验证两语空闲及状态生命周期、模拟读取/取消、最小窗口、宽度/字体往返、完整上下边缘可见、真实所需高度和人为滚动溢出，不降低旧断言。#297 V2 正式 Windows PR CI（51548419773）通过 1122 passed + 192 subtests、双语各 2270 个键（统计均不变）；未读取真实 SMB 事件或提供程序、联网或修改设置，不声称各 Windows 提供程序兼容性或实际故障已确认。发布前仍须通过合并主分支及版本发布门禁。依据：[SMB 共享访问排查](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/access-denied-access-smb-file-share)、[访客登录审计](https://learn.microsoft.com/en-us/windows-server/storage/file-server/enable-insecure-guest-logons-smb2-and-smb3#audit-insecure-guest-logons)、[SMB 签名](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing)。
+
+### 本机单一 TCP 端口监听范围观察（#299 候选）
+针对本机 Windows 服务通过 localhost 可访问但其他设备无法访问的排查，只在用户主动输入单个规范 ASCII 十进制端口（1–65535、无前导零/空格/范围）并启动后，一次固定本机 Get-CimInstance 查询 MSFT_NetTCPConnection（root/StandardCimv2，LocalPort 等于输入、State=2 即 Listen，5 秒时限），只检查 LocalAddress/LocalPort/State。前 128 个匹配记录加超限哨兵，超过上限仅返回超限状态，不显示部分计数；真实 CIM 类型、类/命名空间、UInt16 端口及 UInt8 状态不符则整体无法确认。仅按严格地址字面和类型统计 IPv4/IPv6 通配、回环、特定地址形式及未确认记录，不显示地址、进程身份、远端目标或原始输出；映射、带作用域、组播、非规范或不支持的形式未确认。成功空记录与失败、格式错误、超限区别展示；计数是记录而非唯一套接字或进程、零记录不证明端口空闲或服务不存在、IPv6 通配不证明支持 IPv4。结果仅是一次本机 Windows 记录快照，不证明应用响应、服务身份、防火墙放行、实际可达性、WSL/容器/NAT/转发或其他环境。核对预期应用文档与使用权限，受管理电脑咨询 IT/管理员，不仅凭本结果扩大绑定范围、开放端口或降低防护。无主动连接、扫描、DNS、进程查询、配置修改、自动评分、修复、报告或持久化；Windows 命令审计可能记录输入的端口。显式读取、取消/丢弃、清除、独立只读详情及输入变更失效（含 A→B→A），保持单槽直到回调；双语纯文本标签按实际宽度计算最小换行高度。新增 5 个静态主用例、26 个双语键，合成 CIM 投影及精确 shadow wrapper 验证、严格 JSON、真实 Qt 粘贴/取消/弹窗失效、最小窗口/滚动/字体/各状态显示测试；没有实际 Windows 提供程序读取、网络连接或系统修改，不声称提供程序兼容性或故障已确认。#299 V4 正式 Windows PR CI（51555377193，草稿头 2241b2e2）pytest 实际 1127 passed + 192 subtests、零跳过，用时 60.86 秒；双语各 2296 个键的一致性检查通过，整次 CI 仍因第 10 节 HANDOFF 旧测试数 1122 与实际 1127 不一致而未通过。此候选仅校正文档现行计数及验证范围，尚须通过完整正式 PR CI、合并主分支和版本发布门禁。依据：[微软 TCP/IP 排查](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/troubleshoot-tcp-ip-communication-guidance)、[CIM 类及状态](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/nettcpipprov/msft-nettcpconnection)、[Get-CimInstance](https://learn.microsoft.com/en-us/powershell/module/cimcmdlets/get-ciminstance?view=powershell-5.1)、[TCPView](https://learn.microsoft.com/en-us/sysinternals/downloads/tcpview)、[双栈套接字](https://learn.microsoft.com/en-us/windows/win32/winsock/dual-stack-sockets)、[WSL 网络](https://learn.microsoft.com/en-us/windows/wsl/networking)。

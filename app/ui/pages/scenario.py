@@ -45,6 +45,7 @@ from core.doh_correlation import DohSnapshot, valid_result as valid_doh_snapshot
 from core.firewall_profile_hint import FirewallPolicySnapshot, valid_result as valid_firewall_snapshot, display_lines as firewall_lines, status_key as firewall_status_key
 from app.ui.theme import T, ui_font
 from app.ui.widgets import Panel
+from app.ui.pages.local_tcp_listener import LocalListenerPanel
 
 
 class _SmbHintLabel(QLabel):
@@ -855,6 +856,10 @@ class ScenarioPage(QWidget):
         lay.addWidget(smb, 0, Qt.AlignmentFlag.AlignLeft)
         self._fit_bounded_panels()
 
+        self.local_listener = LocalListenerPanel()
+        lay.addWidget(self.local_listener, 0, Qt.AlignmentFlag.AlignLeft)
+        self._fit_bounded_panels()
+
         discovery = Panel()
         self.discovery_services_hint = QLabel("")
         self.discovery_services_hint.setWordWrap(True)
@@ -1195,6 +1200,8 @@ class ScenarioPage(QWidget):
         self._resume_panel.setMaximumWidth(width)
         if hasattr(self, "_smb_panel"):
             self._smb_panel.setMaximumWidth(width)
+        if hasattr(self, "local_listener"):
+            self.local_listener.setMaximumWidth(width)
         if hasattr(self, "_discovery_panel"):
             self._discovery_panel.setMaximumWidth(width)
         if hasattr(self, "_binding_panel"):
@@ -2204,6 +2211,7 @@ class ScenarioPage(QWidget):
         self.btn_smb_details.setText(t("smb_policy.details"))
         self.btn_smb_clear.setText(t("smb_policy.clear"))
         self._render_smb_policy()
+        self.local_listener.retranslate()
         self.discovery_services_hint.setText(t("discovery_services.hint"))
         self.btn_discovery_services.setText(t("discovery_services.read"))
         self.btn_discovery_stop.setText(t("discovery_services.stop"))
