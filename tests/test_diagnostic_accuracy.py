@@ -570,8 +570,10 @@ def test_dns_ipv4_scope_preserves_mixed_public_and_flagged_sample(monkeypatch):
                                     [["1.1.1.1"], ["9.9.9.9"]]) == "different"
             assert hijack._classify(["0.0.0.0"],
                                     [["1.1.1.1"], ["9.9.9.9"]]) == "suspicious"
-            cause = next(c for c in analyze([result("dns_hijack", Severity.WARN)]).root_causes
-                         if c.rule_id == "dns_hijack")
+            separate_analysis = analyze([result("dns_hijack", Severity.WARN), result("hosts")])
+            cause = next(c for c in separate_analysis.root_causes if c.rule_id == "dns_hijack")
+            assert separate_analysis.explained == {"dns_hijack"}
+            assert cause.check_ids == ["dns_hijack"] and cause.action_ids == []
             assert cause.impact_key == "rootcause.dns_hijack.impact"
             assert "IPv4" in t(cause.impact_key)
     finally:
@@ -626,15 +628,15 @@ def test_dns_ipv4_method_legacy_and_new_roundtrip_render(monkeypatch):
                 assert tr_metric_value(metric) == expected_value
                 html = _metrics_html([metric])
                 txt = _build_text(DiagnosticReport(results=[restored]), historical=True)
-                assert t(name) in html and expected_value in html
+                assert f'<th scope="row">{t(name)}</th>' in html and expected_value in html
                 assert t(name) in txt and expected_value in txt
                 if name == "metric.resolve_via":
-                    assert t("metric.resolve_methods") not in html
+                    assert f'<th scope="row">{t("metric.resolve_methods")}</th>' not in html
                     assert t("check.dns_resolve.method_mixed") not in html
                 else:
                     assert tr_metric(metric)[1] == t(note)
                     assert t(note) in html and t(note) in txt
-                    assert t("metric.resolve_via") not in html
+                    assert f'<th scope="row">{t("metric.resolve_via")}</th>' not in html
                 # Never treat unrelated dynamic values as translation keys.
                 literal = Metric("metric.probe_domains", "value.dnsapi")
                 assert tr_metric_value(literal) == "value.dnsapi"
