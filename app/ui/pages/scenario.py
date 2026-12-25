@@ -52,6 +52,7 @@ from app.ui.widgets import Panel
 from app.ui.pages.local_tcp_listener import LocalListenerPanel
 from app.ui.pages.local_udp_endpoint import LocalUdpEndpointPanel
 from app.ui.pages.port_bind_guide import PortBindGuidePanel
+from app.ui.pages.wifi_manual_guide import WifiManualGuideButton
 
 
 class _SmbHintLabel(QLabel):
@@ -464,6 +465,8 @@ class ScenarioPage(QWidget):
         self.wifi_availability_result.setWordWrap(True)
         self.wifi_availability_result.setTextFormat(Qt.TextFormat.PlainText)
         history.body.addWidget(self.wifi_availability_result)
+        self.wifi_manual_guide = WifiManualGuideButton()
+        history.body.addWidget(self.wifi_manual_guide, 0, Qt.AlignmentFlag.AlignLeft)
         self.net_device_codes_hint = QLabel("")
         self.net_device_codes_hint.setWordWrap(True)
         history.body.addWidget(self.net_device_codes_hint)
@@ -2805,6 +2808,7 @@ class ScenarioPage(QWidget):
         self.wifi_availability_hint.setText(t("wifi_availability.hint"))
         self.btn_wifi_availability.setText(t("wifi_availability.button"))
         self._render_wifi_availability()
+        self.wifi_manual_guide.retranslate()
         self.net_device_codes_hint.setText(t("net_device_codes.hint"))
         self.btn_net_device_codes.setText(t("net_device_codes.button"))
         self._render_net_device_codes()

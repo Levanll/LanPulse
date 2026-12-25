@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2547 条双语文案 / 1240 项测试（正式 Windows PR CI 与合并主分支 CI 均已通过；未执行手动参考命令）。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2568 条双语文案 / 1243 项测试（当前源候选预计；正式 Windows CI 未运行。上一已验证基线 1240 主用例、192 子测试、2547 双语键）。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1240 个静态主用例；以实际结果为准）
+# 全量测试（1243 个静态主用例；以实际结果为准）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -174,11 +174,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 2547 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 2568 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1240 项（静态主用例数量）
+├── tests/                     1243 项（静态主用例数量）
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1240 项（已通过正式 CI） |
+| 单元 | `pytest tests -q` | 1243 项（当前源候选预计，待正式 CI） |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1152,3 +1152,9 @@ V2 仅把弹窗八组较长指引拆成更短独立纯文本双语标签，保�
 
 
 
+
+### 2026-12-26 Wi-Fi 网络不可见手动指引（源候选）
+
+当前候选从 v1.7.63 精确发布主分支 608c84b269540e68f7f9141b2a9429306220b99f 增加独立手动静态指引入口，不把网卡可见、WlanSvc、历史记录或飞行模式判定为无线电状态或根因。指南分别提示查看设备厂商无线开关说明、Windows Wi-Fi 控件与飞行模式（Windows 可能保留先前 Wi-Fi 偏好）、在方便时查看另一设备的预期网络列表、核对频段支持，受管理或控件不可用时咨询管理员；不要求切换、连接陌生网络、修改驱动/路由器/策略或重置。双语纯文本、显式手动打开、键盘/关闭与重开、无任何系统读取、扫描、命令、设置更改、输出、诊断、动作、报告或评分；保持原 Wi-Fi 可用性及历史功能独立。
+
+原生 WLAN ABI 独立 QA 首次 run 51808509702/job160167839773 在固定 SDK 与编译器文件路径及摘要记录后超时取消，未有编译、实际 include、COFF 或清理证据，不据此声称原生兼容性；本候选完全无原生新调用。历史正式 Windows PR 与主 CI 1240 passed + 192 subtests、各 2547 双语键。新增 3 个静态主用例及各 21 双语键，当前候选预期 1243 主用例、192 子测试、各 2568 双语键；尚未执行，待正式 CI 的实际入口、独立自然 HFW、双语正常/放大字体及完整两角滚动、键盘/忙碌状态/报告与 TCP/UDP 不变证据。参考 [Windows Wi-Fi 排查](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/fix-wi-fi-connection-issues-in-windows)、[Windows 飞行模式设置](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/essential-network-settings-and-tasks-in-windows)、[Wi-Fi 管理策略](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-wifi)。
