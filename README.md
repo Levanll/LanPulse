@@ -45,8 +45,8 @@ LanPulse 是一款 Windows 上的网络诊断与修复工具：打开就自动�
 
 | 产物 | 适用 |
 |---|---|
-| `LanPulse-1.7.64-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
-| `LanPulse-1.7.64-win64-portable.zip` | 绿色版，解压即用，无需安装 |
+| `LanPulse-1.7.65-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
+| `LanPulse-1.7.65-win64-portable.zip` | 绿色版，解压即用，无需安装 |
 
 安装或解压前，从**同一版本的官方 Release** 下载 `SHA256SUMS.txt`。在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath ".\文件名"`（把文件名替换为实际下载的 EXE 或 ZIP 名称），对照校验文件中同名条目。校验缺失或不匹配就不要使用。
 
@@ -161,6 +161,8 @@ Wi-Fi 选项消失时，可在场景页主动读取 WLAN 自动配置服务、�
 Wi-Fi 消失且 WLAN 自动配置仍运行时，可另外主动检查 Windows 报告的当前存在的 Net 设备安装类问题码计数，包括 0/10/22/28/43、其他非零及未知。这不限 Wi-Fi，不识别具体设备；缺驱动设备可能位于“其他设备”。不联网、不调整驱动或启禁设备、不保存或导出结果。参考[微软设备管理器错误代码说明](https://support.microsoft.com/en-us/windows/hardware/drivers/error-codes-in-device-manager-in-windows)。
 
 已知 NAS、打印机等私有 IPv4 设备不可访问时，可主动查看 Windows 针对单个规范 RFC1918 地址报告的接口索引、路由前缀长度和下一跳类别。仅读取本机路由选择，不发起 Ping、TCP 或 DNS 测试，不修改路由，不将输入结果保存至 LanPulse 报告或日志；Windows 命令审计可能记录输入。私有地址可能经 VPN 转发，读取结果不代表设备或服务可达、物理直连或后续流量实际路径。参考[微软 Find-NetRoute 文档](https://learn.microsoft.com/en-us/powershell/module/nettcpip/find-netroute)。
+
+针对 VPN 已连接但多接口路径不符合预期，可在场景页独立显式选择 IPv4/IPv6 与当前接口索引，读取 Windows ActiveStore 默认 compartment 请求范围内的报告值：忽略默认路由、自动接口跃点数、接口跃点数。索引可能改变；各字段独立未确认，单条匹配与无、多条或失败分开。只读时点配置，不查询路由、不预测实际流量路径，也不证明已保存配置、VPN 泄漏、策略或网络可达。不修改设置、不联网、不保存至 LanPulse 报告/日志/导出（Windows 命令审计可能记录输入），受管理环境咨询管理员。参考[微软 Get-NetIPInterface 文档](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netipinterface)。
 
 若仅想排查 HOSTS 中是否存在指定主机名，可在 HOSTS 页精确查找上次成功加载的已保存快照。支持 ASCII 主机名（含 Punycode 和单标签局域网主机名），显示匹配行号、地址类别和总数，不显示其他别名或具体 IP，不联网、不自动修改文件、设置或评分。不匹配不代表实际解析或连通正常；可能变化时先重新加载，未保存编辑不参与。批量清理与表格使用同一检测口径，但仅允许符合更严格条件的单域名整行；遇到候选行含其他别名、注释或格式不明确时拒绝整个操作。清理只从 HOSTS 页核对快照后单独确认，不在一键修复中批量选中；确认快照、完整备份与当前字节不一致均拒绝写入，执行后核对预期字节；这些校验只反映检查时的状态，不是原子比较替换，无法排除并发修改。
 
