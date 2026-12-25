@@ -824,11 +824,16 @@ class ScenarioPage(QWidget):
         self.btn_ip_states.setAutoDefault(False)
         self.btn_ip_states.clicked.connect(self.ip_states_requested.emit)
         ip_states.body.addWidget(self.btn_ip_states)
-        self.ip_states_result = QLabel("")
-        self.ip_states_result.setWordWrap(True)
-        self.ip_states_result.setTextFormat(Qt.TextFormat.PlainText)
+        # Reuse the existing natural-height measurement, without changing WLAN.
+        self.ip_states_result = _WlanHistoryResultLabel()
+        self.ip_states_result.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        self.ip_states_result.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        ip_policy = QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        ip_policy.setHeightForWidth(True)
+        self.ip_states_result.setSizePolicy(ip_policy)
         ip_states.body.addWidget(self.ip_states_result)
-        lay.addWidget(ip_states)
+        self._ip_states_panel = ip_states
+        lay.addWidget(ip_states, 0, Qt.AlignmentFlag.AlignLeft)
 
         bindings = Panel()
         self.protocol_bindings_hint = QLabel("")
@@ -1378,6 +1383,8 @@ class ScenarioPage(QWidget):
             self.route_preferences.setMaximumWidth(width)
         if hasattr(self, "dns_registration"):
             self.dns_registration.setMaximumWidth(width)
+        if hasattr(self, "_ip_states_panel"):
+            self._ip_states_panel.setMaximumWidth(width)
         if hasattr(self, "port_bind_guide"):
             self.port_bind_guide.setMaximumWidth(width)
         if hasattr(self, "_discovery_panel"):
