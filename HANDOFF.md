@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2519 条双语文案 / 1236 项测试（当前源代码静态计数；本次候选尚待正式 CI）。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2519 条双语文案 / 1236 项测试（正式 Windows PR CI 与合并主分支 CI 均已通过；未执行真实 UDP 提供程序）。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（当前源代码静态计数预计 1236 项；以实际结果为准）
+# 全量测试（1236 个静态主用例；以实际结果为准）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1236 项（静态主用例预计数量）
+├── tests/                     1236 项（静态主用例数量）
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1236 项（静态计数；本次候选尚未实测） |
+| 单元 | `pytest tests -q` | 1236 项（已通过正式 CI） |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1124,11 +1124,13 @@ V2 源审补充：开始读取期间界面渲染可能同步触发其他任务�
 
 #345 V2 第一次正式 Windows PR CI（51792151379/job160115761302，75.37 秒）与合并主分支 CI（51792473521/job160116834646，112.71 秒）均通过 1228 passed + 192 subtests、零跳过、178 warnings、各 2493 个双语键、历史覆盖 8/15 及全部门禁。实际 PR 合成提交 b300935254f4cd9cacbd8d38b367381efbb2aec0，精确主分支 0114e727ac6de946401ce2a92e8bcca7d196facd。V1 为源审阶段未推送，V2 包含任务重入及严格协议修正。实际 PowerShell 合成 CIM、纯注入委托、双语离屏真实窗口与滚动、报告三格式一致通过，未执行生产模块限定提供程序读取，不证明实际配置、路径、持久覆盖、恢复或提供程序兼容性。v1.7.61 正式发布、资产和 Pages 部署仍需独立验证。
 
-## 后续工程：本机 UDP 端点独立显式只读观测（源审候选，尚待正式 CI）
+## 后续工程：本机 UDP 端点独立显式只读观测（#347 已合并）
 
 公开 [NetBird #5488](https://github.com/netbirdio/netbird/issues/5488)、[FlyEnv #438](https://github.com/flyenv/flyenv/issues/438)、[WSL #10842](https://github.com/microsoft/WSL/issues/10842) 均为其他项目的网络或端口使用排查个案，不证明 LanPulse 故障、发生频率、端口归属或某项设置是原因。依据 [Microsoft MSFT_NetUDPEndpoint](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/nettcpipprov/msft-netudpendpoint)、[Get-NetUDPEndpoint](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netudpendpoint) 及 [TCPView](https://learn.microsoft.com/en-us/sysinternals/downloads/tcpview) 的协议区分，新增场景页相邻独立 UDP 面板，TCP 查询及既有输入、所有权、源码与测试不变。
 
 仅主动输入一个规范 ASCII 十进制端口（1–65535，无前导零、空格或范围）并主动点击读取后，固定本机模块限定 `CimCmdlets\Get-CimInstance` 查询 root/StandardCimv2 中的 MSFT_NetUDPEndpoint，LocalPort 等于输入，明确请求且只访问 LocalAddress/LocalPort 和 CIM 类型、类及命名空间。UInt16 与实际盒装类型及端口必须精确相符，地址属性必须为 CIM String 及实际字符串；错行或缺失/错误类型整体未确认。客户端等待 5 秒，最多接受 128 条返回记录并使用第 129 条作为超限哨兵；不保证提供程序自身工作时限或枚举上限。严格地址形式仅聚合 IPv4/IPv6 通配、回环、其他报告地址形式及未确认七组匿名计数；映射、兼容、带作用域、组播及非法形式未确认，不输出实际地址、进程身份、额外 CIM 属性或异常原文。严格闭合 JSON，零记录不同于不可用、超限或畸形；记录数不是唯一套接字/进程数，不去重。仅当前 Windows UDP 返回记录，不证明 TCP Listen、端口可用、绑定成功、套接字共享、服务身份、应用响应、接口/路由、防火墙、网络可达、WSL/容器/NAT 或转发条件；不据此开放端口或降低保护。无主动绑定、连接、发包、提权、回退、重试、配置修改、评分、动作、报告、历史、保存或上传，Windows 命令审计可能记录端口。
 
-UDP 与原 TCP 保持独立端口/结果/详情；共享运行槽仅由明确所有权占用，开始渲染后重新核实界面及工作器/待处理任务/关闭状态/端口有效性，丢弃失效所有权，不覆盖同步重入新任务。A→B→A 输入失效、详情立即关闭、停止保留槽直到回调。新增 8 个静态主用例及两语言各 26 个键：计划通过纯 Python 严格协议和封装、Windows PowerShell 仅语法/AST 及合成 CIM 纯注入委托、真实离屏 Qt 键盘/粘贴/关闭/重入/自然与溢出滚动/实际放大字体及独立 QLabel HFW、TCP 独立性、报告 JSON/HTML/TXT 相同来验证。当前仅源代码候选，未运行本次测试、Windows 真实提供程序、网络或系统操作。v1.7.61 已正式发布且发布产物与 Pages 已独立核实；历史正式 CI 实际为 1228 passed + 192 subtests、各 2493 个双语键（见上文）。本次静态主用例预计 1236、子测试预期保持 192、各 2519 个双语键，均须本次正式 Windows CI 验证；不声明已通过、提供程序兼容或真实 UDP 端口状态。
+UDP 与原 TCP 保持独立端口/结果/详情；共享运行槽仅由明确所有权占用，开始渲染后重新核实界面及工作器/待处理任务/关闭状态/端口有效性，丢弃失效所有权，不覆盖同步重入新任务。A→B→A 输入失效、详情立即关闭、停止保留槽直到回调。新增 8 个静态主用例及两语言各 26 个键：计划通过纯 Python 严格协议和封装、Windows PowerShell 仅语法/AST 及合成 CIM 纯注入委托、真实离屏 Qt 键盘/粘贴/关闭/重入/自然与溢出滚动/实际放大字体及独立 QLabel HFW、TCP 独立性、报告 JSON/HTML/TXT 相同来验证。本次正式 Windows PR CI 与合并主分支 CI 已通过见下文；未运行 Windows 真实提供程序、网络或系统操作。v1.7.61 已正式发布且发布产物与 Pages 已独立核实；历史正式 CI 实际为 1228 passed + 192 subtests、各 2493 个双语键（见上文）。本次静态主用例 1236、子测试 192、各 2519 个双语键已由正式 CI 验证；不声明提供程序兼容或真实 UDP 端口状态。
+
+#347 V1 第一次正式 Windows PR CI（51796741288/job160130390986，112.05 秒）与合并主分支 CI（51797200655/job160131854526，128.84 秒）均通过 1236 passed + 192 subtests、零跳过、187 warnings、各 2519 个双语键、历史覆盖 8/15 及全部门禁。实际 PR 合成提交 90c170c26b539ef721451bc706648cc26ad3e771，精确主分支 7d660ab63aa9dbad5a37e8f94ed0ed2842136578，二者树 afe24020275937766b829571dee77c561d86cfde。合成 CIM、实际 PowerShell 纯注入委托及语法/AST、双语离屏真实 Qt 几何/重入/取消/端口失效、TCP 独立性及报告 JSON/HTML/TXT 相同回归通过；未执行生产模块限定提供程序、真实 UDP 查询、网络或系统操作，不证明真实端口状态、实际绑定、提供程序兼容性或连通性。v1.7.62 正式发布、资产与 Pages 部署仍须独立验证。
 
