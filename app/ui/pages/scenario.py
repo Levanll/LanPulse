@@ -51,6 +51,7 @@ from app.ui.theme import T, ui_font
 from app.ui.widgets import Panel
 from app.ui.pages.local_tcp_listener import LocalListenerPanel
 from app.ui.pages.local_udp_endpoint import LocalUdpEndpointPanel
+from app.ui.pages.port_bind_guide import PortBindGuidePanel
 
 
 class _SmbHintLabel(QLabel):
@@ -1016,6 +1017,8 @@ class ScenarioPage(QWidget):
         lay.addWidget(self.local_listener, 0, Qt.AlignmentFlag.AlignLeft)
         self.local_udp = LocalUdpEndpointPanel()
         lay.addWidget(self.local_udp, 0, Qt.AlignmentFlag.AlignLeft)
+        self.port_bind_guide = PortBindGuidePanel()
+        lay.addWidget(self.port_bind_guide, 0, Qt.AlignmentFlag.AlignLeft)
         self._fit_bounded_panels()
 
         discovery = Panel()
@@ -1362,6 +1365,8 @@ class ScenarioPage(QWidget):
             self.local_listener.setMaximumWidth(width)
         if hasattr(self, "local_udp"):
             self.local_udp.setMaximumWidth(width)
+        if hasattr(self, "port_bind_guide"):
+            self.port_bind_guide.setMaximumWidth(width)
         if hasattr(self, "_discovery_panel"):
             self._discovery_panel.setMaximumWidth(width)
         if hasattr(self, "_binding_panel"):
@@ -2682,6 +2687,7 @@ class ScenarioPage(QWidget):
         self._render_smb_policy()
         self.local_listener.retranslate()
         self.local_udp.retranslate()
+        self.port_bind_guide.retranslate()
         self.discovery_services_hint.setText(t("discovery_services.hint"))
         self.btn_discovery_services.setText(t("discovery_services.read"))
         self.btn_discovery_stop.setText(t("discovery_services.stop"))
