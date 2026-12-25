@@ -21,7 +21,7 @@
 
 ## Understand it in 10 seconds
 
-LanPulse is a Windows network diagnostic and repair tool. It scans your machine the moment you open it, runs 14 checks, and hands you a 0-100 health score with a one-line verdict. It lists relevant repair suggestions backed by the recorded evidence. Of 15 registered actions, persistent MTU writes, both full stack resets and both WinINET proxy changes, including their automatic restoration, are paused. **Supported system changes require confirmation and a backup before execution**.
+LanPulse is a Windows network diagnostic and repair tool. It scans your machine the moment you open it, runs 14 checks, and hands you a 0-100 health score with a one-line verdict. It lists relevant repair suggestions backed by the recorded evidence. Of 15 registered actions, persistent MTU writes, both full stack resets, both WinINET proxy changes and the NetBIOS write, including their automatic restoration, are paused. **Supported system changes require confirmation and a backup before execution**.
 
 Three things separate it from the usual "one-click fix my network" utilities: **it knows where on Earth it is running** (twelve built-in profiles — mainland China, Hong Kong, Macau, Taiwan, Japan, Korea, Singapore, India, Australia, North America, Europe and a catch-all — so it never judges a European connection by whether `baidu.com` resolves), **configuration backups stay local** (restoration may be attempted from supported records; older `.reg` files are for review only and are not automatically imported), and **no telemetry** (no telemetry, no accounts, no cloud; the only optional outbound request is a version-file check, off by default).
 
@@ -30,7 +30,7 @@ Three things separate it from the usual "one-click fix my network" utilities: **
 | | Feature | What it actually is | Why it matters |
 |---|---|---|---|
 | 🌍 | **Region-aware by default** | Twelve profiles — mainland China, Hong Kong, Macau, Taiwan, Japan, Korea, Singapore, India, Australia, North America, Europe and a catch-all — that swap probe domains, ICMP/TCP targets, MTU probe address, recommended DNS presets, and the latency grading thresholds. Auto-detected (latency anchors → timezone → system locale), and pinnable by hand | The classic failure mode of network tools is measuring the whole world with a local ruler. Using `223.5.5.5` as a baseline and `www.baidu.com` as a resolve sample in Frankfurt will report a healthy connection as broken |
-| 🛡️ | **Back up before touching anything** | Actions that execute go through a single backup layer. A backup records the available state needed for restoration (including mode flags like `was_dhcp`), not a diff. The MTU active-only record does not establish the original persistent policy; it, incomplete older stack snapshots and older whole-subtree WinINET snapshots are for review only, not automatic restoration. If **any required** backup item fails, **nothing is applied at all** | A half-finished backup means half your configuration can never be restored — worse than doing nothing |
+| 🛡️ | **Back up before touching anything** | Actions that execute go through a single backup layer. A backup records the available state needed for restoration (including mode flags like `was_dhcp`), not a diff. The MTU active-only record does not establish the original persistent policy; it, incomplete older stack snapshots, older whole-subtree WinINET snapshots and older NetBIOS adapter registry records are for review only, not automatic restoration. If **any required** backup item fails, **nothing is applied at all** | A half-finished backup means half your configuration can never be restored — worse than doing nothing |
 | ↩️ | **Rollback with verification** | Backups are a `manifest.json`, raw file snapshots, older `reg export` `.reg` files (review only; no automatic import), and structured `state/*.json`. Supported items are checked by type and restoration is attempted in reverse order; unsupported records are not restored automatically | Local records remain available for manual review of supported settings |
 | 🧪 | **Dry-run mode** | "Dry run" walks the entire backup path — creates the session, backs up every item, writes the manifest — but never calls `apply()` | Confirm the backup chain actually works before you let it change anything |
 | 🔍 | **Auditable** | Every scan, repair, rollback, export, and HOSTS edit appends one JSON line to `audit.jsonl` with timestamp, action, target, result, and backup session id | "What did this thing do to my PC?" has an answer you can read, not a promise you have to trust |
@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.58-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.58-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.59-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.59-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -62,7 +62,7 @@ Click **Restart as administrator** in the bottom-left, accept the UAC prompt, op
 
 ### 4. Attempt restoration of supported settings
 
-**Backup & rollback** → pick a session → attempt restoration of supported items. Active MTU values, older full stack reset records and older whole-subtree WinINET registry snapshots are for review only, not automatic restoration.
+**Backup & rollback** → pick a session → attempt restoration of supported items. Active MTU values, older full stack reset records, older whole-subtree WinINET registry snapshots and older NetBIOS adapter registry records are for review only, not automatic restoration.
 
 ### Requirements
 
@@ -103,7 +103,7 @@ Click **Restart as administrator** in the bottom-left, accept the UAC prompt, op
 
 ## At a glance
 
-**14 checks · 7 scenarios · 9 root-cause rules · 15 registered actions (persistent MTU writes, both full stack resets and both WinINET proxy changes paused, including automatic restoration)**
+**14 checks · 7 scenarios · 9 root-cause rules · 15 registered actions (persistent MTU writes, both full stack resets, both WinINET proxy changes and the NetBIOS write paused, including automatic restoration)**
 
 - **Symptom-first entry**: pick “slow internet”, not “check DNS” — only relevant checks run
 - **Diagnostic display filters**: view results by status, with matched and total counts; filtering does not change reports, scoring or repair suggestions.
@@ -242,7 +242,7 @@ Anomalies not covered by any rule are listed separately, never force-fitted to a
 
 Every unit is wrapped by `run_check()`, which handles timing and isolation. A crashing unit becomes a `SKIP` result with the original exception recorded in the report — **it never fails the whole scan**.
 
-### Repairing · 15 registered actions (persistent MTU writes, both full stack resets and both WinINET proxy changes paused)
+### Repairing · 15 registered actions (persistent MTU writes, both full stack resets, both WinINET proxy changes and the NetBIOS write paused)
 
 | Action ID | What it does | Risk | On by default |
 |---|---|---|---|
@@ -260,13 +260,13 @@ Every unit is wrapped by `run_check()`, which handles timing and isolation. A cr
 | `adapter.reset_stack` | Reset Winsock and the TCP/IP stack (registered, paused; historical restart flag retained) | **High** | Unavailable; review old records only |
 | `mtu.optimize` | Persistent adapter MTU change (advanced parameters retained; writes paused; requires `target_mtu`) | Medium | Record only; no automatic restore |
 | `firewall.ensure_enabled` | Re-enable Windows Firewall | Medium | ✅ |
-| `netbios.disable_public` | Persistently disable NetBIOS over TCP/IP (advanced compatibility; may disrupt legacy names, sharing and printers) | Medium | Not recommended automatically |
+| `netbios.disable_public` | Formerly disabled NetBIOS over TCP/IP persistently (advanced action; writes paused; may affect legacy names, shares and printers) | Medium | Valid old records for review only; no automatic restore |
 
 Proxy findings do not establish the intended or managed proxy route, so neither proxy repair action is automatically recommended. Both writes and automatic rollback are now temporarily unavailable because older whole-subtree registry backups cannot reliably restore only the changed values and establish the same user. Existing diagnostics and Windows Settings navigation remain unchanged. A failed local TCP attempt is a warning, not proof of a total outage. If you intentionally use a personal proxy/VPN app, reopen it and retry; for work/school contact IT. Review Windows manual proxy settings only for a known abandoned personal proxy. Leave automatic, PAC, VPN and managed settings unchanged. For a current proxy warning with guidance, explicitly choose Open Windows proxy settings in diagnostic details to request the Settings page. LanPulse changes no setting and cannot guarantee the page is available.
 
 **High-risk actions are never pre-selected**, and that is locked by a unit test rather than good intentions.
 
-**Upgrading** — Keep your backups. Older registry snapshots, including those with SHA-256 checksums, are no longer automatically imported; unconfirmed legacy generic registry entries are refused. Ambiguous older entries cannot be restored by individual action. DNS cache contents and DHCP leases cannot be reproduced. Both full TCP/IP / Winsock resets and automatic rollback are paused: older registry snapshots do not establish complete original stack state before or after restart. Old records remain available for local review; historical restoration timestamps do not prove the original state was restored. Both WinINET proxy writes and automatic rollback are also paused: whole-subtree HKCU Internet Settings snapshots do not guarantee restoring only changed values, preserving unrelated later changes or confirming the same user. Manual backup no longer creates those incomplete stack snapshots or whole-subtree proxy snapshots. A session containing unrestored entries is not marked fully restored. The DNS cache flush action does not read or save cache entries. A successful command return does not establish that the cache remains empty or that a website works. For mixed repairs, only other recorded and supported settings can be considered for rollback. In the DNS Tuning page, explicitly confirm a standalone flush of the entire dynamic Windows DNS client cache. No checkup, adapter inventory or DNS server change is required. No automatic network recheck; return to the DNS page for a deliberate retry.
+**Upgrading** — Keep your backups. Older registry snapshots, including those with SHA-256 checksums, are no longer automatically imported; unconfirmed legacy generic registry entries are refused. Ambiguous older entries cannot be restored by individual action. DNS cache contents and DHCP leases cannot be reproduced. Both full TCP/IP / Winsock resets and automatic rollback are paused: older registry snapshots do not establish complete original stack state before or after restart. Old records remain available for local review; historical restoration timestamps do not prove the original state was restored. Both WinINET proxy writes and automatic rollback are also paused: whole-subtree HKCU Internet Settings snapshots do not guarantee restoring only changed values, preserving unrelated later changes or confirming the same user. The advanced NetBIOS write and automatic rollback are also paused: older records cannot distinguish backup-only from an actual write, reliably establish the original state or account for later changes. Valid older records are for local review only; unconfirmed or conflicting records fail and do not establish the actual original state or restoration. Manual backup no longer creates those incomplete stack snapshots, whole-subtree proxy snapshots or NetBIOS adapter registry records. A session containing unrestored entries is not marked fully restored. The DNS cache flush action does not read or save cache entries. A successful command return does not establish that the cache remains empty or that a website works. For mixed backups, only other recorded, independent and supported settings can be considered for rollback; records connected to NetBIOS by conflicting keys or owners are not automatically restored. In the DNS Tuning page, explicitly confirm a standalone flush of the entire dynamic Windows DNS client cache. No checkup, adapter inventory or DNS server change is required. No automatic network recheck; return to the DNS page for a deliberate retry.
 
 When Ethernet and Wi-Fi coexist, adapter and IP checks show neutral observations for other connected, identifiable interfaces whose observed IPv4 addresses are exclusively in 169.254/16. Configured IPv4 DHCP status is distinguished as enabled, disabled or unknown, with interface-specific troubleshooting guidance. No DHCP server-failure, whole-PC offline or IPv6-unavailable conclusion, extra probe, scoring change or repair action follows from the observation.
 

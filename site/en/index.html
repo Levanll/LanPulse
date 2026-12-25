@@ -4,9 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>LanPulse — Windows network checkup &amp; one-click repair</title>
-<meta name="description" content="LanPulse is a Windows network diagnostics and repair tool for ordinary users: 14 checks, 7 scenarios, 9 root-cause rules, 15 registered actions (persistent MTU writes, both full stack resets and both WinINET proxy changes paused, including automatic restoration), 12 region profiles. Runs entirely on your machine, uploads nothing.">
+<meta name="description" content="LanPulse is a Windows network diagnostics and repair tool for ordinary users: 14 checks, 7 scenarios, 9 root-cause rules, 15 registered actions (persistent MTU writes, both full stack resets, both WinINET proxy changes and the NetBIOS write paused, including automatic restoration), 12 region profiles. Runs entirely on your machine, uploads nothing.">
 <meta property="og:title" content="LanPulse — Windows network checkup &amp; one-click repair">
-<meta property="og:description" content="Back up supported repairs before changes; attempt restoration where supported. Persistent MTU writes, both full stack resets and both WinINET proxy changes, including their automatic restoration, are paused. Runs entirely on your machine.">
+<meta property="og:description" content="Back up supported repairs before changes; attempt restoration where supported. Persistent MTU writes, both full stack resets, both WinINET proxy changes and the NetBIOS write, including their automatic restoration, are paused. Runs entirely on your machine.">
 <meta property="og:type" content="website">
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../style.css">
@@ -40,18 +40,18 @@
         Not another "one-click fix" black box. LanPulse runs all 14 checks first,
         turns them into a verdict backed by an evidence chain, and only then lets
         you decide whether to apply supported repairs — <b>configuration changes require confirmation and a backup</b>.
-        Of 15 registered actions, persistent MTU writes, both full stack resets and both WinINET proxy changes, including their automatic restoration, are paused.
+        Of 15 registered actions, persistent MTU writes, both full stack resets, both WinINET proxy changes and the NetBIOS write, including their automatic restoration, are paused.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.58/LanPulse-1.7.58-Setup.exe">
+        <a class="btn btn-primary" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.59/LanPulse-1.7.59-Setup.exe">
           Download installer<span class="btn-sub">Windows 10 / 11 · 64-bit</span>
         </a>
-        <a class="btn btn-ghost" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.58/LanPulse-1.7.58-win64-portable.zip">
+        <a class="btn btn-ghost" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.59/LanPulse-1.7.59-win64-portable.zip">
           Portable build<span class="btn-sub">Unzip and run without installing</span>
         </a>
       </div>
       <p class="hero-note">
-        Current version <b>v1.7.58</b> · MIT licensed ·
+        Current version <b>v1.7.59</b> · MIT licensed ·
         <a href="https://github.com/Levanll/LanPulse">View source</a>
       </p>
     </div>
@@ -75,7 +75,7 @@
           <h3>Rollback where supported</h3>
           <p>
             Keep local backups and attempt restoration of supported settings.
-            Older registry backups are no longer automatically imported; active MTU values, older full stack reset records and whole-subtree WinINET proxy records are for review only, not automatic restoration.
+            Older registry backups are no longer automatically imported; active MTU values, older full stack reset records, whole-subtree WinINET proxy records and older NetBIOS adapter records are for review only, not automatic restoration.
           </p>
         </article>
         <article class="card">
@@ -239,7 +239,7 @@
       <div class="note-box warn install-verification">
         <h3>Verify the download before running or extracting it</h3>
         <p>
-          Download <a class="checksum-link" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.58/SHA256SUMS.txt">SHA256SUMS.txt for this release</a>.
+          Download <a class="checksum-link" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.59/SHA256SUMS.txt">SHA256SUMS.txt for this release</a>.
           Open PowerShell in your download folder and run <code>Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"</code>,
           replacing the name with the downloaded EXE or ZIP name. Compare the result with the line
           for that file. Do not use the download if the checksum is missing or does not match.
@@ -256,20 +256,20 @@
         <div class="install-col">
           <h3>Installer (recommended)</h3>
           <ol class="steps">
-            <li>Download <code>LanPulse-1.7.58-Setup.exe</code></li>
+            <li>Download <code>LanPulse-1.7.59-Setup.exe</code></li>
             <li>Run it and follow the wizard</li>
             <li>Launch from the Start menu</li>
           </ol>
-          <a class="btn btn-primary btn-sm" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.58/LanPulse-1.7.58-Setup.exe">Download installer</a>
+          <a class="btn btn-primary btn-sm" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.59/LanPulse-1.7.59-Setup.exe">Download installer</a>
         </div>
         <div class="install-col">
           <h3>Portable build</h3>
           <ol class="steps">
-            <li>Download <code>LanPulse-1.7.58-win64-portable.zip</code></li>
+            <li>Download <code>LanPulse-1.7.59-win64-portable.zip</code></li>
             <li>Unzip anywhere</li>
             <li>Run <code>LanPulse.exe</code></li>
           </ol>
-          <a class="btn btn-ghost btn-sm" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.58/LanPulse-1.7.58-win64-portable.zip">Download portable</a>
+          <a class="btn btn-ghost btn-sm" href="https://github.com/Levanll/LanPulse/releases/download/v1.7.59/LanPulse-1.7.59-win64-portable.zip">Download portable</a>
         </div>
       </div>
 
@@ -291,7 +291,7 @@
 
         <dt>Are the repairs safe?</dt>
         <dd>
-          Supported repairs are backed up first. Cache flushes and DHCP renewals cannot reproduce the original state. Persistent MTU writes, both full stack resets and both WinINET proxy changes, including automatic restoration, are marked unavailable in the UI. Old records remain visible; older registry backups are not automatically imported. Proxy diagnostics and Windows Settings navigation remain unchanged; mixed sessions only attempt restoration of other supported items.
+          Supported repairs are backed up first. Cache flushes and DHCP renewals cannot reproduce the original state. Persistent MTU writes, both full stack resets, both WinINET proxy changes and the NetBIOS write, including automatic restoration, are marked unavailable in the UI. Old records remain visible; older registry backups are not automatically imported. Proxy diagnostics and Windows Settings navigation remain unchanged; valid old NetBIOS records are for review only; unconfirmed or conflicting records fail. Mixed sessions only attempt restoration of other independent supported items.
           Older stack snapshots do not establish complete original state before or after restart, and historical restoration timestamps do not prove the original state was restored.
           In mixed sessions, restoration of other supported items can still be attempted independently, without marking the whole session restored.
         </dd>
@@ -343,7 +343,7 @@
       </div>
     </div>
     <p class="footer-note">
-      LanPulse v1.7.58 · Screenshots use synthetic data and contain nothing from any real machine.
+      LanPulse v1.7.59 · Screenshots use synthetic data and contain nothing from any real machine.
     </p>
   </div>
 </footer>
