@@ -358,7 +358,7 @@ def test_actual_main_narrow_lifecycle_no_probes(tmp_path,monkeypatch):
     import socket
     from threading import Event
     from PySide6.QtCore import QPoint, QSize, Qt
-    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtGui import QFontMetrics, QFont
     from PySide6.QtTest import QSignalSpy, QTest
     from PySide6.QtWidgets import QApplication,QMessageBox,QLabel
     from app.ui import main_window as mw,state as st
@@ -395,6 +395,7 @@ def test_actual_main_narrow_lifecycle_no_probes(tmp_path,monkeypatch):
         assert window.size()==QSize(1080,700)
         original_styles=[control.styleSheet() for control in controls]
         normal_heights=[QFontMetrics(control.font()).height() for control in controls]
+        shrink_langs=set()
 
         def natural_height(label):
             # Separate ordinary QLabel, outside the live layout and without
@@ -445,9 +446,9 @@ def test_actual_main_narrow_lifecycle_no_probes(tmp_path,monkeypatch):
                 top=control.mapTo(viewport,QPoint(0,0))
                 bottom=control.mapTo(viewport,QPoint(control.width()-1,control.height()-1))
                 sample=(control.width(),control.height(),natural,measured,
-                        viewport.width(),viewport.height(),top.x(),top.y(),bottom.x(),bottom.y())
+                        viewport.width(),viewport.height(),top.x(),top.y(),bottom.x(),bottom.y(),control.minimumHeight())
                 valid=(control.isVisible() and viewport.rect().contains(top) and viewport.rect().contains(bottom)
-                       and (control not in labels or control.height()>=measured>=natural>0))
+                       and (control not in labels or control.height()>=measured==natural==control.minimumHeight()>0))
                 if valid and sample==previous:
                     break
                 previous=sample if valid else None
@@ -456,10 +457,11 @@ def test_actual_main_narrow_lifecycle_no_probes(tmp_path,monkeypatch):
             assert control.isVisible() and viewport.rect().contains(top) and viewport.rect().contains(bottom)
             if control in labels:
                 assert control.wordWrap() and control.textFormat()==Qt.TextFormat.PlainText
-                assert control.height()>=measured>=natural>0
+                assert control.height()>=measured==natural==control.minimumHeight()>0
             # Original x-only reach or clipping oracle remains enforced, now
             # together with strict vertical corners and the natural HFW.
             assert top.x()>=0 and bottom.x()<viewport.width()
+            return sample
 
         for lang in ("zh","en"):
             i18n.set_language(lang);page.retranslate();app.processEvents()
@@ -480,6 +482,19 @@ def test_actual_main_narrow_lifecycle_no_probes(tmp_path,monkeypatch):
                         assert page.wpad_config_status.text()==i18n.t("wpad_config.enabled")
                         for index,control in enumerate(controls):
                             fit_and_reach(control,lang,large,mode,index)
+                        # Measure a shorter text and the restored exact text
+                        # without resizing the label or retaining its old min.
+                        for label in labels:
+                            original_text=label.text();original_font=QFont(label.font())
+                            label.setText("Short")
+                            short=fit_and_reach(label,lang,large,mode,"short")
+                            assert label.font()==original_font
+                            label.setText(original_text)
+                            restored=fit_and_reach(label,lang,large,mode,"restored text")
+                            assert label.text()==original_text and label.font()==original_font
+                            if short[2]<restored[2]:
+                                assert short[-1]<restored[-1] and short[1]<restored[1]
+                                shrink_langs.add(lang)
                         # Check both changed non-success status labels at the
                         # authentic host width and again under overflow stress.
                         for value in (wp.WpadSnapshot(),wp.WpadSnapshot("malformed")):
@@ -491,6 +506,12 @@ def test_actual_main_narrow_lifecycle_no_probes(tmp_path,monkeypatch):
                         page.finish_wpad_config(token,expected)
                         assert page._wpad_config==expected
                         fit_and_reach(page.wpad_config_status,lang,large,mode,"status:restored")
+                        page.clear_wpad_config();app.processEvents()
+                        assert page._wpad_config is None and not page.wpad_config_status.isVisible()
+                        token=object();assert page.begin_wpad_config(token)
+                        page.finish_wpad_config(token,expected)
+                        assert page._wpad_config==expected and page.wpad_config_status.isVisible()
+                        fit_and_reach(page.wpad_config_status,lang,large,mode,"status:reshown")
                         assert len(calls)==1
 
                     # The natural minimum host must pass without the former
@@ -515,6 +536,10 @@ def test_actual_main_narrow_lifecycle_no_probes(tmp_path,monkeypatch):
                     app.processEvents()
                 assert all(QFontMetrics(control.font()).height()==height
                            for control,height in zip(controls,normal_heights))
+                if large:
+                    for label in labels:
+                        fit_and_reach(label,lang,False,"font restored","label")
+        assert shrink_langs=={"zh","en"}
         page.btn_wpad_config.click();assert entered.wait(5)
         page.btn_wpad_stop.click();release.set()
         assert window._runner.wait(1000);app.processEvents()
