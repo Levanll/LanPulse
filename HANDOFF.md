@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2436 条双语文案 / 1206 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2454 条双语文案 / 1209 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1206 项）
+# 全量测试（1209 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1206 项
+├── tests/                     1209 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1206 项 |
+| 单元 | `pytest tests -q` | 1209 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1071,3 +1071,7 @@ Microsoft [Wi-Fi 故障排查](https://learn.microsoft.com/en-us/troubleshoot/wi
 
 
 #335 V1 正式 Windows PR CI（51765153029/job160029249477，89.41 秒）及合并主分支 CI（51765572307/job160030583990，67.38 秒）均通过 1206 passed + 192 subtests、零跳过、各 2436 个双语键及全部门禁；精确主分支 49a3d8afdab93cf75758d19b5734a5307d4fcef1。严格合成 IP 范围和原检测评分/动作一致性、双语实际离屏详情及合成 all-format 导出与历史兼容测试通过。未执行新增实际网络或本机读取，不验证真实网卡/NAT/端口映射/外部可达；v1.7.56 正式发布、资产与 Pages 部署仍须独立验证。
+
+
+### DNS 配置数量及静态目录中性观察（候选，待正式 CI）
+[Microsoft DNS 客户端超时](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/dns-client-resolution-timeouts) 与 [Windows 客户端故障排查](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/troubleshoot-dns-client-resolution-issues) 区分多个配置地址提供冗余及前序服务器无响应时的等待；[VPN 名称解析](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/vpn/vpn-name-resolution) 涉及 NRPT/多接口路径。公开用户 [WSL #14170](https://github.com/microsoft/WSL/issues/14170)、[OpenVPN #473](https://github.com/OpenVPN/openvpn/issues/473)、[TrustTunnel #41](https://github.com/TrustTunnel/TrustTunnelClient/issues/41) 提供其他项目 DNS 多接口/配置与实际解析差异的案例，不证明 LanPulse 因果或故障。删除原配置数量超过 4 或仅固定“境外”集合即可产生 INFO、负向指标及特定数量/地域建议的启发式；非空 IPv4 数量中性，原双族确认空值仍为负向且保留 CRITICAL/独立动作，空或未知、IPv6、无主网卡、无效地址及回环 TCP 分支保持原样。不再显示地域 DNS 路线指标。新观察中的 IPv4 地址标签仅匹配原固定地址目录，不猜测路由器/运营商/实际归属，未匹配明确归属未确认；标签指标中性、新事实汇总键（原历史键及文案保留），DNS 专页的新报告使用同一目录并显示限制。配置数量和目录标签不证明实际运营方、解析服务器、路径、性能；无新增探测、系统操作、数据或动作。保持原配置读取/顺序/CIM与netsh来源、证据旧键与值（旧归属类别仅为兼容）、其他严重性/修复/根因规则。仅取消原独立数量或地域 INFO 的分值罚减；若已有独立 INFO/WARN/CRITICAL，仍保留最高结果；历史已存观察、严重性、分数和证据不重新解释，旧 DNS 专页显示保持原语义。新增 3 个测试、18 个双语键，覆盖完整范围/配置来源/精确目录、旧启发式分数差与独立动作、无主网卡/空/未知/虚拟/无效/回环模拟、实际双语诊断详情及 DNS 专页、HTML/TXT/JSON 合成导出和历史原值及键、未改原报告。原公共 DNS 建议安全测试同步保留无效地址/WARN/动作及禁止公共替换断言。没有实际 DNS 查询、网卡读取或修复，仍须正式 Windows CI。
