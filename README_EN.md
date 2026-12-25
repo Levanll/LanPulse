@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.59-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.59-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.60-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.60-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -178,6 +178,8 @@ For DNS rollback, when the manifest references a saved state copy, first compare
 Rollback confirmation lists all configuration items and warns that later manual changes may be overwritten. The selected session is compared again before executing; if its contents change, this restoration is stopped. The transient fingerprint is not retained or a tamper-authentication mechanism and does not replace backup file checks.
 
 Proxy diagnostics distinguish matching, differing and non-comparable reported static endpoint maps, preventing false mismatches from equivalent HTTP/HTTPS map order or representation. This compares explicit endpoints only, not bypass lists, automatic configuration or actual proxy paths. Existing probe and repair safeguards are unchanged.
+
+The explicit active-connection proxy configuration read reuses the existing local automatic detection (WPAD) getter and also reports whether PAC URL and proxy-server address fields were returned. It reads no field contents or addresses, executes no discovery or connection test, and does not establish nonempty, valid or effective settings or an application's path. Failed reads remain unconfirmed, not reported as absent fields. The current process user and active connection (LAN, dial-up or VPN) may differ from other applications; no diagnosis of WSL, browser or network faults, and no change to repairs, scoring or reporting.
 
 If a browser works but a command-line tool or app fails, explicitly inspect the presence (not the values) of HTTP_PROXY, HTTPS_PROXY, ALL_PROXY and NO_PROXY in the LanPulse process, current account saved user settings and saved system settings. No values, credentials, other variables, network probes or changes. Saved settings can differ from an already running process; nonempty is not proof of validity or use. See [Microsoft PowerToys Environment Variables](https://learn.microsoft.com/en-us/windows/powertoys/environment-variables).
 
