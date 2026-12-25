@@ -1,0 +1,90 @@
+name: SkipAsSource geometry diagnostic (not acceptance)
+
+on:
+  push:
+    branches: [diagnostic/ip-skip-geometry-20261226]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ip-skip-geometry-diagnostic-20261226
+  cancel-in-progress: false
+
+jobs:
+  paired:
+    if: github.repository == 'Levanll/LanPulse' && github.ref == 'refs/heads/diagnostic/ip-skip-geometry-20261226'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Checkout diagnostic source and pinned history
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Use failed-run Python version
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Use failed-run Qt binding version
+        run: python -m pip install PySide6==6.12.1
+      - name: Compare exact base and V2 geometry only
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONIOENCODING: utf-8
+          PYTHONDONTWRITEBYTECODE: '1'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $script = Join-Path $env:GITHUB_WORKSPACE 'tools/diagnose_ip_skip_geometry.py'
+          $base = Join-Path $env:RUNNER_TEMP 'ip-skip-geometry-base-20261226'
+          $candidate = Join-Path $env:RUNNER_TEMP 'ip-skip-geometry-candidate-20261226'
+          if ((Test-Path $base) -or (Test-Path $candidate)) { throw 'Diagnostic worktree exists' }
+          function Assert-PinnedWorktree($path, $commit, $tree) {
+            $head = (git -C $path rev-parse HEAD).Trim()
+            if ($LASTEXITCODE -ne 0 -or $head -cne $commit) { throw 'Pinned commit mismatch' }
+            $actualTree = (git -C $path rev-parse 'HEAD^{tree}').Trim()
+            if ($LASTEXITCODE -ne 0 -or $actualTree -cne $tree) { throw 'Pinned tree mismatch' }
+            $status = @(git -C $path status --porcelain)
+            if ($LASTEXITCODE -ne 0 -or $status.Count -ne 0) { throw 'Pinned worktree not pristine' }
+            Write-Output "DIAG_PIN $head $actualTree"
+          }
+          function Remove-OwnedWorktree($path, [bool]$owned) {
+            if (-not $owned) { return (-not (Test-Path $path)) }
+            try {
+              git worktree remove --force $path | Out-Null
+              return ($LASTEXITCODE -eq 0 -and -not (Test-Path $path))
+            } catch {
+              return $false
+            }
+          }
+          $baseOwned = $false
+          $candidateOwned = $false
+          $paired = $false
+          try {
+            git worktree add --detach $base '3efe1be4987dab634ef592ba86f096b3bbaa4f43'
+            if ($LASTEXITCODE -ne 0) { throw 'Baseline checkout failed' }
+            $baseOwned = $true
+            Assert-PinnedWorktree $base '3efe1be4987dab634ef592ba86f096b3bbaa4f43' '975e62c711daf2b7c2dcc638bf08f596d3448ee8'
+            git worktree add --detach $candidate 'a19996432a3ae3fa30021fc77f61d63c4f93db98'
+            if ($LASTEXITCODE -ne 0) { throw 'Candidate checkout failed' }
+            $candidateOwned = $true
+            Assert-PinnedWorktree $candidate 'a19996432a3ae3fa30021fc77f61d63c4f93db98' 'abec173078896c00fc55d83f27f7b9cd443607cd'
+            python $script --checkout $base --kind base
+            if ($LASTEXITCODE -ne 0) { throw 'Baseline diagnostic incomplete' }
+            python $script --checkout $candidate --kind candidate
+            if ($LASTEXITCODE -ne 0) { throw 'Candidate diagnostic incomplete' }
+            $paired = $true
+          } finally {
+            # Attempt cleanup of both owned disposable paths independently.
+            $candidateRemoved = Remove-OwnedWorktree $candidate $candidateOwned
+            $baseRemoved = Remove-OwnedWorktree $base $baseOwned
+            if (-not $candidateRemoved -or -not $baseRemoved) { throw 'Diagnostic worktree cleanup failed' }
+          }
+          if (-not $paired -or -not $baseOwned -or -not $candidateOwned -or
+              -not $baseRemoved -or -not $candidateRemoved -or (Test-Path $base) -or (Test-Path $candidate)) {
+            throw 'Paired diagnostic or cleanup incomplete'
+          }
+          Write-Output 'DIAG_PAIRED_COMPLETE_NOT_PRODUCT_ACCEPTANCE'
