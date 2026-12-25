@@ -788,9 +788,8 @@ def capture_registry_or_state(store: Any, session: Any, *, key: str, hive_path: 
                               label: str, fallback_payload: dict[str, Any]) -> str:
     """优先 reg export；键不存在时退化成结构化状态快照。
 
-    典型场景是 NetBIOS：部分网卡在 NetBT 下没有 Tcpip_{GUID} 子键，
-    reg export 会失败。此时必须记录"原本不存在"这个事实，回滚才知道
-    应该把值删掉而不是改回某个数。
+    历史兼容采集辅助函数；导出失败并不证明键或值不存在。当前暂停的
+    NetBIOS 不使用此函数采集或还原配置，旧通用注册表记录不可自动导入。
 
     为什么退化项的 key 用 `.snapshot` 后缀而不是 `:state`：
     BackupStore.capture_state 直接用 key 拼文件名，而 Windows 文件名里的

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from core.action_ids import ACTIONS, ActionMeta, STACK_RESET_IDS, PROXY_PAUSED_IDS, PAUSED_SELECTION_IDS, stack_restart_pending
+from core.action_ids import ACTIONS, ActionMeta, STACK_RESET_IDS, PROXY_PAUSED_IDS, NETBIOS_PAUSED_IDS, PAUSED_SELECTION_IDS, stack_restart_pending
 from core.models import ActionResult, ActionState, ChangePreview, RiskLevel
 from core.i18n import t
 from app.ui.theme import T, mono_font, ui_font
@@ -174,11 +174,15 @@ class RepairConfirmationDialog(QDialog):
 
 
 def proxy_pause_warning(ids: list[str]) -> str:
-    """One warning for a submission containing either or both paused families."""
-    reason = t("repair.proxy_pause.unavailable")
+    """One warning for all paused families present in a submission."""
+    reasons = []
+    if not PROXY_PAUSED_IDS.isdisjoint(ids):
+        reasons.append(t("repair.proxy_pause.unavailable"))
     if not STACK_RESET_IDS.isdisjoint(ids):
-        reason += "\n\n" + t("page.repair.confirm_stack_reset")
-    return reason
+        reasons.append(t("page.repair.confirm_stack_reset"))
+    if not NETBIOS_PAUSED_IDS.isdisjoint(ids):
+        reasons.append(t("repair.netbios_pause.unavailable"))
+    return "\n\n".join(reasons)
 
 
 def confirm_repair_actions(
@@ -190,7 +194,7 @@ def confirm_repair_actions(
     detail_note: str = "",
 ) -> bool:
     """统一的修复前二次确认对话框（含高危操作强制额外勾选）。"""
-    if not PROXY_PAUSED_IDS.isdisjoint(ids):
+    if not (PROXY_PAUSED_IDS | NETBIOS_PAUSED_IDS).isdisjoint(ids):
         QMessageBox.warning(parent, t("page.repair.confirm_title"), proxy_pause_warning(ids))
         return False
     if not STACK_RESET_IDS.isdisjoint(ids):
@@ -211,9 +215,6 @@ def confirm_repair_actions(
         lines.append(t("backup.confirm_dns_registration"))
     if "adapter.renew_dhcp" in ids:
         lines.append(localized_meta(action_meta_safe("adapter.renew_dhcp")).description)
-    if "netbios.disable_public" in ids:
-        lines.append(t("action.netbios.disable_public.description"))
-        lines.append(t("preview.netbios.note"))
     if recovery:
         lines.append("")
         lines.append(t("page.repair.confirm_recovery_access"))
@@ -266,7 +267,7 @@ def localized_meta(meta: ActionMeta) -> ActionMeta:
 
 
 class _PausedProxyDescription(QLabel):
-    """Keep complete paused-proxy guidance visible at the assigned width.
+    """Keep complete paused proxy and NetBIOS guidance visible at the assigned width.
 
     As with the measured WLAN result label, own only the minimum height set
     here, not a caller's constraint. Defer measurement outside resize events.
@@ -372,7 +373,7 @@ class ActionRow(QWidget):
         title_row.addWidget(self.state_label)
         body.addLayout(title_row)
 
-        self.desc = (_PausedProxyDescription(meta.description) if meta.action_id in PROXY_PAUSED_IDS
+        self.desc = (_PausedProxyDescription(meta.description) if meta.action_id in (PROXY_PAUSED_IDS | NETBIOS_PAUSED_IDS)
                      else QLabel(meta.description))
         self.desc.setObjectName("Caption")
         self.desc.setWordWrap(True)
@@ -549,8 +550,7 @@ class RepairPage(QWidget):
         if self._receipt_only:
             return
         for row in self._rows.values():
-            # Even an aggregate selection must not opt into this persistent
-            # compatibility action; only an individual deliberate check can.
+            # The historical NetBIOS action is paused even for explicit selection.
             row.set_selected(on and row.meta.action_id != "netbios.disable_public")
         self._refresh_info()
 

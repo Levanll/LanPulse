@@ -699,25 +699,40 @@ def test_winhttp_preserved(store, monkeypatch):
     guard.assert_not_called()
 
 
-def test_netbios_round_trip_and_read_failure(store, monkeypatch):
-    # Existing-value rollback uses the mocked helpers, not native registry APIs.
-    monkeypatch.setitem(sys.modules, "winreg", ModuleType("winreg"))
+def test_netbios_old_round_trip_is_now_record_only_without_native(store, monkeypatch):
+    from core.backup import BackupItem
+    from core import i18n
+    fail = Mock(side_effect=AssertionError("no native or snapshot file access for paused record"))
+    fake = ModuleType("winreg")
+    for name in ("OpenKey", "QueryValueEx", "CreateKeyEx", "SetValueEx", "DeleteValue", "DeleteKey"):
+        setattr(fake, name, fail)
+    monkeypatch.setitem(sys.modules, "winreg", fake)
+    begin = Mock(wraps=store.begin)
+    monkeypatch.setattr(store, "begin", begin)
     guid = "{00000000-0000-0000-0000-000000000001}"
-    ctx = SimpleNamespace(primary=SimpleNamespace(
-        name="LAN", interface_guid=guid, is_virtual=False))
-    values = {guid: 1}
-    monkeypatch.setattr(netbios_actions, "_read_options", values.__getitem__)
-    monkeypatch.setattr(netbios_actions, "_write_options", values.__setitem__)
     action = REGISTRY.get("netbios.disable_public")
     plan = RepairPlan(action_ids=[action.action_id])
     engine = RepairEngine(store=store)
-    report = engine.execute(plan, ctx)
-    assert report.ok_count == 1 and values[guid] == 2
-    result = action.rollback(store, store.load(report.session_id), ctx)
-    assert result.state is ActionState.ROLLED_BACK and values[guid] == 1
-    monkeypatch.setattr(netbios_actions, "_read_options", Mock(side_effect=PermissionError))
-    assert engine.execute(plan, ctx).aborted
-    assert values[guid] == 1
+    assert engine.execute(plan, None).aborted
+    begin.assert_not_called()
+    session = store.begin(kind="historical synthetic")
+    session.items.append(BackupItem("reg:netbt.snapshot", "netbios", "legacy",
+                                    {"interface_guid": guid, "existed": True, "original": 1}))
+    store.save(session)
+    monkeypatch.setattr(pw, "is_elevated", fail)
+    monkeypatch.setattr(store, "snapshot_path", fail)
+    result = action.rollback(store, store.load(session.session_id), None)
+    assert result.state is ActionState.SKIPPED and result.verified is False
+    assert i18n.t("repair.netbios_pause.record_only") in "\n".join(result.detail)
+    old = store.load(session.session_id)
+    report = engine.rollback(session.session_id, None)
+    assert report.skipped_count == 1 and not report.marked_restored
+    assert report.results[0].verified is False
+    assert store.load(session.session_id).items[0].payload == old.items[0].payload
+    assert store.load(session.session_id).restored_at is None
+    assert engine.execute(plan, None).aborted
+    begin.assert_called_once()
+    fail.assert_not_called()
 
 
 def test_missing_hosts_recreated_then_undone(store):

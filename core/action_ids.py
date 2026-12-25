@@ -12,7 +12,8 @@ from .models import ActionResult, ActionState, RiskLevel
 
 STACK_RESET_IDS = frozenset(("tcp.reset_stack", "adapter.reset_stack"))
 PROXY_PAUSED_IDS = frozenset(("proxy.reset", "proxy.restore_auto"))
-PAUSED_SELECTION_IDS = STACK_RESET_IDS | PROXY_PAUSED_IDS
+NETBIOS_PAUSED_IDS = frozenset(("netbios.disable_public",))
+PAUSED_SELECTION_IDS = STACK_RESET_IDS | PROXY_PAUSED_IDS | NETBIOS_PAUSED_IDS
 
 
 def stack_restart_pending(result: ActionResult) -> bool:
@@ -152,9 +153,9 @@ ACTIONS: dict[str, ActionMeta] = {
     ),
     "netbios.disable_public": ActionMeta(
         action_id="netbios.disable_public",
-        title="持久禁用 NetBIOS over TCP/IP（高级兼容动作）",
+        title="持久禁用 NetBIOS over TCP/IP（高级动作已暂停）",
         risk=RiskLevel.MEDIUM,
-        description="仅供明确确认适用性的高级调用，写入 NetbiosOptions=2，不自动推荐。可能影响旧式名称解析、共享与打印机访问；受管理网络请咨询 IT。注册表读回不证明实际生效或联网恢复。",
+        description="NetBIOS 写入及自动回滚暂停。旧备份不能证明实际写入或可靠还原，仅供核对；受管理网络请咨询 IT。",
         default_selected=False,
     ),
 }
@@ -169,4 +170,4 @@ def describe(action_id: str) -> str:
     return m.title if m else action_id
 
 
-__all__ = ["ActionMeta", "ACTIONS", "meta", "describe", "STACK_RESET_IDS", "PROXY_PAUSED_IDS", "PAUSED_SELECTION_IDS", "stack_restart_pending"]
+__all__ = ["ActionMeta", "ACTIONS", "meta", "describe", "STACK_RESET_IDS", "PROXY_PAUSED_IDS", "NETBIOS_PAUSED_IDS", "PAUSED_SELECTION_IDS", "stack_restart_pending"]

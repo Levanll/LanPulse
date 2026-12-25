@@ -24,7 +24,7 @@ from .. import platform_win as pw
 from ..backup import BackupItem
 from ..models import ActionState, ActionResult
 from ..i18n import t
-from ..action_ids import STACK_RESET_IDS, PROXY_PAUSED_IDS
+from ..action_ids import STACK_RESET_IDS, PROXY_PAUSED_IDS, NETBIOS_PAUSED_IDS
 from ..dhcp_suggestions import canonical_dhcp_guid, safe_dhcp_alias
 from ..firewall_repair_evidence import FIREWALL_SNAPSHOT_KEY, snapshot_profiles
 from .base import (
@@ -56,6 +56,8 @@ KIND_NETBIOS = "netbios"
 STACK_ROLLBACK_RESULT_IDS = frozenset(("rollback:reg:tcpip", "rollback:reg:winsock2", "rollback:stack"))
 PROXY_ROLLBACK_RESULT_IDS = frozenset(("rollback:reg:wininet", "rollback:proxy"))
 REGISTRY_ROLLBACK_RESULT_IDS = frozenset(("rollback:registry",))
+NETBIOS_ROLLBACK_RESULT_IDS = frozenset(("rollback:reg:netbt.snapshot", "rollback:netbios"))
+NETBIOS_SNAPSHOT_KEY = "reg:netbt.snapshot"
 
 
 def is_mtu_item(item: BackupItem) -> bool:
@@ -135,6 +137,133 @@ def is_proxy_item(item: BackupItem) -> bool:
     return tail[:len(root)] == root or root[:len(tail)] == tail
 
 
+def _netbios_norm(value: object) -> str:
+    return value.strip().casefold() if type(value) is str else ""
+
+
+def _netbios_label_marker(item: BackupItem) -> bool:
+    # Finite historical aliases recognize a competing record, not authority.
+    return (_netbios_norm(item.kind) in (KIND_NETBIOS, "netbt")
+            or _netbios_norm(item.key) in (NETBIOS_SNAPSHOT_KEY, "reg:netbios.snapshot", "reg:netbt", "reg:netbios", "netbt.snapshot", "netbios.snapshot")
+            or _netbios_norm(item.action_id) in NETBIOS_PAUSED_IDS)
+
+
+def _netbios_scope_marker(item: BackupItem) -> bool:
+    # Explicit registry scope only. Recognize exact finite aliases and
+    # component ancestors/descendants, never unrelated generic payload keys.
+    raw = item.payload.get("hive_path") if type(item.payload) is dict else None
+    if type(raw) is not str:
+        return False
+    parts = [part for part in raw.strip().replace("/", "\\").casefold().split("\\") if part]
+    if parts and parts[0] == "computer":
+        parts = parts[1:]
+    if not parts:
+        return False
+    if parts[:2] == ["registry", "machine"]:
+        parts = ["hklm", *parts[2:]]
+    elif parts[0] in ("hkey_local_machine", "hklm:", "registry::hkey_local_machine", "registry::hklm", "registry::hklm:"):
+        parts[0] = "hklm"
+    elif parts[0] == "system":
+        parts = ["hklm", *parts]
+    if len(parts) >= 3 and parts[:2] == ["hklm", "system"] and re.fullmatch(r"controlset[0-9]{3}", parts[2]):
+        parts[2] = "currentcontrolset"
+    root = ["hklm", "system", "currentcontrolset", "services", "netbt", "parameters"]
+    return parts[:len(root)] == root or root[:len(parts)] == parts
+
+
+def _netbios_marker(item: BackupItem) -> bool:
+    return _netbios_label_marker(item) or _netbios_scope_marker(item)
+
+
+def _netbios_component(session: Any) -> tuple[set[str], set[str], set[int]]:
+    """Finite key/owner collision closure, not a payload or native lookup.
+
+    Each position and each nonempty key/owner bucket is expanded at most once.
+    Keep key and owner namespaces separate and count positions, including
+    duplicate references to the exact same record object.
+    """
+    if session is None:
+        return set(), set(), set()
+    items = session.items
+    by_key: dict[str, list[int]] = {}
+    by_owner: dict[str, list[int]] = {}
+    pending: list[int] = []
+    for index, item in enumerate(items):
+        key, owner = _netbios_norm(item.key), _netbios_norm(item.action_id)
+        if key:
+            by_key.setdefault(key, []).append(index)
+        if owner:
+            by_owner.setdefault(owner, []).append(index)
+        if _netbios_marker(item):
+            pending.append(index)
+    keys: set[str] = set()
+    owners: set[str] = set()
+    reached: set[int] = set()
+    while pending:
+        index = pending.pop()
+        if index in reached:
+            continue
+        reached.add(index)
+        item = items[index]
+        key, owner = _netbios_norm(item.key), _netbios_norm(item.action_id)
+        if key and key not in keys:
+            keys.add(key)
+            pending.extend(by_key[key])
+        if owner and owner not in owners:
+            owners.add(owner)
+            pending.extend(by_owner[owner])
+    return keys, owners, reached
+
+
+def is_netbios_item(item: BackupItem, session: Any = None) -> bool:
+    if _netbios_marker(item):
+        return True
+    keys, owners, _ = _netbios_component(session)
+    # A detached competing item also cannot enter an active restore path.
+    return _netbios_norm(item.key) in keys or _netbios_norm(item.action_id) in owners
+
+
+def _netbios_receipt_only(session: Any, item: BackupItem, result: ActionResult) -> str:
+    # The only accepted legacy shape is the exact app-produced metadata. A
+    # valid record does NOT establish that a write actually occurred, nor
+    # whether a missing value was due to a missing registry key.
+    # A scope-only or indirectly connected record overlapping the earlier
+    # proxy/stack classifiers retains their prior failure reason. It cannot
+    # become a valid review-only skip through either old direct dispatcher.
+    if not _netbios_label_marker(item) and (is_proxy_item(item) or is_stack_item(item)):
+        key = "repair.proxy_pause.snapshot_unconfirmed" if is_proxy_item(item) else "repair.stack.snapshot_unconfirmed"
+        result.state = ActionState.ROLLBACK_FAILED
+        result.verified = False
+        result.message = result.error = t(key)
+        result.detail.append(t("repair.netbios_pause.record_only"))
+        return ""
+    payload = item.payload
+    _, _, reached = _netbios_component(session)
+    guid = payload.get("interface_guid") if type(payload) is dict else None
+    guid_pattern = r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}"
+    valid_guid = (type(guid) is str
+                  and re.fullmatch(r"(?:\{" + guid_pattern + r"\}|" + guid_pattern + r")", guid) is not None
+                  and any(c in "123456789abcdefABCDEF" for c in guid))
+    if (is_stack_item(item) or is_proxy_item(item) or is_mtu_item(item) or is_autotuning_item(item)
+            or item.kind != KIND_NETBIOS or type(item.kind) is not str
+            or type(item.key) is not str or item.key != NETBIOS_SNAPSHOT_KEY
+            or type(item.action_id) is not str or item.action_id not in ("", *NETBIOS_PAUSED_IDS)
+            or type(payload) is not dict or set(payload) != {"interface_guid", "existed", "original"}
+            or not valid_guid or type(payload["existed"]) is not bool
+            or not ((payload["existed"] and type(payload["original"]) is int and payload["original"] in (0, 1, 2))
+                    or (not payload["existed"] and payload["original"] is None))
+            or (session is not None and (len(reached) != 1
+                                         or not any(session.items[index] is item for index in reached)))):
+        result.state = ActionState.ROLLBACK_FAILED
+        result.verified = False
+        result.message = result.error = t("repair.netbios_pause.snapshot_unconfirmed")
+        return ""
+    result.state = ActionState.SKIPPED
+    result.verified = False
+    result.message = t("repair.netbios_pause.record_only")
+    return ""
+
+
 def _registry_kind(item: BackupItem) -> bool:
     # Conservative case/whitespace variants are unconfirmed, never restore authority.
     return type(item.kind) is str and item.kind.strip().casefold() == KIND_REGISTRY
@@ -142,14 +271,14 @@ def _registry_kind(item: BackupItem) -> bool:
 
 def is_unconfirmed_registry_item(item: BackupItem) -> bool:
     """Retired generic registry records, not validated proxy/stack metadata."""
-    return _registry_kind(item) and not is_proxy_item(item) and not is_stack_item(item)
+    return _registry_kind(item) and not is_proxy_item(item) and not is_stack_item(item) and not is_netbios_item(item)
 
 
-def is_review_only_item(item: BackupItem) -> bool:
+def is_review_only_item(item: BackupItem, session: Any = None) -> bool:
     # Includes unconfirmed retired records for UI and elevation gating; those
     # records fail rather than being reported as valid review-only skips.
     return (is_mtu_item(item) or is_stack_item(item) or is_proxy_item(item)
-            or _registry_kind(item))
+            or is_netbios_item(item, session) or _registry_kind(item))
 
 
 def _reject_retired_registry(result: ActionResult) -> str:
@@ -204,15 +333,21 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
     stack_item = is_stack_item(item)
     proxy_item = is_proxy_item(item)
     registry_item = _registry_kind(item)
-    rollback_key = (("reg:wininet" if item.key == "reg:wininet" else "proxy")
+    netbios_item = is_netbios_item(item, session)
+    netbios_result_key = netbios_item and (_netbios_label_marker(item) or not (proxy_item or stack_item))
+    rollback_key = ((NETBIOS_SNAPSHOT_KEY if item.key == NETBIOS_SNAPSHOT_KEY else "netbios") if netbios_result_key else (("reg:wininet" if item.key == "reg:wininet" else "proxy")
                     if proxy_item else (item.key if type(item.key) is str and item.key in _stack_hives() else "stack")
                     if stack_item else "tcp:autotuning" if autotuning_item else
-                    FIREWALL_SNAPSHOT_KEY if firewall_item else "registry" if registry_item else item.key)
+                    FIREWALL_SNAPSHOT_KEY if firewall_item else "registry" if registry_item else item.key))
     result = ActionResult(action_id=f"rollback:{rollback_key}",
                           started_at=pw.now())
-    if elevated is None and not is_review_only_item(item):
+    if elevated is None and not is_review_only_item(item, session):
         elevated = pw.is_elevated()
     try:
+        if netbios_item:
+            _netbios_receipt_only(session, item, result)
+            result.finished_at = pw.now()
+            return result
         if proxy_item:
             _proxy_receipt_only(item, result)
             result.finished_at = pw.now()
@@ -245,7 +380,7 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
         detail = _dispatch(store, session, ctx, item, result)
     except Exception as exc:  # noqa: BLE001 - 逐项容错是刻意设计，但必须记录
         result.state = ActionState.ROLLBACK_FAILED
-        if autotuning_item or firewall_item or mtu_item or stack_item or proxy_item or item.kind in (KIND_HOSTS, KIND_DNS, KIND_REGISTRY):
+        if autotuning_item or firewall_item or mtu_item or stack_item or proxy_item or netbios_item or item.kind in (KIND_HOSTS, KIND_DNS, KIND_REGISTRY):
             result.verified = False
         result.message = f"恢复「{item.label}」失败"
         result.error = f"{type(exc).__name__}: {exc}"
@@ -271,7 +406,6 @@ _NEEDS_ELEVATION = {
     KIND_DNS,       # netsh set dnsservers
     KIND_FIREWALL,  # netsh advfirewall
     KIND_TCP,       # netsh int tcp set global
-    KIND_NETBIOS,   # winreg 写 HKLM
     KIND_HOSTS,     # hosts 位于 C:\Windows\System32\drivers\etc，普通用户不可写
 }
 
@@ -290,6 +424,8 @@ def _elevation_gate(item: BackupItem, elevated: bool) -> str:
 
 def _dispatch(store: Any, session: Any, ctx: Any, item: BackupItem,
               result: ActionResult) -> str:
+    if is_netbios_item(item, session):
+        return _netbios_receipt_only(session, item, result)
     if is_proxy_item(item):
         return _proxy_receipt_only(item, result)
     if is_stack_item(item):
@@ -307,8 +443,6 @@ def _dispatch(store: Any, session: Any, ctx: Any, item: BackupItem,
         return _rollback_firewall(item, result)
     if kind == KIND_TCP:
         return _rollback_tcp(store, session, item, result)
-    if kind == KIND_NETBIOS:
-        return _rollback_netbios(item, result)
     if kind == KIND_DHCP:
         result.state = ActionState.SKIPPED
         result.message = (
@@ -524,6 +658,8 @@ def _current_alias(guid: str, ctx: Any) -> str | None:
 
 def _rollback_registry(store, session, item, result: ActionResult) -> str:
     # No broad registry import is an authorized restoration path.
+    if is_netbios_item(item, session):
+        return _netbios_receipt_only(session, item, result)
     if is_proxy_item(item):
         return _proxy_receipt_only(item, result)
     if is_stack_item(item):
@@ -611,49 +747,17 @@ def _rollback_tcp(store: Any, session: Any, item: BackupItem, result: ActionResu
     raise RuntimeError(f"无法从备份 key 判断 TCP 参数名：{item.key}")
 
 
-def _rollback_netbios(item: BackupItem, result: ActionResult) -> str:
-    """只还原该网卡的 NetbiosOptions，旧版导出失败并不证明原值不存在。"""
-    import winreg
-    from .netbios_actions import _full_path, _read_options, _write_options
-
-    payload = item.payload
-    guid = payload["interface_guid"]
-    path = _full_path(guid)
-    existed = payload.get("existed")
-    if "original" not in payload:
-        raise ValueError("旧版 NetBIOS 备份无法确认原值，拒绝自动修改")
-    original = payload["original"]
-    if existed is True and type(original) is int and original in (0, 1, 2):
-        _write_options(guid, original)
-        if _read_options(guid) != original:
-            raise RuntimeError("NetBIOS 读回不一致")
-        return f"NetbiosOptions 已恢复为 {original}"
-    if original is None and existed is False:
-        # 原本不存在：删掉 NetbiosOptions 值（键本身留着无害，且可能已被系统重建）
-        try:
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path, 0,
-                                winreg.KEY_SET_VALUE) as key:
-                winreg.DeleteValue(key, "NetbiosOptions")
-        except FileNotFoundError:
-            result.detail.append("注册表值与键均不存在，视为已回到原始状态")
-            return "NetBIOS 配置已回到原状（原本不存在）"
-        except OSError as exc:
-            raise RuntimeError(f"删除 NetbiosOptions 失败（{path}）：{exc}") from exc
-        if _read_options(guid) is not None:
-            raise RuntimeError("NetBIOS 仍处于已设置状态")
-        return "NetBIOS 配置已回到「未设置」状态"
-    raise ValueError("无效的 NetBIOS 备份")
-
-
 # --------------------------------------------------------------------------- #
 # 给单个动作用的便利入口
 # --------------------------------------------------------------------------- #
-def _belongs_to(item: BackupItem, kind: str, action_id: str) -> bool:
+def _belongs_to(item: BackupItem, kind: str, action_id: str, session: Any = None) -> bool:
     """新会话按动作归属匹配。旧快照仅允许无歧义的类型或精确键。"""
     if kind == KIND_TCP and action_id == "tcp.autotuning":
         # Include every competing key OR owner (including malformed matches)
         # so single-action rollback cannot bypass whole-session uniqueness.
         return is_autotuning_item(item)
+    if action_id in NETBIOS_PAUSED_IDS:
+        return is_netbios_item(item, session)
     if action_id in PROXY_PAUSED_IDS:
         return is_proxy_item(item)
     if kind == KIND_REGISTRY and action_id in STACK_RESET_IDS:
@@ -688,12 +792,16 @@ def rollback_items_of_kind(store: Any, session: Any, ctx: Any, *, kind: str,
     "已恢复 N 项"——否则单条回滚通道会在什么都没做的情况下返回
     ROLLED_BACK + verified=True，与非管理员整轮回滚造假成功是同一个缺陷。
     """
-    items = [item for item in session.items if _belongs_to(item, kind, action_id)]
+    items = [item for item in session.items if _belongs_to(item, kind, action_id, session)]
     result = ActionResult(action_id=action_id, started_at=pw.now())
     if not items:
         result.state = ActionState.SKIPPED
         result.message = "本次备份会话中没有该动作产生的备份项，无可回滚内容"
-        if action_id in PROXY_PAUSED_IDS:
+        if _netbios_norm(action_id) in NETBIOS_PAUSED_IDS or _netbios_norm(kind) in (KIND_NETBIOS, "netbt"):
+            result.state = ActionState.ROLLBACK_FAILED
+            result.verified = False
+            result.message = result.error = t("repair.netbios_pause.snapshot_unconfirmed")
+        elif action_id in PROXY_PAUSED_IDS:
             result.verified = False
             result.message = t("repair.proxy_pause.record_only")
         elif kind == KIND_REGISTRY:
@@ -702,7 +810,7 @@ def rollback_items_of_kind(store: Any, session: Any, ctx: Any, *, kind: str,
         result.finished_at = pw.now()
         return result
 
-    elevated = pw.is_elevated() if any(not is_review_only_item(item) for item in items) else False
+    elevated = pw.is_elevated() if any(not is_review_only_item(item, session) for item in items) else False
     failures: list[str] = []
     restored = 0
     skipped: list[str] = []
@@ -769,6 +877,8 @@ __all__ = [
     "is_mtu_item",
     "is_stack_item",
     "is_proxy_item",
+    "is_netbios_item",
+    "NETBIOS_ROLLBACK_RESULT_IDS",
     "is_unconfirmed_registry_item",
     "is_review_only_item",
     "PROXY_ROLLBACK_RESULT_IDS",

@@ -25,13 +25,13 @@ from typing import Any, Callable, Iterable, Sequence
 from .. import platform_win as pw
 from ..backup import BackupSession, BackupStore, rollback_confirmation_fingerprint, valid_rollback_fingerprint
 from ..models import ActionState, ActionResult, ChangePreview
-from ..action_ids import STACK_RESET_IDS, PROXY_PAUSED_IDS, stack_restart_pending
+from ..action_ids import STACK_RESET_IDS, PROXY_PAUSED_IDS, NETBIOS_PAUSED_IDS, stack_restart_pending
 from ..i18n import t
 from ..dhcp_suggestions import DhcpTarget, dhcp_target_identity, can_suggest_ipv4_renew
 from ..firewall_repair_evidence import FIREWALL_SNAPSHOT_KEY
 from .base import REGISTRY, RepairAction, conflict_pairs, _order_key
 from .rollback import (rollback_item, STACK_ROLLBACK_RESULT_IDS, PROXY_ROLLBACK_RESULT_IDS,
-                       REGISTRY_ROLLBACK_RESULT_IDS, is_review_only_item)
+                       REGISTRY_ROLLBACK_RESULT_IDS, NETBIOS_ROLLBACK_RESULT_IDS, is_review_only_item)
 
 ProgressCb = Callable[[int, int, str, str], None]
 
@@ -354,6 +354,10 @@ def rollback_summary_lines(report: RollbackReport) -> list[str]:
                         for r in report.results)
     registry_failure = any(r.action_id in REGISTRY_ROLLBACK_RESULT_IDS and r.state is ActionState.ROLLBACK_FAILED
                            for r in report.results)
+    netbios_result = any(r.action_id in NETBIOS_ROLLBACK_RESULT_IDS for r in report.results)
+    netbios_failure = any(r.action_id in NETBIOS_ROLLBACK_RESULT_IDS and r.state is ActionState.ROLLBACK_FAILED for r in report.results)
+    if netbios_result:
+        lines.append(t("repair.netbios_pause.record_only"))
     if stack_result:
         lines.append(t("repair.stack.record_only"))
     if proxy_result:
@@ -367,11 +371,11 @@ def rollback_summary_lines(report: RollbackReport) -> list[str]:
             lines.append(t("repair.firewall.rollback_hint"))
         if autotuning_failure:
             lines.append(t("repair.autotuning.rollback_hint"))
-        elif not firewall_result and (not (stack_failure or proxy_failure or registry_failure) or any(
+        elif not firewall_result and (not (stack_failure or proxy_failure or registry_failure or netbios_failure) or any(
                 r.state is ActionState.ROLLBACK_FAILED
-                and r.action_id not in STACK_ROLLBACK_RESULT_IDS | PROXY_ROLLBACK_RESULT_IDS | REGISTRY_ROLLBACK_RESULT_IDS
+                and r.action_id not in STACK_ROLLBACK_RESULT_IDS | PROXY_ROLLBACK_RESULT_IDS | REGISTRY_ROLLBACK_RESULT_IDS | NETBIOS_ROLLBACK_RESULT_IDS
                 for r in report.results)):
-            lines.append("其他未还原项目请按各项说明核对后决定是否重试（备份文件未被改动）。" if stack_failure or proxy_failure or registry_failure
+            lines.append("其他未还原项目请按各项说明核对后决定是否重试（备份文件未被改动）。" if stack_failure or proxy_failure or registry_failure or netbios_failure
                          else "部分项目未能还原，可直接重试（备份文件未被改动）。")
     if any(r.action_id == "rollback:tcp:autotuning" and r.state is ActionState.ROLLED_BACK
            for r in report.results):
@@ -562,6 +566,18 @@ class RepairEngine:
         total = len(actions)
         report.planned_action_count = total
         paused_ids = set(actions) | set(plan.skipped_action_ids)
+        if not NETBIOS_PAUSED_IDS.isdisjoint(paused_ids):
+            reasons = []
+            if not PROXY_PAUSED_IDS.isdisjoint(paused_ids):
+                reasons.append(t("repair.proxy_pause.unavailable"))
+            if not STACK_RESET_IDS.isdisjoint(paused_ids):
+                reasons.append(t("repair.stack.paused"))
+            reasons.append(t("repair.netbios_pause.unavailable"))
+            report.aborted = True
+            report.abort_reason = "\n\n".join(reasons)
+            report.rollback_hint = report.abort_reason
+            report.finished_at = pw.now()
+            return report
         if (not PROXY_PAUSED_IDS.isdisjoint(paused_ids)
                 and not STACK_RESET_IDS.isdisjoint(paused_ids)):
             report.aborted = True
@@ -849,7 +865,7 @@ class RepairEngine:
         # 提权状态算一次即可：items 可能有十几项，每项都去问一次系统没必要。
         # 非管理员时会话里需要写 HKLM / 跑 netsh 的项会被标为 SKIPPED 并说明原因，
         # 而不是标成"失败"——后者会让用户以为备份文件坏了。
-        elevated = pw.is_elevated() if any(not is_review_only_item(item) for item in session.items) else False
+        elevated = pw.is_elevated() if any(not is_review_only_item(item, session) for item in session.items) else False
         for item in reversed(session.items):
             report.results.append(rollback_item(self.store, session, ctx, item,
                                                 elevated=elevated))
@@ -892,7 +908,7 @@ def create_manual_backup(store: BackupStore, ctx: Any) -> BackupSession:
     seen_keys: set[str] = set()
 
     for action_id in REGISTRY.ids():
-        if action_id in STACK_RESET_IDS or action_id in PROXY_PAUSED_IDS:
+        if action_id in STACK_RESET_IDS or action_id in PROXY_PAUSED_IDS or action_id in NETBIOS_PAUSED_IDS:
             continue  # Broad historical registry exports are review-only.
         spec = REGISTRY.spec(action_id)
         if spec is None or spec.parameterized:
@@ -954,7 +970,7 @@ def create_manual_backup(store: BackupStore, ctx: Any) -> BackupSession:
     else:
         session.note = f"手工备份成功，共 {len(captured)} 项状态快照"
 
-    session.note += "\n" + t("repair.stack.manual_omitted") + "\n" + t("repair.proxy_pause.manual_omitted")
+    session.note += "\n" + t("repair.stack.manual_omitted") + "\n" + t("repair.proxy_pause.manual_omitted") + "\n" + t("repair.netbios_pause.manual_omitted")
     store.save(session)
     return session
 

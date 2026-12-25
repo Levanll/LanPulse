@@ -1355,8 +1355,8 @@ CATALOG: dict[str, str] = {
     "action.firewall.ensure_enabled.title": "Re-enable Windows Firewall",
     "action.firewall.ensure_enabled.description": "Turns the firewall back on when a profile is "
                                                   "found unexpectedly disabled.",
-    "action.netbios.disable_public.title": "Persistently disable NetBIOS over TCP/IP (advanced compatibility)",
-    "action.netbios.disable_public.description": "Writes NetbiosOptions=2 for deliberate advanced callers only; not recommended automatically. May disrupt legacy name resolution, file sharing or printer access. Consult IT on managed networks. Registry readback does not establish operational activation or restored connectivity.",
+    "action.netbios.disable_public.title": "Disable NetBIOS over TCP/IP (paused)",
+    "action.netbios.disable_public.description": "Advanced NetBIOS writes and automatic rollback are temporarily unavailable. Old backups cannot establish an actual write, restore only changed values or preserve later settings. Old records are for review only; legacy name resolution, file sharing or printers may be affected. Consult IT on managed networks.",
 
     # ------------------------------------------------------------------ #
     # Repair actions: shared / base
@@ -2823,6 +2823,12 @@ CATALOG: dict[str, str] = {
     "repair.stack.record_only": "Historical stack exports contain partial registry state only and will not be restored automatically, before or after restart. Review locally or consult IT; a previous restored marker is not proof of recovery.",
     "repair.stack.snapshot_unconfirmed": "Stack backup metadata is inconsistent; automatic restoration is refused.",
     "repair.stack.manual_omitted": "Full-stack registry exports omitted: historical partial stack records are for review only.",
+    "repair.netbios_pause.unavailable": "NetBIOS writes and automatic rollback are paused: older adapter registry records cannot establish an actual write or original state, or reliably preserve later configuration. No setting changed. Legacy naming, shares or printers may be affected; consult IT on managed networks.",
+    "repair.netbios_pause.record_only": "Valid historical NetBIOS adapter registry records are for local review only; unconfirmed or conflicting records will fail. None is automatically restored or proves an actual write or restoration of the original state. Consult IT on managed networks.",
+    "repair.netbios_pause.snapshot_unconfirmed": "Historical NetBIOS record has an unconfirmed kind, owner, target, value or competing record; not restored.",
+    "repair.netbios_pause.manual_omitted": "NetBIOS adapter registry backup omitted; historical records are for review only.",
+    "backup.netbios_historical_suffix": " (historical restoration timestamp, not proof)",
+    "backup.netbios_historical_timestamp": "Historical restoration timestamp: {time} (does not prove original state was restored)",
     "repair.proxy_pause.unavailable": "WinINET manual proxy writes and automatic rollback are paused. Old full HKCU registry exports cannot establish the same user or restoration of only changed values. Review Windows proxy settings; consult IT on managed computers.",
     "repair.proxy_pause.record_only": "Historical full WinINET HKCU registry exports are for local review only, not automatic import or restoration, and do not prove the original state was restored. Review Windows proxy settings; consult IT on managed computers.",
     "repair.proxy_pause.snapshot_unconfirmed": "The historical WinINET record's kind, key, owner or scope is inconsistent; not restored.",
@@ -2832,7 +2838,7 @@ CATALOG: dict[str, str] = {
     "repair.registry.retired_unconfirmed": "The retired registry record has unconfirmed restoration scope and was refused automatic restoration. Review locally or consult IT.",
     "backup.registry_historical_timestamp": "Historical restore record time: {time}. This timestamp does not establish restoration of the original settings.",
     "backup.confirm_unconfirmed_registry_summary": "This backup contains {n} records from {time}; {skipped} are unavailable for automatic restoration or review-only. Unconfirmed retired registry records will fail, not be restored successfully. Attempt restoration of remaining supported records?",
-    "backup.confirm_review_summary": "This backup contains {n} records from {time}. {skipped} review-only record(s) will not be restored. Attempt restoration of remaining supported records?",
+    "backup.confirm_review_summary": "This backup contains {n} records from {time}. {skipped} are unavailable for automatic restoration; unconfirmed or conflicting records will fail. Attempt restoration of remaining independent supported records?",
     "repair.stack.dispatched": "Reset commands dispatched",
     "repair.stack.pending_detail": "The reset commands returned success and the existing read command ran. The reset effect is unverified. Restart Windows yourself when convenient, then run a checkup or retest the affected app; restarting alone does not prove recovery.",
     "repair.stack.pending_row": "Restart & retest",

@@ -1274,8 +1274,8 @@ CATALOG: dict[str, str] = {
     "action.mtu.optimize.description": "保留高级调用的参数兼容，但当前暂停持久写入与自动回滚。备份只记录当时活动 MTU，无法确认原持久策略。单目标探测不足以推荐此动作。",
     "action.firewall.ensure_enabled.title": "重新启用 Windows 防火墙",
     "action.firewall.ensure_enabled.description": "当检测到防火墙域配置被意外关闭时，恢复为开启状态。",
-    "action.netbios.disable_public.title": "持久禁用 NetBIOS over TCP/IP（高级兼容动作）",
-    "action.netbios.disable_public.description": "仅供明确确认适用性的高级调用，写入 NetbiosOptions=2，不自动推荐。可能影响旧式名称解析、文件共享或打印机访问；受管理网络请咨询 IT。注册表读回不证明实际生效或联网恢复。",
+    "action.netbios.disable_public.title": "禁用 NetBIOS over TCP/IP（已暂停）",
+    "action.netbios.disable_public.description": "高级 NetBIOS 写入及自动回滚暂不可用：旧备份不能确认实际写入、仅还原被改值或保留后续设置。旧记录仅供核对；旧式名称解析、文件共享或打印机访问可能受影响，受管理网络请咨询 IT。",
 
     # ------------------------------------------------------------------ #
     # 修复动作：通用 / base
@@ -2679,6 +2679,12 @@ CATALOG: dict[str, str] = {
     "repair.stack.record_only": "历史协议栈快照仅含部分注册表参数，重启前后均不自动还原。可本机核对或咨询 IT；旧还原标记不证明已恢复原状态。",
     "repair.stack.snapshot_unconfirmed": "协议栈备份元数据不一致，拒绝自动恢复。",
     "repair.stack.manual_omitted": "已省略完整协议栈的注册表快照采集；历史部分记录仅供核对。",
+    "repair.netbios_pause.unavailable": "NetBIOS 写入及自动回滚暂停：旧网卡注册表记录不能确认实际写入或原状态，无法可靠保留后续配置。未修改设置。旧式名称解析、共享或打印机可能受影响；受管理网络请咨询 IT。",
+    "repair.netbios_pause.record_only": "有效历史 NetBIOS 网卡注册表记录仅供本机核对；未确认或冲突记录将失败，均不自动还原，也不证明实际写入或原状态恢复。受管理网络请咨询 IT。",
+    "repair.netbios_pause.snapshot_unconfirmed": "NetBIOS 历史记录的类型、归属、目标、值或重复记录不一致；未恢复。",
+    "repair.netbios_pause.manual_omitted": "已省略 NetBIOS 网卡注册表备份；历史记录仅供核对。",
+    "backup.netbios_historical_suffix": "（历史恢复时间记录，非实际恢复证明）",
+    "backup.netbios_historical_timestamp": "历史恢复时间记录：{time}（不证明实际恢复原状态）",
     "repair.proxy_pause.unavailable": "WinINET 手动代理写入及自动回滚暂停。旧整项 HKCU 注册表快照不能确认同一用户或仅恢复所改值。请核对 Windows 代理设置，受管理电脑咨询 IT。",
     "repair.proxy_pause.record_only": "历史 WinINET HKCU 整项注册表快照仅供本机核对；不自动导入或恢复，不证明已恢复原状态。可核对 Windows 代理设置，受管理电脑咨询 IT。",
     "repair.proxy_pause.snapshot_unconfirmed": "WinINET 历史记录的类型、键、归属或范围不一致；未还原。",
@@ -2688,7 +2694,7 @@ CATALOG: dict[str, str] = {
     "repair.registry.retired_unconfirmed": "旧通用注册表记录无法确认恢复范围，自动还原已拒绝；仅保留供本机核对或咨询 IT。",
     "backup.registry_historical_timestamp": "历史还原记录时间：{time}。该时间不证明原配置已恢复。",
     "backup.confirm_unconfirmed_registry_summary": "此备份包含 {time} 的 {n} 项记录，其中 {skipped} 项不可自动恢复或仅供核对。未确认的旧通用注册表记录将失败，而非成功恢复。是否尝试恢复其余受支持记录？",
-    "backup.confirm_review_summary": "此备份包含 {time} 的 {n} 项记录，其中 {skipped} 项仅供核对，不会还原。是否尝试恢复其余受支持记录？",
+    "backup.confirm_review_summary": "此备份包含 {time} 的 {n} 项记录，其中 {skipped} 项不可自动恢复；未确认或冲突记录将失败。是否尝试恢复其余独立且受支持记录？",
     "repair.stack.dispatched": "重置命令已下发",
     "repair.stack.pending_detail": "重置命令返回成功且原有读取命令可运行，尚未验证重置效果。请在合适时机由您重启 Windows，再运行体检或复测实际应用；重启本身不证明问题已修复。",
     "repair.stack.pending_row": "待重启复测",
