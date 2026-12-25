@@ -237,7 +237,7 @@ def test_main_window_uses_shared_runner_without_touching_report():
 def test_four_wlan_bands_exact_bilingual_and_responsive_geometry(monkeypatch):
     from PySide6.QtCore import QPoint, QRect, Qt
     from PySide6.QtTest import QTest
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QLabel
     from app.ui.pages.scenario import ScenarioPage
     from app.ui.theme import QSS
 
@@ -271,6 +271,37 @@ def test_four_wlan_bands_exact_bilingual_and_responsive_geometry(monkeypatch):
         scroll.setValue(max(scroll.minimum(), min(scroll.maximum(), target)))
         app.processEvents()
 
+    def natural_height():
+        # Unconstrained ordinary QLabel with the same effective rendering
+        # properties, outside the tested layout. Never clear the live minimum.
+        reference = QLabel(label.parentWidget())
+        try:
+            reference.setStyleSheet(label.styleSheet())
+            reference.setFont(label.font())
+            reference.setTextFormat(label.textFormat())
+            reference.setWordWrap(label.wordWrap())
+            reference.setAlignment(label.alignment())
+            reference.setMargin(label.margin())
+            reference.setIndent(label.indent())
+            reference.setFrameStyle(label.frameStyle())
+            reference.setContentsMargins(label.contentsMargins())
+            reference.setTextInteractionFlags(label.textInteractionFlags())
+            reference.setText(label.text())
+            reference.ensurePolished()
+            assert reference.minimumHeight() == 0 and reference.minimumWidth() == 0
+            assert reference.font() == label.font()
+            assert reference.fontMetrics().lineSpacing() == label.fontMetrics().lineSpacing()
+            assert reference.contentsMargins() == label.contentsMargins()
+            assert reference.frameWidth() == label.frameWidth()
+            assert reference.margin() == label.margin() and reference.indent() == label.indent()
+            assert reference.alignment() == label.alignment()
+            assert reference.wordWrap() == label.wordWrap() and reference.textFormat() == label.textFormat()
+            assert reference.textInteractionFlags() == label.textInteractionFlags()
+            assert reference.text() == label.text()
+            return reference.heightForWidth(label.width())
+        finally:
+            reference.deleteLater()
+
     def settled_geometry():
         # The measured-height label owns a queued zero-delay fit. Allow
         # bounded ordinary event processing, never force a size or layout.
@@ -291,7 +322,9 @@ def test_four_wlan_bands_exact_bilingual_and_responsive_geometry(monkeypatch):
             required = label.heightForWidth(label.width())
             if (sample == previous and label.isVisible() and required > 0
                     and label.minimumHeight() == required and label.height() >= required):
-                return
+                natural = natural_height()
+                if natural == required:
+                    return
             previous = sample
         pytest.fail(f"WLAN geometry did not settle within 10 bounded event polls: {sample}")
 
@@ -303,7 +336,7 @@ def test_four_wlan_bands_exact_bilingual_and_responsive_geometry(monkeypatch):
         assert 0 < label.width() <= viewport.width()
         required = label.heightForWidth(label.width())
         assert required > 0 and label.height() >= required
-        assert label.minimumHeight() == required
+        assert label.minimumHeight() == required == natural_height()
         if label.height() <= viewport.height():
             place(label, label.height() // 2)
             assert viewport.rect().contains(label.mapTo(viewport, QPoint(0, 0)))
@@ -374,10 +407,13 @@ def test_four_wlan_bands_exact_bilingual_and_responsive_geometry(monkeypatch):
             assert all(widget.font().pointSizeF() > size for widget, size in normal.items())
             full_geometry()
             long_minimum = label.minimumHeight()
+            long_width, long_height, long_font = label.width(), label.height(), label.font()
             page.begin_wlan_history()
             assert label.text() == i18n.t("wlan_history.reading") and not page.btn_wlan_history.isEnabled()
             settled_geometry()
+            assert label.width() == long_width and label.font() == long_font
             assert label.minimumHeight() < long_minimum  # Long -> short, no stale minimum.
+            assert label.height() < long_height  # Actual allocation also shrinks.
             for result in (_ok(), _ok([_row(200), _row(), _row(), _row()], True),
                            {"state": "missing"}, {"state": "disabled"}, {"state": "unavailable"}):
                 page.begin_wlan_history()
