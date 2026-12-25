@@ -659,7 +659,9 @@ class ScenarioPage(QWidget):
         lay.addWidget(proxy_env)
 
         wpad = Panel()
-        self.wpad_config_hint = QLabel("")
+        # Reuse the existing owned natural-height measurement (including
+        # release of the old minimum); ordinary wrapping clipped this panel.
+        self.wpad_config_hint = _WlanHistoryResultLabel()
         self.wpad_config_hint.setWordWrap(True)
         self.wpad_config_hint.setTextFormat(Qt.TextFormat.PlainText)
         wpad.body.addWidget(self.wpad_config_hint)
@@ -675,7 +677,7 @@ class ScenarioPage(QWidget):
         self.btn_wpad_stop.clicked.connect(self.wpad_config_stop_requested.emit)
         self.btn_wpad_details.clicked.connect(self._view_wpad_config)
         self.btn_wpad_clear.clicked.connect(self.clear_wpad_config)
-        self.wpad_config_status = QLabel("")
+        self.wpad_config_status = _WlanHistoryResultLabel()
         self.wpad_config_status.setWordWrap(True)
         self.wpad_config_status.setTextFormat(Qt.TextFormat.PlainText)
         wpad.body.addWidget(self.wpad_config_status)
