@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2547 条双语文案 / 1240 项测试（正式 Windows PR CI 与合并主分支 CI 均已通过；未执行手动参考命令）。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2583 条双语文案 / 1243 项测试（当前源候选预计；正式 Windows CI 未运行。上一已验证基线 1240 主用例、192 子测试、2547 双语键）。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1240 个静态主用例；以实际结果为准）
+# 全量测试（1243 个静态主用例；以实际结果为准）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -174,11 +174,11 @@ lanpulse/
 │   ├── checks/                14 个检测单元（各自独立可测）
 │   └── repair/                修复引擎 + 15 个原子动作 + 回滚分派
 ├── app/
-│   ├── i18n_zh.py / i18n_en.py 2547 条文案，两语言 key 必须完全一致
+│   ├── i18n_zh.py / i18n_en.py 2583 条文案，两语言 key 必须完全一致
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1240 项（静态主用例数量）
+├── tests/                     1243 项（静态主用例数量）
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1240 项（已通过正式 CI） |
+| 单元 | `pytest tests -q` | 1243 项（当前源候选预计，待正式 CI） |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1152,3 +1152,14 @@ V2 仅把弹窗八组较长指引拆成更短独立纯文本双语标签，保�
 
 
 
+
+### 2026-12-26 Wi-Fi 网络不可见手动指引（源候选）
+
+当前候选从 v1.7.63 精确发布主分支 608c84b269540e68f7f9141b2a9429306220b99f 增加独立手动静态指引入口，不把网卡可见、WlanSvc、历史记录或飞行模式判定为无线电状态或根因。指南分别提示查看设备厂商无线开关说明、Windows Wi-Fi 控件与飞行模式（Windows 可能保留先前 Wi-Fi 偏好）、在方便时查看另一设备的预期网络列表、核对频段支持，受管理或控件不可用时咨询管理员；不要求切换、连接陌生网络、修改驱动/路由器/策略或重置。双语纯文本、显式手动打开、键盘/关闭与重开、无任何系统读取、扫描、命令、设置更改、输出、诊断、动作、报告或评分；保持原 Wi-Fi 可用性及历史功能独立。
+
+原生 WLAN ABI 独立 QA 首次 run 51808509702/job160167839773 在固定 SDK 与编译器文件路径及摘要记录后超时取消，未有编译、实际 include、COFF 或清理证据，不据此声称原生兼容性；本候选完全无原生新调用。历史正式 Windows PR 与主 CI 1240 passed + 192 subtests、各 2547 双语键。V2 新增 3 个静态主用例及各 21 双语键，预期 1243 主用例、192 子测试、各 2568 双语键；首次正式 CI 结果见下文。参考 [Windows Wi-Fi 排查](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/fix-wi-fi-connection-issues-in-windows)、[Windows 飞行模式设置](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/essential-network-settings-and-tasks-in-windows)、[Wi-Fi 管理策略](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-wifi)。
+
+#351 V2 首次正式 Windows PR CI（51810410871/job160173880460，实际合成提交 68c2dec683a4990b383cb7e4bc6e72facc4b3811、树 de3ee1927fc1101164e874a6b9d0b0d6cac03da6）失败：1241 passed、2 failed、192 subtests passed、199 warnings、146.35 秒，后续一致性等门禁未执行。键盘实际入口测试在打开前 app.focusWidget() 为 None 失败，不能据此认定产品键盘故障；英文有效放大字体高度 22 的 420×300 弹窗 compare_limit 控件尺寸超限，原错误列表截断具体尺寸，不能提前确定根因。静态边界测试通过，不替代两项失败。V3 保留原句含义，将 compare_limit 分为不连接陌生网络与比较范围限制两个标签；正常 Qt 窗口激活后限时核实实际活动窗口及焦点，显式模态返回时恢复可见可用入口焦点，真实键盘开关/重新打开，不用点击作为后备。模态失败完整重新抛出，保留所有实际字体/尺寸、独立 HFW、双角/状态不变检查。V3 新增 1 双语键（当前各 2569），预计 1243 主用例、192 子测试，尚未执行修正后正式 CI；不宣称实际 WLAN/系统状态。
+
+#351 V3 第一次修正后正式 Windows CI（51811518435/job160177399750，实际合成提交 6c950f1e2fbe4326b8d9b0b1ef3dca63a280f211、树 025629e4fcd795b834a24177924c6f4265aa50f8）仍未通过：1241 passed、2 failed、192 subtests passed、200 warnings、105.31 秒、退出 1。实际键盘打开、模态中忙碌/双语/报告等检查及键盘关闭完成，关闭后 offscreen 活动窗口和实际焦点均 None，入口可见、可用，未完成重开验收，不认定真实桌面焦点故障。英文有效放大字体高 22 的 420×300 弹窗 band 控件为 371×308、视口 387×228；未通过完整可达验收，后续门禁未执行。
+V4 批量拆分剩余较长双语语义，每个英文正文标签最多 60 字符，保持无线控制、飞行模式、其他设备范围、频段文档、禁止仅因此修改、管理限制及后续帮助全部含义。保留原实际字体、独立 HFW、完整两角、窗口大小、状态/报告等测试。依据 [Qt QWidget.focusWidget](https://doc.qt.io/qt-6/qwidget.html#focusWidget) 区分窗口内记忆焦点与 [QApplication.activeWindow/focusWidget](https://doc.qt.io/qt-6/qapplication.html#activeWindow) 实际活动窗口；关闭后先验证父窗记忆焦点为入口且无其他活动窗口或模态，仅当 offscreen 没有活动窗口时由测试重新激活父窗（不设置入口焦点），再严格验证实际焦点，不以此声称原生桌面系统自动返回焦点。产品不抢占系统前台，仍在入口可见及可用时明确恢复本窗焦点。尺寸失败直接打印完整语义/实际宽高/视口/自然 HFW/自身 HFW/最小高度。V4 新增 14 双语键，预计各 2583、1243 主用例和 192 子测试；尚未运行正式 CI。
