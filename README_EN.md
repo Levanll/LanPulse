@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.63-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.63-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.64-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.64-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -150,6 +150,8 @@ A scenario **only selects which checks run — it never changes how any check de
 For intermittent dropouts, the scenario page offers an explicit local read of recorded Windows Wi-Fi connection events over the past 24 hours, grouped into less than 15 minutes, 15 minutes to under one hour, one to under six hours, and six to 24 hours. Counts cover at most 200 matching records across adapters, not matched to a particular dropout, wake, VPN or current adapter. Disconnections can be intentional; no matching records read does not prove stable connectivity.
 
 If the Wi-Fi option is missing, explicitly read WLAN AutoConfig status, aggregate direct required-service states, and administrative-state counts for visible physical WLAN-typed adapters on the scenario page. Get manual troubleshooting guidance based on observed states. No Wi-Fi scan, network probe, service start, settings change or saved result; no identified adapter does not prove hardware absent, and administrative Up does not prove a connection. See [Microsoft’s Windows Wi-Fi troubleshooting guide](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/fix-wi-fi-connection-issues-in-windows).
+
+If Windows lists a Wi-Fi adapter but no networks appear, or its Wi-Fi control is missing, open the adjacent “Can't find Wi-Fi networks? Manual guide”. Review device wireless controls, Windows Wi-Fi and Airplane mode separately (Windows may retain prior Wi-Fi preferences), compare another device's expected network list if convenient, and review supported band documentation. Consult the administrator on managed devices; do not bypass restrictions or change settings on this basis. This independent static guide is not a test: it does not read radio state, scan, probe, execute commands, change settings or save data. A listed adapter, running service or displayed switch state does not establish network visibility or reachability.
 
 If the Internet works but a NAS, printer or shared folder cannot be found, explicitly read Windows-reported local connection profile categories on the scenario page. Results show only the interface index and Public, Private, Domain authenticated or unknown categories, preserve multiple rows, and count omitted or unverifiable records. No device scan, SMB or port test, network-category or security change. Check the intended connection and permissions; Private does not establish sharing access, and untrusted networks should retain protections. See [Microsoft’s Windows file sharing guide](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/file-sharing-over-a-network-in-windows).
 
