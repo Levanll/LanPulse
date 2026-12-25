@@ -925,6 +925,14 @@ CATALOG: dict[str, str] = {
     "check.ip.note.prefix_invalid": "Abnormal prefix length",
     "check.ip.note.nat": "Outbound traffic is NAT-translated",
     "check.ip.note.public_direct": "Holds a public address directly",
+    "check.ip.scope.rfc1918": "RFC1918 private address",
+    "check.ip.scope.shared": "RFC6598 shared address",
+    "check.ip.scope.other": "Other IPv4 address",
+    "check.ip.scope.unknown": "Address type unconfirmed",
+    "check.ip.scope.note.rfc1918": "In RFC1918 private address space; the local address does not establish NAT, the actual traffic path or external reachability.",
+    "check.ip.scope.note.shared": "In RFC6598 shared address space, which ISPs and VPNs may use. This does not establish ISP CGNAT, the actual traffic path or external reachability.",
+    "check.ip.scope.note.other": "Outside RFC1918 and RFC6598; other special-use addresses are possible. This does not establish a public endpoint, global reachability, NAT or the actual traffic path.",
+    "check.ip.scope.note.unknown": "The local IPv4 address type could not be confirmed; this does not establish NAT or external reachability.",
     "check.ip.detail.line": "• {name} | {status} | {ip}/{prefix} | {mode} | gateway {gw}",
 
     # ------------------------------------------------------------------ #

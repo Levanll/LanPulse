@@ -24,21 +24,47 @@ from ._primary_ipv4_state import nonpreferred, state_metric
 # 这不是「一定坏」，因此是 WARN 而不是 CRITICAL。
 APIPA_PREFIX = "169.254."
 
-PRIVATE_NETS = (
+_RFC1918_NETS = (
     ipaddress.ip_network("10.0.0.0/8"),
     ipaddress.ip_network("172.16.0.0/12"),
     ipaddress.ip_network("192.168.0.0/16"),
-    ipaddress.ip_network("100.64.0.0/10"),  # CGNAT / 运营商大内网，校园网与宽带常见
 )
+_SHARED_NET = ipaddress.ip_network("100.64.0.0/10")
+# Compatibility: the historical evidence field combines both spaces.
+PRIVATE_NETS = (*_RFC1918_NETS, _SHARED_NET)
+_ADDRESS_SCOPE_KINDS = ("rfc1918", "shared", "other", "unknown")
+ADDRESS_SCOPE_VALUE_KEYS = frozenset(f"check.ip.scope.{kind}" for kind in _ADDRESS_SCOPE_KINDS)
+ADDRESS_SCOPE_NOTE_KEYS = frozenset(f"check.ip.scope.note.{kind}" for kind in _ADDRESS_SCOPE_KINDS)
 
 
 def is_private(addr: str) -> bool:
-    """是否为 RFC1918 私有地址（含运营商 CGNAT 段）。非法地址返回 False。"""
+    """历史兼容：合并 RFC1918 私有空间与 RFC6598 共享空间；非法地址返回 False。"""
     try:
         ip = ipaddress.IPv4Address(addr)
     except ipaddress.AddressValueError:
         return False
     return any(ip in net for net in PRIVATE_NETS)
+
+
+def _ipv4_address_scope(addr: object) -> str:
+    """Classify only two fixed IPv4 spaces, not reachability or NAT."""
+    if type(addr) is not str:
+        return "unknown"
+    try:
+        ip = ipaddress.IPv4Address(addr)
+    except ipaddress.AddressValueError:
+        return "unknown"
+    if any(ip in net for net in _RFC1918_NETS):
+        return "rfc1918"
+    if ip in _SHARED_NET:
+        return "shared"
+    return "other"
+
+
+def _address_scope_metric(addr: object) -> Metric:
+    kind = _ipv4_address_scope(addr)
+    return Metric("metric.address_type", f"check.ip.scope.{kind}",
+                  f"check.ip.scope.note.{kind}", ok=None)
 
 
 def host_network(addr: str, prefix_len: int) -> ipaddress.IPv4Network | None:
@@ -110,11 +136,7 @@ class IpConfigCheck:
                 "metric.ipv4", f"{ip}/{prefix}",
                 t("check.ip.note.network", net=net) if net else t("check.ip.note.prefix_invalid"),
                 ok=(None if net is not None and nonpreferred(primary) else net is not None)))
-            metrics.append(Metric(
-                "metric.address_type",
-                t("value.private") if is_private(ip) else t("value.public"),
-                t("check.ip.note.nat") if is_private(ip) else t("check.ip.note.public_direct"),
-                ok=True))
+            metrics.append(_address_scope_metric(ip))
             if net is None:
                 severity = Severity.WARN
                 problems.append(t("check.ip.problem.invalid_prefix", n=prefix))

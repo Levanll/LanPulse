@@ -14,6 +14,7 @@ from typing import Any, Iterable
 
 from core.i18n import t
 from core.models import CheckResult, Metric, Severity
+from core.checks.ip_check import ADDRESS_SCOPE_VALUE_KEYS, ADDRESS_SCOPE_NOTE_KEYS
 
 MISSING_PREFIX = "\u27e6"  # ⟦
 
@@ -37,6 +38,9 @@ def tr(text: str, **fmt: Any) -> str:
 
 def tr_metric(m: Metric) -> tuple[str, str]:
     """返回 (翻译后的指标名, 翻译后的备注)。"""
+    if (type(m.note) is str and m.note in ADDRESS_SCOPE_NOTE_KEYS
+            and m.name != "metric.address_type"):
+        return tr_or_raw(m.name), m.note
     return tr_or_raw(m.name), tr_or_raw(m.note)
 
 
@@ -44,6 +48,8 @@ def tr_metric_value(m: Metric) -> str:
     # Only these fixed diagnostic method tokens are translatable. Dynamic
     # network values and unrecognized legacy values remain literal.
     if type(m.value) is str:
+        if m.name == "metric.address_type" and m.value in ADDRESS_SCOPE_VALUE_KEYS:
+            return t(m.value)
         if m.name == "metric.resolve_via":
             key = {"dnsapi": "value.dnsapi", "getaddrinfo": "value.getaddrinfo"}.get(m.value)
             if key is not None:

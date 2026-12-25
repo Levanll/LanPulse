@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2428 条双语文案 / 1203 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2436 条双语文案 / 1206 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1203 项）
+# 全量测试（1206 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1203 项
+├── tests/                     1206 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1203 项 |
+| 单元 | `pytest tests -q` | 1206 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1064,3 +1064,7 @@ Microsoft [Wi-Fi 故障排查](https://learn.microsoft.com/en-us/troubleshoot/wi
 
 
 #333 V4 正式 Windows PR CI（51761123460/job160016341444，75.69 秒）及合并主分支 CI（51761487838/job160017507737，92.99 秒）均通过 1203 passed + 192 subtests、零跳过、各 2428 个双语键及全部门禁；精确主分支 b8a3da81a9f57ab03567035231ae1a17c6a1bea9。严格自然 HFW、实际高度缩小和原完整几何测试通过，不证明实际 Windows WLAN 提供程序兼容性或网络故障归属；未读取真实用户日志。v1.7.55 正式发布、资产和 Pages 部署仍须独立验证。
+
+
+### IPv4 地址空间中性观察（候选，待正式 CI）
+用户 [Tailscale #17687](https://github.com/tailscale/tailscale/issues/17687)、[mihomo #239](https://github.com/mihomo-party-org/clash-party/issues/239) 及 [Microsoft Q&A 4020774](https://learn.microsoft.com/en-us/answers/questions/4020774/how-do-i-configure-microsoft-wifi-direct-virtual-a) 涉及 Windows VPN/访问/端口困惑；是其他项目或公开用户个案，不证明 LanPulse 缺陷、运营商 CGNAT 或具体故障原因。参考 [RFC6598](https://www.rfc-editor.org/rfc/rfc6598.html)、[IANA IPv4 特殊地址空间](https://www.iana.org/assignments/iana-ipv4-special-registry)、[Tailscale 地址重叠文档](https://tailscale.com/docs/reference/troubleshooting/network-configuration/cgnat-conflicts)、[Microsoft 远程访问说明](https://learn.microsoft.com/en-us/windows-server/remote/remote-desktop-services/clients/remote-desktop-allow-outside-access)。原 IP 检测的地址类型指标将 RFC1918 与 RFC6598 合并并称 NAT，其他地址（甚至特殊地址及畸形）称直接公网，且评为符合预期，超出本机地址证据。仅将现有该指标用严格纯字符串 IPv4 解析分类为固定 RFC1918 私有、RFC6598 共享、其他 IPv4（非上述两个固定范围，仍可能为特殊用途）、未确认，均 `ok=None` 中性；不借用版本相关 is_global/is_private 推断，不认定 NAT、运营商 CGNAT、实际流量路径、端口映射、外部可达或公网端点。主网卡选择、原地址/前缀/网关/状态、无 IP/APIPA 分支、严重性/健康分、原始证据（历史兼容 is_private 及 private bool 仍合并范围）、根因、建议/修复动作均不改，不新增探测/系统修改或数据。新指标使用固定中英文值/备注键，UI/HTML/TXT 仅针对该指标的闭合键显示语言，JSON 保持原字段结构（新观察值/备注为固定键）；历史已存原观察、分数及证据不重解释，不把旧 private bool 当 RFC1918。新增 3 个测试及 8 个双语键，覆盖精确范围边界/畸形/其他特殊地址、合成现有检测与旧指标基准的其余字段/分数/根因/动作一致、原无 IP/APIPA 安全资格、实际双语离屏详情和中性行、HTML/TXT/JSON 实际合成导出往返、历史原值及其他动态键不误译。未读取真实网卡、运营商或远程端点，不证明 NAT 或实际连通性；仍须正式 Windows CI。

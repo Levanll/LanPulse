@@ -37,6 +37,7 @@ from app.ui.i18n_ui import tr_metric_value, tr_or_raw
 from app.ui.theme import T
 from core.i18n import t
 from core.checks._secondary_ipv4 import SECONDARY_NOTE_KEYS
+from core.checks.ip_check import ADDRESS_SCOPE_NOTE_KEYS
 from core.checks.web_timing_check import WEB_HTTP_NOTE_KEYS, WEB_ADDRESS_FAMILY_NOTE_KEYS, WEB_CERT_VERIFICATION_NOTE_KEYS
 
 
@@ -296,6 +297,9 @@ def _metric_name(metric: Metric) -> str:
 def _metric_note(metric: Metric) -> str:
     # Only allowlisted fixed notes follow the export language. Existing
     # dynamic/legacy notes keep their original literal representation.
+    if (metric.name == "metric.address_type" and type(metric.note) is str
+            and metric.note in ADDRESS_SCOPE_NOTE_KEYS):
+        return t(metric.note)
     if metric.name == "metric.resolve_methods" and metric.note == "check.dns_resolve.note.method_scope":
         return t(metric.note)
     if (type(metric.name) is str and type(metric.note) is str
