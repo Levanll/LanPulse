@@ -8,7 +8,7 @@ from app import i18n_en, i18n_zh
 from core import i18n, platform_win as pw, wifi_availability as wa
 
 
-_KEYS = ["scope","scope_manual","no_read","no_change","physical","physical_detail","wifi","airplane","airplane_limit","compare","compare_limit","band","band_limit","managed","managed_limit","next","next_limit","next_limit2"]
+_KEYS = ["scope","scope_manual","no_read","no_change","physical","physical_detail","wifi","airplane","airplane_limit","compare","compare_limit","compare_scope","band","band_limit","managed","managed_limit","next","next_limit","next_limit2"]
 
 
 def test_guide_closed_static_module_and_translation():
@@ -33,7 +33,8 @@ def test_guide_closed_static_module_and_translation():
         ("no_read","This guide does not read radio state or scan Wi-Fi","本指引不会读取无线电状态，也不扫描"),
         ("no_change","changes no settings","不更改任何设置"),
         ("airplane_limit","alone does not establish","无法确认"),
-        ("compare_limit","does not prove","不能证明"),
+        ("compare_limit","Do not join unknown networks","不要连接陌生网络"),
+        ("compare_scope","does not prove","不能证明"),
         ("band_limit","does not justify changing","不要"),
         ("managed_limit","does not read or diagnose","不读取或判断"),
         ("next_limit","does not establish","不能证明"),
@@ -92,6 +93,19 @@ def _assert_labels(dialog):
         assert label.contextMenuPolicy() == Qt.ContextMenuPolicy.NoContextMenu
         assert label.focusPolicy() == Qt.FocusPolicy.NoFocus
     assert dialog.windowTitle() == dialog.scroll.accessibleName() == i18n.t("wifi_manual.title")
+
+
+def _wait_keyboard_focus(app,window,button,phase):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    for _ in range(50):
+        app.processEvents(); QTest.qWait(10)
+        if (app.activeWindow() is window and app.focusWidget() is button
+                and button.hasFocus() and button.focusPolicy()==Qt.FocusPolicy.StrongFocus):
+            return
+    raise AssertionError(("Wi-Fi guide keyboard focus",phase,"active window",app.activeWindow(),
+                          "focus widget",app.focusWidget(),"button focus",button.hasFocus(),
+                          "button visible/enabled",button.isVisible(),button.isEnabled()))
 
 
 def test_actual_entry_keyboard_busy_locale_reopen_report_invariance(tmp_path,monkeypatch):
@@ -173,11 +187,16 @@ def test_actual_entry_keyboard_busy_locale_reopen_report_invariance(tmp_path,mon
         for busy,close_mode in ((True,"button"),(False,"escape"),(False,"window")):
             if not busy and not release.is_set():
                 release.set(); assert window._runner.wait(2000); app.processEvents()
-            page._scenario_scroll.ensureWidgetVisible(button); button.setFocus(); app.processEvents()
-            assert app.focusWidget() is button and button.focusPolicy()==Qt.FocusPolicy.StrongFocus
+            page._scenario_scroll.ensureWidgetVisible(button)
+            window.activateWindow(); app.setActiveWindow(window)
+            button.setFocus(Qt.FocusReason.TabFocusReason)
+            _wait_keyboard_focus(app,window,button,(close_mode,"before open"))
             QTimer.singleShot(0,lambda busy=busy,mode=close_mode:inspect(busy,mode))
             QTest.keyClick(button,Qt.Key.Key_Space)
-            assert seen[-1:] == [close_mode] and not errors and button._dialog is None,errors
+            if errors:
+                raise errors[0]
+            assert seen[-1:] == [close_mode] and button._dialog is None
+            _wait_keyboard_focus(app,window,button,(close_mode,"after close"))
         assert seen==["button","escape","window"]
         assert read.call_count==1 and [spy.count() for spy in spies]==[1,0,0,0,0]
         assert audit.call_count==start_audit and not prefs.get_bool("allow_network_probe")
@@ -354,7 +373,9 @@ def test_actual_bilingual_geometry_natural_and_overflow(tmp_path,monkeypatch):
                     _assert_button_natural_width(button,(lang,large,"main","restored"))
                     QTimer.singleShot(0,lambda lang=lang,large=large:inspect(lang,large))
                     button.click()
-                    assert seen[-1:]==[(lang,large)] and not errors and button._dialog is None,errors
+                    if errors:
+                        raise errors[0]
+                    assert seen[-1:]==[(lang,large)] and button._dialog is None
                 finally:
                     if styles is not None:
                         _restore_styles((button,),styles);app.processEvents()

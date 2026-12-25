@@ -21,6 +21,7 @@ _GUIDE_KEYS = (
     "airplane_limit",
     "compare",
     "compare_limit",
+    "compare_scope",
     "band",
     "band_limit",
     "managed",
@@ -181,6 +182,8 @@ class WifiManualGuideButton(QPushButton):
             if self._dialog is dialog:
                 self._dialog = None
             dialog.deleteLater()
+            if self.isVisible() and self.isEnabled():
+                self.setFocus(Qt.FocusReason.OtherFocusReason)
 
     def retranslate(self) -> None:
         self.setText(t("wifi_manual.open"))
