@@ -1053,7 +1053,7 @@ Wireshark 用户报告 [筛选范围/保留规则不一致且难判断](https://
 #331 V3 正式 Windows PR CI（51655190243/job159670703327，59.70 秒）及合并主分支 CI（51655732219/job159672511292，90.36 秒）均通过 1202 passed + 192 subtests、零跳过、各 2427 个双语键及全部门禁；精确主分支 1107f2fb6c7e9965b274204e2e3d140b34406a50。V3 测试修正通过，不证明先前日志未能确定的具体机制；仅合成报告与实际离屏界面验证，不代表新增实际网络诊断或 Windows 设置启动。v1.7.54 正式发布、资产校验与 Pages 部署仍须独立验证。
 
 
-### WLAN 记录近期时间段细分（候选，待正式 CI）
+### WLAN 记录近期时间段细分（#333 已合并）
 Microsoft [Wi-Fi 故障排查](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/wireless-network-connectivity-issues-troubleshooting) 建议重置前记录故障时间，其 [无线网络报告](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/analyze-the-wireless-network-report) 提供会话时间线但包含设备和网络等标识。实际用户 [Tailscale #21842](https://github.com/tailscale/tailscale/issues/21842) 和 [Amnezia #3008](https://github.com/amnezia-vpn/amnezia-client/issues/3008) 报告唤醒后连接异常，不证明 WLAN 为故障原因。复用现有显式本机 WLAN 历史读取，只把原最近 1 小时的聚合拆为不足 15 分钟与 15 分钟至不足 1 小时，原 1 至不足 6 小时及 6–24 小时不变。纯数值分类拒绝非有限值及原越界，四段边界 0≤age<0.25、0.25≤age<1、1≤age<6、6≤age≤24（小时）。同一固定 UTC 读取时刻、事件通道/提供程序、8001/8002/8003 ID、最多 200 条匹配记录及一次前瞻、5 秒超时、禁用/缺失/不可用处理及闭合匿名计数规则不变；仅严格四行结果有效，不接纳旧三行/额外行或字段。未增加日志读取、事件时间/网卡/SSID 等标识输出或原始内容、主动探测、评分/建议/修复、设置写入、报告/导出或持久化。各网卡记录计数不关联特定掉线、唤醒、VPN 或当前网卡；0 仅为该段未读到匹配记录，日志可能不完整，超过 200 时较旧记录未纳入，不证明稳定或故障因果。扩展既有合成四行闭合、真实 PowerShell 语法及独立纯数值边界测试（含 NaN、正负无穷）、按钮/任务归属/错误状态回归并新增 1 个双语实际离屏文字与页面宿主 1080×700、生产 QSS、放大实际控件字体及 WLAN 与相邻 DHCP 控件完整边界/不相交/滚动可达测试，新增 1 个双语键；不读取真实 WLAN 事件、不证明实际提供程序兼容性或诊断结果。仍须正式 Windows CI。
 
 
@@ -1061,3 +1061,6 @@ Microsoft [Wi-Fi 故障排查](https://learn.microsoft.com/en-us/troubleshoot/wi
 
 
 #333 V3 正式 Windows CI（51760213447/job160013419221，82.18 秒）实际 1202 passed、1 failed、192 subtests，后续门禁未运行；正常/窄窗口长文字与相邻控件几何已通过，长到短读取中状态最小高度仍为 111，严格缩小断言 111 < 111 失败。Qt 6.12.1 [QLabel 源码](https://github.com/qt/qtbase/blob/v6.12.1/src/widgets/widgets/qlabel.cpp) 的 heightForWidth 经 sizeForWidth 扩展到 minimumSize，原共用标签测量因此可能受自身上次最小高度钳制。V4 仅 WLAN 结果专用子类复用原延迟计时器，在宽度/文本/字体样式变化后、且最小高度仍为自身所设时，同步清除自身旧最小高度、以同一换行标志使 Qt 缓存的 sizeHint/minimumSizeHint 失效、测自然 HFW、设置有效高度（无效恢复旧值），不中途处理事件；同输入签名不重复重置。测试用同有效字体、样式、纯文本、换行、边距和边框属性的独立普通无最小高度 QLabel，在实际宽度测自然 HFW，不修改实际控件最小值；保留原严格缩小，并在宽度及字体完全相同的实际长→短过程中核对实际分配高度也缩小；布局稳定、滚动、邻近控件及双向缩放断言。其他 SMB/电源标签、业务及日志读取不变；未重跑原提交，仍待正式门禁。
+
+
+#333 V4 正式 Windows PR CI（51761123460/job160016341444，75.69 秒）及合并主分支 CI（51761487838/job160017507737，92.99 秒）均通过 1203 passed + 192 subtests、零跳过、各 2428 个双语键及全部门禁；精确主分支 b8a3da81a9f57ab03567035231ae1a17c6a1bea9。严格自然 HFW、实际高度缩小和原完整几何测试通过，不证明实际 Windows WLAN 提供程序兼容性或网络故障归属；未读取真实用户日志。v1.7.55 正式发布、资产和 Pages 部署仍须独立验证。
