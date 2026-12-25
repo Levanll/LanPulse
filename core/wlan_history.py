@@ -9,8 +9,8 @@ _WLAN_HISTORY_PS = r"""
 & {
     $ErrorActionPreference='Stop'
     function Get-WlanBucket([double]$age) {
-        if ($age -lt 0 -or $age -gt 24) { throw 'Unexpected event time' }
-        if ($age -lt 1) { 0 } elseif ($age -lt 6) { 1 } else { 2 }
+        if ([double]::IsNaN($age) -or [double]::IsInfinity($age) -or $age -lt 0 -or $age -gt 24) { throw 'Unexpected event time' }
+        if ($age -lt 0.25) { 0 } elseif ($age -lt 1) { 1 } elseif ($age -lt 6) { 2 } else { 3 }
     }
     $cfg=$null
     $reader=$null
@@ -27,6 +27,7 @@ _WLAN_HISTORY_PS = r"""
         $q.TolerateQueryErrors=$false
         $reader=[System.Diagnostics.Eventing.Reader.EventLogReader]::new($q)
         $buckets=@(
+            @{connected=0;failed=0;disconnected=0},
             @{connected=0;failed=0;disconnected=0},
             @{connected=0;failed=0;disconnected=0},
             @{connected=0;failed=0;disconnected=0}
@@ -73,7 +74,7 @@ def validate_result(raw: object) -> dict:
     limited = raw.get("limited")
     if (state != "ok" or set(raw) != {"state", "buckets", "limited"}
             or type(limited) is not bool or not isinstance(buckets, list)
-            or len(buckets) != 3):
+            or len(buckets) != 4):
         return unknown
     if any(not isinstance(row, dict) or set(row) != {"connected", "failed", "disconnected"}
            or any(type(n) is not int or not 0 <= n <= 200 for n in row.values())
@@ -103,7 +104,8 @@ def display_lines(raw: object) -> list[str]:
     buckets = result["buckets"]
     lines = [
         t("wlan_history.band_row", band=t(key), **row)
-        for key, row in zip(("wlan_history.band_1h", "wlan_history.band_6h", "wlan_history.band_24h"), buckets)
+        for key, row in zip(("wlan_history.band_15min", "wlan_history.band_1h",
+                             "wlan_history.band_6h", "wlan_history.band_24h"), buckets)
     ]
     if result["limited"]:
         lines.append(t("wlan_history.limited"))

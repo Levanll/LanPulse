@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2427 条双语文案 / 1202 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2428 条双语文案 / 1203 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1202 项）
+# 全量测试（1203 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1202 项
+├── tests/                     1203 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1202 项 |
+| 单元 | `pytest tests -q` | 1203 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1051,3 +1051,7 @@ Wireshark 用户报告 [筛选范围/保留规则不一致且难判断](https://
 
 
 #331 V3 正式 Windows PR CI（51655190243/job159670703327，59.70 秒）及合并主分支 CI（51655732219/job159672511292，90.36 秒）均通过 1202 passed + 192 subtests、零跳过、各 2427 个双语键及全部门禁；精确主分支 1107f2fb6c7e9965b274204e2e3d140b34406a50。V3 测试修正通过，不证明先前日志未能确定的具体机制；仅合成报告与实际离屏界面验证，不代表新增实际网络诊断或 Windows 设置启动。v1.7.54 正式发布、资产校验与 Pages 部署仍须独立验证。
+
+
+### WLAN 记录近期时间段细分（候选，待正式 CI）
+Microsoft [Wi-Fi 故障排查](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/wireless-network-connectivity-issues-troubleshooting) 建议重置前记录故障时间，其 [无线网络报告](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/analyze-the-wireless-network-report) 提供会话时间线但包含设备和网络等标识。实际用户 [Tailscale #21842](https://github.com/tailscale/tailscale/issues/21842) 和 [Amnezia #3008](https://github.com/amnezia-vpn/amnezia-client/issues/3008) 报告唤醒后连接异常，不证明 WLAN 为故障原因。复用现有显式本机 WLAN 历史读取，只把原最近 1 小时的聚合拆为不足 15 分钟与 15 分钟至不足 1 小时，原 1 至不足 6 小时及 6–24 小时不变。纯数值分类拒绝非有限值及原越界，四段边界 0≤age<0.25、0.25≤age<1、1≤age<6、6≤age≤24（小时）。同一固定 UTC 读取时刻、事件通道/提供程序、8001/8002/8003 ID、最多 200 条匹配记录及一次前瞻、5 秒超时、禁用/缺失/不可用处理及闭合匿名计数规则不变；仅严格四行结果有效，不接纳旧三行/额外行或字段。未增加日志读取、事件时间/网卡/SSID 等标识输出或原始内容、主动探测、评分/建议/修复、设置写入、报告/导出或持久化。各网卡记录计数不关联特定掉线、唤醒、VPN 或当前网卡；0 仅为该段未读到匹配记录，日志可能不完整，超过 200 时较旧记录未纳入，不证明稳定或故障因果。扩展既有合成四行闭合、真实 PowerShell 语法及独立纯数值边界测试（含 NaN、正负无穷）、按钮/任务归属/错误状态回归并新增 1 个双语实际离屏文字与页面宿主 1080×700、生产 QSS、放大实际控件字体及 WLAN 与相邻 DHCP 控件完整边界/不相交/滚动可达测试，新增 1 个双语键；不读取真实 WLAN 事件、不证明实际提供程序兼容性或诊断结果。仍须正式 Windows CI。
