@@ -236,6 +236,7 @@ def test_main_window_uses_shared_runner_without_touching_report():
 
 def test_four_wlan_bands_exact_bilingual_and_responsive_geometry(monkeypatch):
     from PySide6.QtCore import QPoint, QRect, Qt
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
     from app.ui.pages.scenario import ScenarioPage
     from app.ui.theme import QSS
@@ -270,14 +271,39 @@ def test_four_wlan_bands_exact_bilingual_and_responsive_geometry(monkeypatch):
         scroll.setValue(max(scroll.minimum(), min(scroll.maximum(), target)))
         app.processEvents()
 
+    def settled_geometry():
+        # The measured-height label owns a queued zero-delay fit. Allow
+        # bounded ordinary event processing, never force a size or layout.
+        previous = None
+        sample = None
+        for _ in range(10):
+            app.processEvents()
+            QTest.qWait(2)
+            content = area.widget()
+            viewport = area.viewport()
+            sample = (
+                viewport.width(), viewport.height(), content.width(), content.height(),
+                tuple((widget.mapTo(content, QPoint(0, 0)).x(),
+                       widget.mapTo(content, QPoint(0, 0)).y(), widget.width(), widget.height(),
+                       widget.minimumHeight(), widget.heightForWidth(widget.width()))
+                      for widget in controls),
+            )
+            required = label.heightForWidth(label.width())
+            if (sample == previous and label.isVisible() and required > 0
+                    and label.minimumHeight() == required and label.height() >= required):
+                return
+            previous = sample
+        pytest.fail(f"WLAN geometry did not settle within 10 bounded event polls: {sample}")
+
     def full_geometry():
-        app.processEvents()
+        settled_geometry()
         viewport = area.viewport()
         assert label.isVisible() and label.wordWrap()
         assert label.textFormat() == Qt.TextFormat.PlainText
         assert 0 < label.width() <= viewport.width()
         required = label.heightForWidth(label.width())
         assert required > 0 and label.height() >= required
+        assert label.minimumHeight() == required
         if label.height() <= viewport.height():
             place(label, label.height() // 2)
             assert viewport.rect().contains(label.mapTo(viewport, QPoint(0, 0)))
@@ -347,6 +373,11 @@ def test_four_wlan_bands_exact_bilingual_and_responsive_geometry(monkeypatch):
             assert page.width() == 1080 and page.height() == 700
             assert all(widget.font().pointSizeF() > size for widget, size in normal.items())
             full_geometry()
+            long_minimum = label.minimumHeight()
+            page.begin_wlan_history()
+            assert label.text() == i18n.t("wlan_history.reading") and not page.btn_wlan_history.isEnabled()
+            settled_geometry()
+            assert label.minimumHeight() < long_minimum  # Long -> short, no stale minimum.
             for result in (_ok(), _ok([_row(200), _row(), _row(), _row()], True),
                            {"state": "missing"}, {"state": "disabled"}, {"state": "unavailable"}):
                 page.begin_wlan_history()
@@ -361,6 +392,29 @@ def test_four_wlan_bands_exact_bilingual_and_responsive_geometry(monkeypatch):
                     assert lines[5] == i18n.t("wlan_history.caution")
                 full_geometry()
                 assert state.report is sentinel
+            page.begin_wlan_history()
+            page.finish_wlan_history(_ok(rows))
+            full_geometry()
+            # Same long content, resize both directions and retain precise fit.
+            page.resize(1440, 900)
+            app.processEvents()
+            assert page.width() == 1440 and page.height() == 900
+            full_geometry()
+            page.resize(1080, 700)
+            app.processEvents()
+            assert page.width() == 1080 and page.height() == 700
+            full_geometry()
+            long_minimum = label.minimumHeight()
+            page.begin_wlan_history()
+            page.finish_wlan_history(None)
+            assert label.isHidden() and page.btn_wlan_history.isEnabled()
+            page.begin_wlan_history()  # Hidden -> visible short loading text.
+            assert label.isVisible() and not page.btn_wlan_history.isEnabled()
+            assert label.text() == i18n.t("wlan_history.reading")
+            settled_geometry()
+            assert label.minimumHeight() < long_minimum
+            page.finish_wlan_history(_ok(rows))
+            full_geometry()
             page.begin_wlan_history()
             page.finish_wlan_history(None)
             assert label.isHidden() and page.btn_wlan_history.isEnabled()
