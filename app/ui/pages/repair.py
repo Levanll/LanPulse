@@ -10,7 +10,7 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, QTimer, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel,
@@ -265,6 +265,69 @@ def localized_meta(meta: ActionMeta) -> ActionMeta:
     )
 
 
+class _PausedProxyDescription(QLabel):
+    """Keep complete paused-proxy guidance visible at the assigned width.
+
+    As with the measured WLAN result label, own only the minimum height set
+    here, not a caller's constraint. Defer measurement outside resize events.
+    """
+
+    def __init__(self, text: str) -> None:
+        self._fit_revision = 0
+        self._last_fit = None
+        self._owned_minimum = 0
+        super().__init__("")
+        self._height_update = QTimer(self)
+        self._height_update.setSingleShot(True)
+        self._height_update.timeout.connect(self._fit_text_height)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setWordWrap(True)
+        self.setText(text)
+
+    def setText(self, text: str) -> None:  # noqa: N802
+        super().setText(text)
+        self._height_update.start(0)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if event.oldSize().width() != event.size().width():
+            self._height_update.start(0)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._height_update.start(0)
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._fit_revision += 1
+            if hasattr(self, "_height_update"):
+                self._height_update.start(0)
+
+    def _fit_text_height(self) -> None:
+        width = self.width()
+        previous = self.minimumHeight()
+        if width <= 0 or previous != self._owned_minimum:
+            return
+        signature = (width, self.text(), self._fit_revision)
+        if self._last_fit == signature:
+            return
+        # QLabel's heightForWidth includes minimumSize. Release our prior
+        # height only synchronously and invalidate cached size hints without
+        # changing the wrap setting or yielding to the event loop.
+        required = -1
+        try:
+            if previous:
+                self.setMinimumHeight(0)
+                self.setWordWrap(self.wordWrap())
+            required = self.heightForWidth(width)
+        finally:
+            self.setMinimumHeight(required if required > 0 else previous)
+        if required > 0:
+            self._owned_minimum = required
+            self._last_fit = signature
+
+
 class ActionRow(QWidget):
     """一个可勾选的修复动作。含风险、说明、改动预览与执行状态。"""
 
@@ -309,7 +372,8 @@ class ActionRow(QWidget):
         title_row.addWidget(self.state_label)
         body.addLayout(title_row)
 
-        self.desc = QLabel(meta.description)
+        self.desc = (_PausedProxyDescription(meta.description) if meta.action_id in PROXY_PAUSED_IDS
+                     else QLabel(meta.description))
         self.desc.setObjectName("Caption")
         self.desc.setWordWrap(True)
         body.addWidget(self.desc)

@@ -222,7 +222,7 @@ def test_stale_proxy_actions_do_not_leak_into_suggestions_or_analysis(monkeypatc
 def test_actual_bilingual_paused_rows_and_old_mixed_backup_confirmation(monkeypatch):
     from PySide6.QtCore import QObject, Signal, QPoint
     from PySide6.QtGui import QFont
-    from PySide6.QtTest import QSignalSpy
+    from PySide6.QtTest import QSignalSpy, QTest
     from PySide6.QtWidgets import QApplication, QDialog, QLabel, QPlainTextEdit, QMessageBox
     from app.ui.pages import backup as page_module
     from app.ui.pages.repair import ActionRow, RepairPage, confirm_repair_actions
@@ -249,6 +249,62 @@ def test_actual_bilingual_paused_rows_and_old_mixed_backup_confirmation(monkeypa
         widget.setStyleSheet(QSS); widget.resize(1080,700); widget.show()
     seen=[];request=QSignalSpy(page.request_rollback);repair_request=QSignalSpy(repair.request_execute)
     compact = False
+    saw_shrink = False
+
+    def natural_height(label):
+        # Independent ordinary QLabel outside the layout, with the same QSS
+        # selector/effective rendering attributes and no imposed minimum.
+        ref = QLabel(label.parentWidget())
+        try:
+            ref.setObjectName(label.objectName())
+            ref.setStyleSheet(label.styleSheet())
+            ref.setFont(label.font())
+            ref.setTextFormat(label.textFormat())
+            ref.setWordWrap(label.wordWrap())
+            ref.setAlignment(label.alignment())
+            ref.setMargin(label.margin())
+            ref.setIndent(label.indent())
+            ref.setFrameStyle(label.frameStyle())
+            ref.setContentsMargins(label.contentsMargins())
+            ref.setTextInteractionFlags(label.textInteractionFlags())
+            ref.setText(label.text())
+            ref.ensurePolished()
+            assert ref.minimumHeight() == ref.minimumWidth() == 0
+            assert ref.font() == label.font()
+            assert ref.fontMetrics().lineSpacing() == label.fontMetrics().lineSpacing()
+            assert ref.contentsMargins() == label.contentsMargins()
+            assert ref.frameWidth() == label.frameWidth()
+            assert ref.margin() == label.margin() and ref.indent() == label.indent()
+            assert ref.alignment() == label.alignment() and ref.objectName() == label.objectName()
+            assert ref.wordWrap() == label.wordWrap() and ref.textFormat() == label.textFormat()
+            assert ref.textInteractionFlags() == label.textInteractionFlags() and ref.text() == label.text()
+            return ref.heightForWidth(label.width())
+        finally:
+            ref.deleteLater()
+
+    def fit(row, aid, lang, compact):
+        # Only ordinary bounded event processing; never resize a live label
+        # or force its layout. Require two consecutive stable valid samples.
+        label = row.desc
+        prior = None
+        for _ in range(10):
+            app.processEvents()
+            QTest.qWait(2)
+            natural = natural_height(label) if label.width() > 0 else -1
+            sample = (row.width(), row.height(), label.width(), label.height(),
+                      label.minimumHeight(), label.heightForWidth(label.width()), natural)
+            if (natural > 0 and label.minimumHeight() == natural
+                    and label.height() >= natural and sample == prior):
+                break
+            prior = sample
+        else:
+            raise AssertionError(("paused row layout", lang, compact, aid, sample))
+        assert row.isVisible() and label.isVisible() and label.wordWrap()
+        assert label.width() > 0 and label.height() >= label.heightForWidth(label.width()) >= natural > 0
+        assert row.rect().contains(label.mapTo(row,QPoint(0,0)))
+        assert row.rect().contains(label.mapTo(row,QPoint(label.width()-1,label.height()-1)))
+        return sample
+
     def cancel(d):
         font=QFont(d.font())
         if compact:
@@ -284,14 +340,33 @@ def test_actual_bilingual_paused_rows_and_old_mixed_backup_confirmation(monkeypa
                     row.check.setChecked(True)
                     assert not row.selected()
                     assert row.desc.text()==i18n.t("action."+aid+".description")
-                    app.processEvents()
-                    assert row.isVisible() and row.desc.isVisible() and row.desc.wordWrap()
-                    assert row.desc.width()>0 and row.desc.height()>=row.desc.heightForWidth(row.desc.width())
-                    assert row.rect().contains(row.desc.mapTo(row,QPoint(0,0)))
-                    assert row.rect().contains(row.desc.mapTo(row,QPoint(row.desc.width()-1,row.desc.height()-1)))
+                    fit(row, aid, lang, compact)
                     assert not confirm_repair_actions(None,[aid,"dns.flush_cache"],backup_root="<synthetic>")
                     assert warning.call_args.args[-1]==i18n.t("repair.proxy_pause.unavailable")
                     assert aid not in repair.selected_ids()
+                # Same live labels, actual host width in both directions and
+                # full text restored after a shorter fit; owned minimum must
+                # shrink to the independent natural size, never self-clamp.
+                for aid in PROXY_PAUSED_IDS:
+                    row = repair._rows[aid]
+                    original_text = row.desc.text()
+                    before = fit(row, aid, lang, compact)
+                    repair.resize(1440 if compact else 1080, 900 if compact else 700)
+                    changed = fit(row, aid, lang, compact)
+                    assert changed[2] != before[2]
+                    repair.resize(1080 if compact else 1440, 700 if compact else 900)
+                    fit(row, aid, lang, compact)
+                    original_font = QFont(row.desc.font())
+                    row.desc.setText("Short")
+                    short = fit(row, aid, lang, compact)
+                    row.desc.setText(original_text)
+                    restored = fit(row, aid, lang, compact)
+                    assert row.desc.text() == i18n.t("action."+aid+".description")
+                    assert row.desc.font() == original_font
+                    assert short[2] == restored[2] and short[4] <= restored[4]
+                    if short[6] < restored[6]:
+                        assert short[4] < restored[4] and short[3] < restored[3]
+                        saw_shrink = True
                 repair._select_all(False); assert repair.selected_ids()==[]
                 repair._select_safe(); assert repair.selected_ids()==["dns.flush_cache"]
                 repair._select_all(True); assert repair.selected_ids()==["dns.flush_cache"]
@@ -320,6 +395,7 @@ def test_actual_bilingual_paused_rows_and_old_mixed_backup_confirmation(monkeypa
                 assert "1. "+record.label+"\n2. Independent supported record" in plain
                 assert any(i18n.t("repair.proxy_pause.record_only") in text for text in plain)
                 assert request.count()==0 and len(seen)==seen_before+1
+        assert saw_shrink
         native.assert_not_called()
     finally:
         for widget in (page,repair):
