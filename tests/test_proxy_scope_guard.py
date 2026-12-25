@@ -193,6 +193,13 @@ def test_direct_and_mixed_legacy_plans_abort_before_begin(tmp_path, monkeypatch)
                 assert aid in planned.skipped_action_ids
                 report = E.RepairEngine(store=store, dry_run=dry).execute(planned, None)
                 assert report.aborted and not report.session_id and not report.results
+        for ids in (["proxy.reset", "tcp.reset_stack"], ["adapter.reset_stack", "proxy.restore_auto"]):
+            engine=E.RepairEngine(store=store,dry_run=dry)
+            for plan in (E.RepairPlan(ids), engine.plan(ids,None)):
+                report=engine.execute(plan,None)
+                assert report.aborted and not report.session_id and not report.results
+                assert report.abort_reason == (i18n.t("repair.proxy_pause.unavailable")
+                                               + "\n\n" + i18n.t("repair.stack.paused"))
     native.assert_not_called()
 
 

@@ -261,9 +261,19 @@ def test_dns_encryption_scope_in_actual_confirmations_and_readback_copy():
                     observed_fonts.append((font.pointSizeF(), font.pixelSize(), tail.fontMetrics().height(),
                                            tail.verticalScrollBar().maximum()))
 
-            for kind, address_change in (("dns", True), ("registry", False)):
-                session = BackupSession("synthetic", 0, "repair", "synthetic",
-                    items=[BackupItem("synthetic", kind, "Synthetic item", {})])
+            # The former singleton generic registry fixture is now explicitly
+            # non-restorable. Preserve the positive non-DNS modal test with an
+            # independent supported TCP receipt, and verify retired registry
+            # cannot open a restoration modal.
+            retired = BackupSession("synthetic", 0, "repair", "synthetic",
+                items=[BackupItem("synthetic", "registry", "Synthetic item", {})])
+            assert _confirm_session_rollback(parent, retired) is False
+            assert app.activeModalWidget() is None
+            for item, address_change in (
+                    (BackupItem("synthetic", "dns", "Synthetic item", {}), True),
+                    (BackupItem("tcp:heuristics", "tcp", "Synthetic item", {"state":"disabled"},
+                                action_id="tcp.heuristics"), False)):
+                session = BackupSession("synthetic", 0, "repair", "synthetic", items=[item])
                 inspect_modal(lambda: _confirm_session_rollback(parent, session),
                               lambda dialog: check_backup(dialog, address_change))
 

@@ -173,6 +173,14 @@ class RepairConfirmationDialog(QDialog):
             self.accept()
 
 
+def proxy_pause_warning(ids: list[str]) -> str:
+    """One warning for a submission containing either or both paused families."""
+    reason = t("repair.proxy_pause.unavailable")
+    if not STACK_RESET_IDS.isdisjoint(ids):
+        reason += "\n\n" + t("page.repair.confirm_stack_reset")
+    return reason
+
+
 def confirm_repair_actions(
     parent: QWidget | None,
     ids: list[str],
@@ -183,7 +191,7 @@ def confirm_repair_actions(
 ) -> bool:
     """统一的修复前二次确认对话框（含高危操作强制额外勾选）。"""
     if not PROXY_PAUSED_IDS.isdisjoint(ids):
-        QMessageBox.warning(parent, t("page.repair.confirm_title"), t("repair.proxy_pause.unavailable"))
+        QMessageBox.warning(parent, t("page.repair.confirm_title"), proxy_pause_warning(ids))
         return False
     if not STACK_RESET_IDS.isdisjoint(ids):
         QMessageBox.warning(parent, t("page.repair.confirm_title"), t("page.repair.confirm_stack_reset"))

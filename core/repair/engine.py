@@ -346,6 +346,7 @@ def rollback_summary_lines(report: RollbackReport) -> list[str]:
         lines.append(report.error)
     autotuning_failure = any(r.action_id == "rollback:tcp:autotuning"
                              and r.state is ActionState.ROLLBACK_FAILED for r in report.results)
+    stack_result = any(r.action_id in STACK_ROLLBACK_RESULT_IDS for r in report.results)
     stack_failure = any(r.action_id in STACK_ROLLBACK_RESULT_IDS
                         and r.state is ActionState.ROLLBACK_FAILED for r in report.results)
     proxy_result = any(r.action_id in PROXY_ROLLBACK_RESULT_IDS for r in report.results)
@@ -353,14 +354,14 @@ def rollback_summary_lines(report: RollbackReport) -> list[str]:
                         for r in report.results)
     registry_failure = any(r.action_id in REGISTRY_ROLLBACK_RESULT_IDS and r.state is ActionState.ROLLBACK_FAILED
                            for r in report.results)
+    if stack_result:
+        lines.append(t("repair.stack.record_only"))
     if proxy_result:
         lines.append(t("repair.proxy_pause.record_only"))
     if registry_failure:
         lines.append(t("repair.registry.retired_unconfirmed"))
     if fail:
         lines.append("")
-        if stack_failure:
-            lines.append(t("repair.stack.record_only"))
         firewall_result = any(r.action_id == f"rollback:{FIREWALL_SNAPSHOT_KEY}" for r in report.results)
         if firewall_result:
             lines.append(t("repair.firewall.rollback_hint"))
@@ -560,6 +561,14 @@ class RepairEngine:
         actions = plan.action_ids
         total = len(actions)
         report.planned_action_count = total
+        paused_ids = set(actions) | set(plan.skipped_action_ids)
+        if (not PROXY_PAUSED_IDS.isdisjoint(paused_ids)
+                and not STACK_RESET_IDS.isdisjoint(paused_ids)):
+            report.aborted = True
+            report.abort_reason = t("repair.proxy_pause.unavailable") + "\n\n" + t("repair.stack.paused")
+            report.rollback_hint = report.abort_reason
+            report.finished_at = pw.now()
+            return report
         if {"hosts.clean_bad_lines", "hosts.restore_default"} <= set(actions):
             report.aborted = True
             report.abort_reason = t("hosts.cleanup.conflict")

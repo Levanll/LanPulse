@@ -64,7 +64,7 @@ from app.ui.pages.dashboard import DashboardPage
 from app.ui.pages.diagnose import DiagnosePage
 from app.ui.pages.dns import DnsPage
 from app.ui.pages.hosts import HostsPage
-from app.ui.pages.repair import RepairPage, confirm_repair_actions, requires_recovery_ack
+from app.ui.pages.repair import RepairPage, confirm_repair_actions, requires_recovery_ack, proxy_pause_warning
 from core.action_ids import PROXY_PAUSED_IDS
 from app.ui.pages.report import ReportPage, read_export_policy, valid_export_request
 from app.ui.pages.scenario import ScenarioPage
@@ -1537,7 +1537,7 @@ class MainWindow(QMainWindow):
         if not ids:
             return
         if not PROXY_PAUSED_IDS.isdisjoint(ids):
-            self.toast.show_message(t("repair.proxy_pause.unavailable"))
+            self.toast.show_message(proxy_pause_warning(ids))
             return
         if self._runner.busy:
             self.toast.show_message("正在执行其它任务，请稍候")
@@ -1580,7 +1580,7 @@ class MainWindow(QMainWindow):
         if not ids or self._closing:
             return False
         if not PROXY_PAUSED_IDS.isdisjoint(ids):
-            self.toast.show_message(t("repair.proxy_pause.unavailable"))
+            self.toast.show_message(proxy_pause_warning(ids))
             return False
         if self._runner.busy:
             self.toast.show_message("正在执行其它任务，请稍候")

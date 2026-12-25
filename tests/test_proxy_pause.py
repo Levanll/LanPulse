@@ -193,6 +193,10 @@ def test_main_window_direct_ui_gate_before_context_or_runner(monkeypatch):
         for ids in ([aid], ["dns.flush_cache",aid]):
             assert MainWindow._do_execute(fake,ids) is False
             toast.show_message.assert_called_with(i18n.t("repair.proxy_pause.unavailable"))
+    for ids in (["proxy.reset","tcp.reset_stack"], ["adapter.reset_stack","proxy.restore_auto"]):
+        assert MainWindow._do_execute(fake,ids) is False
+        toast.show_message.assert_called_with(i18n.t("repair.proxy_pause.unavailable")
+                                             + "\n\n" + i18n.t("page.repair.confirm_stack_reset"))
     # MainWindow's suggestion gateway must filter stale caller-provided IDs as well.
     fake.state = SimpleNamespace(suggested_actions=lambda:[*PROXY_PAUSED_IDS,"dns.flush_cache"])
     assert MainWindow._suggested_with_params(fake)==(["dns.flush_cache"],{})
