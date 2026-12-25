@@ -866,6 +866,14 @@ CATALOG: dict[str, str] = {
     "check.ip.note.prefix_invalid": "前缀长度异常",
     "check.ip.note.nat": "内网出口经 NAT 转换",
     "check.ip.note.public_direct": "直接持有公网地址",
+    "check.ip.scope.rfc1918": "RFC1918 私有地址",
+    "check.ip.scope.shared": "RFC6598 共享地址",
+    "check.ip.scope.other": "其他 IPv4 地址",
+    "check.ip.scope.unknown": "地址类型未确认",
+    "check.ip.scope.note.rfc1918": "属于 RFC1918 私有地址空间；本机地址不能确认 NAT、实际流量路径或外部可达性。",
+    "check.ip.scope.note.shared": "属于 RFC6598 共享地址空间；运营商及 VPN 等网络均可能使用，不能据此确认运营商 CGNAT、实际流量路径或外部可达性。",
+    "check.ip.scope.note.other": "不在上述 RFC1918 或 RFC6598 地址空间；也可能是其他特殊用途地址，不能确认公网端点、全球可达、NAT 或实际流量路径。",
+    "check.ip.scope.note.unknown": "无法确认本机 IPv4 地址类型，不能据此判断 NAT 或外部可达性。",
     "check.ip.detail.line": "• {name}｜{status}｜{ip}/{prefix}｜{mode}｜网关 {gw}",
 
     # ------------------------------------------------------------------ #
