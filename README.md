@@ -45,8 +45,8 @@ LanPulse 是一款 Windows 上的网络诊断与修复工具：打开就自动�
 
 | 产物 | 适用 |
 |---|---|
-| `LanPulse-1.7.63-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
-| `LanPulse-1.7.63-win64-portable.zip` | 绿色版，解压即用，无需安装 |
+| `LanPulse-1.7.64-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
+| `LanPulse-1.7.64-win64-portable.zip` | 绿色版，解压即用，无需安装 |
 
 安装或解压前，从**同一版本的官方 Release** 下载 `SHA256SUMS.txt`。在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath ".\文件名"`（把文件名替换为实际下载的 EXE 或 ZIP 名称），对照校验文件中同名条目。校验缺失或不匹配就不要使用。
 
@@ -147,6 +147,8 @@ Windows 自带的「网络疑难解答」只会做通用步骤：重启网卡、
 经常掉线时，可以在场景页主动查看 Windows 最近 24 小时的 Wi-Fi 连接记录，按不足 15 分钟、15 分钟至不足 1 小时、1 至不足 6 小时、6–24 小时四个相对时段汇总连接成功、失败和断开记录。仅读取本机日志、最多统计 200 条匹配记录，跨网卡计数未关联本次掉线、唤醒、VPN 或当前网卡。主动断开也会计入，未读到匹配记录不能证明网络稳定。
 
 Wi-Fi 选项消失时，可在场景页主动读取 WLAN 自动配置服务、直接依赖服务状态汇总及可见物理 WLAN 类型网卡的管理状态计数，并按观察结果获得人工排查提示。只读本机状态，不发起 Wi-Fi 扫描或联网探测，不启动服务、不修改设置、不保存结果；未识别到网卡不代表硬件不存在，管理状态 Up 不等于已连接。可参考[微软 Windows Wi-Fi 故障排查指南](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/fix-wi-fi-connection-issues-in-windows)。
+
+若无线网卡仍显示但没有 Wi-Fi 网络，或 Wi-Fi 控件消失，可打开其旁边的“找不到 Wi-Fi 网络？手动指引”。分别查看无线开关说明、Windows Wi-Fi 与飞行模式（可能记忆过去的 Wi-Fi 偏好），方便时比较另一设备的预期网络列表，并核对频段支持文档；受管理环境咨询管理员，不绕过或据此修改设置。此独立静态指引不是检测，不读取无线电状态、不扫描、联网、执行命令、修改系统或保存数据；网卡可见、服务运行或开关状态不能证明网络可见或可达。
 
 若能上网却找不到 NAS、打印机或共享文件夹，可在场景页主动读取 Windows 报告的本地网络配置文件类别。仅显示接口序号及公用、专用、域已验证或未知类别，保留多条记录并标明未显示或无法验证的数量；不扫描设备、不测试 SMB 或端口、不修改网络类别或安全设置。请先确认所需网络与设备权限；专用类别不是共享可用的证明，不受信任的网络不应为共享而降低防护。参考[微软 Windows 文件共享指南](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/file-sharing-over-a-network-in-windows)。
 
