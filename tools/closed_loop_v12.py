@@ -1,13 +1,12 @@
 r"""「执行修复 → 回滚」闭环测试（真实修改系统，需管理员权限）。
 
-本脚本保留 v1.2.0 等历史闭环覆盖记录；当前只运行四个未暂停的动作：
+本脚本保留 v1.2.0 等历史闭环覆盖记录；当前只运行三个未暂停的动作：
 
     firewall.ensure_enabled
     tcp.autotuning
     hosts.clean_bad_lines
-    netbios.disable_public
-
-历史 proxy.reset 与 mtu.optimize 当前暂停构造/写入及自动恢复，不计入本轮实测。
+ 
+历史 proxy.reset、netbios.disable_public 与 mtu.optimize 当前暂停构造/写入及自动恢复，不计入本轮实测。
 
 ## 为什么需要"构造故障状态"
 
@@ -73,9 +72,7 @@ TARGETS = [
     "firewall.ensure_enabled",
     "tcp.autotuning",
     "hosts.clean_bad_lines",
-    # NetBIOS uses its own explicitly captured original value or absence;
-    # no generic registry import path.
-    "netbios.disable_public",
+    "netbios.disable_public",  # 历史闭环记录；当前不运行。
     # 历史闭环记录；当前 MTU 持久写入暂停，main 不会运行此项。
     "mtu.optimize",
 ]
@@ -180,44 +177,6 @@ def _restore_hosts(original_b64: str) -> None:
         fh.write(raw)
 
 
-def _fabricate_netbios() -> str:
-    """把主网卡的 NetbiosOptions 置为「启用」（1），让动作有东西可修。
-
-    本机实测原值是 0（由 DHCP 决定），动作只在值 != 2 时才真的动手，
-    所以不构造也能验证。但若某台机器上原本就是 2，动作会 SKIPPED、
-    闭环就退化成空转——因此这里显式构造，保证前置条件恒定。
-    """
-    from core.repair.netbios_actions import _read_options, _write_options
-    from core.repair.base import require_primary
-
-    ctx = DiagnosticContext()
-    guid = require_primary(ctx).interface_guid
-    original = _read_options(guid)
-    _write_options(guid, 1)  # 1 = 启用
-    # 用 JSON 保存，None 表示"原本不存在"，还原时必须删值而不是写 0
-    return json.dumps({"guid": guid, "value": original})
-
-
-def _restore_netbios(original_json: str) -> None:
-    import winreg
-
-    from core.repair.netbios_actions import _full_path, _write_options
-
-    data = json.loads(original_json)
-    guid = data["guid"]
-    value = data["value"]
-    if value is None:
-        # 原本没有这个值：删掉我们写的，而不是写一个 0 冒充"原本是 0"
-        try:
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _full_path(guid), 0,
-                                winreg.KEY_SET_VALUE) as key:
-                winreg.DeleteValue(key, "NetbiosOptions")
-        except FileNotFoundError:
-            pass
-    else:
-        _write_options(guid, int(value))
-
-
 def _mtu_now(alias: str) -> int:
     """读 IP 层 MTU（NlMtu）。必须用 netsh 读，不能用 AdapterInfo.mtu——
     后者在修好之前正是缺陷所在，而闭环脚本要做的是独立第三方判决。
@@ -267,7 +226,6 @@ FABRICATE = {
     "firewall.ensure_enabled": (_fabricate_firewall, _restore_firewall),
     "tcp.autotuning": (_fabricate_tcp, _restore_tcp),
     "hosts.clean_bad_lines": (_fabricate_hosts, _restore_hosts),
-    "netbios.disable_public": (_fabricate_netbios, _restore_netbios),
     "mtu.optimize": (_fabricate_mtu, _restore_mtu),
 }
 
@@ -300,6 +258,10 @@ def run_one(action_id: str, store: BackupStore, ctx: DiagnosticContext,
     if action_id == "proxy.reset" or action_id == "proxy.restore_auto":
         outcome["notes"].append("WinINET writes and automatic rollback paused; no fabrication or restoration")
         log("     [暂停] WinINET 代理写入及回滚暂停，未构造或恢复")
+        return outcome
+    if action_id == "netbios.disable_public":
+        outcome["notes"].append("NetBIOS writes and automatic rollback paused; no fabrication or restoration")
+        log("     [暂停] NetBIOS 写入及回滚暂停，未构造或恢复")
         return outcome
     if action_id == "mtu.optimize":
         outcome["notes"].append("MTU persistent baseline unavailable; no fabrication or restoration")
@@ -479,8 +441,8 @@ def main() -> int:
 
     results: list[dict] = []
     for i, action_id in enumerate(TARGETS, start=1):
-        if action_id in ("proxy.reset", "proxy.restore_auto"):
-            log("  [暂停，非本次实测] WinINET 写入及回滚暂停，未执行")
+        if action_id in ("proxy.reset", "proxy.restore_auto", "netbios.disable_public"):
+            log("  [暂停，非本次实测] WinINET / NetBIOS 写入及回滚暂停，未执行")
             continue
         if action_id == "mtu.optimize":
             log("  [暂停，非本次实测] MTU 持久策略未确认，未执行")

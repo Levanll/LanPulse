@@ -13,7 +13,7 @@
 > 2026-12-23：新增本机物理有线网卡接收/发送链路速率只读摘要，针对有线速度偏慢。一次固定本机 Get-NetAdapter -Physical -ErrorAction Stop（5 秒时限），前 64 条记录加一条识别超限；真实 MSFT_NetAdapter / Root/StandardCimv2 CIM 行仅接受 HardwareInterface/Virtual 严格布尔、NdisPhysicalMedium UInt32=14（802.3），0/19/无映射介质未知，明确其他介质排除；MediaConnectState UInt32=1/2 分辨已连接/未连接，其他或错误未知。仅明确硬件非虚拟有线已连接的记录独立接收/发送 UInt64 正值且排除 MaxValue 未知哨兵，精确整数换算 Mbit/s，不猜双工或零速率；记录数闭合、匿名两速率配对和未知/无效/排除/超限，非唯一网卡数或同一网卡跨次匹配。仅驱动报告值，不代表实际吞吐量、网线质量、ISP 网速、当前应用路径、故障或互联网可达性；100 Mbit/s 或收发速率不同可能符合设备预期，另行在 Windows 以太网设置核实所需网卡；若低于预期，检查正常网线和支持该速率端口，受管理电脑咨询 IT，不强制速率/双工或修改电源配置。不显示或保存身份、地址、名称、不持久化、不探测/更改配置或评分/修复。显式启动停止清除及独立可滚动只读弹窗，合成真实类型 CIM 行、PowerShell parser、模拟固定命令、严格 JSON 和双语 Qt 生命周期/窄窗测试；不查询真实提供程序，未验证客户端兼容性。依据：[MSFT_NetAdapter](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/hh968170%28v%3Dvs.85%29)、[Get-NetAdapter](https://learn.microsoft.com/en-us/powershell/module/netadapter/get-netadapter)、[NDIS 链路速率（ULONG64/-1 未知）](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddndis/ns-ntddndis-_ndis_link_speed)、[NDIS 端口状态](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntddndis/ns-ntddndis-_ndis_port_state)。
 > 2026-12-23：新增本机 Windows Firewall ActiveStore 配置文件只读策略摘要，用于本地允许规则似乎不生效或部分应用联网异常时核实三项配置。固定本机 Get-CimClass 单一真实 MSFT_NetFirewallProfile（Root/StandardCimv2）类；仅接受三个 UInt16 属性声明的精确 Values/ValueMap 三组字符串对应关系，规范十进制、去重、固定 True/False/NotConfigured 或 Allow/Block/NotConfigured 含义，不猜数字、不反射 Setter/COM。无法确认全部映射时不查询配置；其余固定 Get-NetFirewallProfile -PolicyStore ActiveStore 最多返回四条检查，超过三条拒绝接受；域/专用/公用名称严格验证，缺失/重复不接受配置值，类型/枚举无效字段独立未知，记录数量闭合。两个本机读取共享一个 PowerShell 进程 5 秒时限；只显示 AllowInboundRules、AllowLocalFirewallRules、DefaultOutboundAction 的固定枚举，不把未配置等同否或默认值，不确认实际活动网络、防火墙启用、具体规则、流量判定或可达性。受管理电脑咨询 IT，不关闭防火墙；不枚举规则/端口/地址/日志/网络标识，不持久化、不探测或更改设置、评分/修复。显式启动/停止/清除及只读滚动弹窗，合成任意数值元数据、真实类型 CIM 合成行及 PowerShell parser 验证，不查实际类或配置提供程序，不代表真实映射/客户端兼容性已验收。依据：[ActiveStore](https://learn.microsoft.com/en-us/powershell/module/netsecurity/get-netfirewallprofile)、[CIM 类](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/wfascimprov/msft-netfirewallprofile)、[Values/ValueMap](https://learn.microsoft.com/en-us/windows/win32/wmisdk/value-map)、[防火墙规则合并](https://learn.microsoft.com/windows/security/operating-system-security/network-security/windows-firewall/rules)。
 > 2026-12-23：新增 IPv4/IPv6 本机可见协议绑定摘要，用户显式发起一次固定 Get-NetAdapterBinding（限定 ms_tcpip 和 ms_tcpip6，不包含隐藏绑定/网卡，5 秒时限）。在本机以类型严格的 MSFT_NetAdapterBindingSettingData / Root/StandardCimv2 CIM 行投影，仅接受固定 ComponentID 字符串及 Enabled 布尔值；检查最多前 256 条并用第 257 条判断超限，独立计 IPv4、IPv6 启用/禁用记录及无效记录，计数闭合；空、失败、格式异常、部分及超限区分。计数是返回的记录（含可能的可见虚拟网卡），不去重、不配对、不代表所有网卡或路径；缺少记录不证明禁用，启用不证明已分配地址、路由、全局 IPv6 配置、应用路径或可达性。建议不为排障禁用 IPv6，受管理电脑咨询 IT。不读出身份或地址、不访问远端、不评分或建议修复、不改绑定；使用显式启动/停止/清除的只读滚动弹窗。合成 CIM 对象、PowerShell parser、严格 JSON 及双语 Qt 生命周期/窄窗测试，不查询实际提供程序，客户端兼容性未实测。依据：[Get-NetAdapterBinding](https://learn.microsoft.com/en-us/powershell/module/netadapter/get-netadapterbinding)、[CIM 类](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/netadaptercimprov/msft-netadapterbindingsettingdata)、[IPv6 配置注意](https://learn.microsoft.com/troubleshoot/windows-server/networking/configure-ipv6-in-windows)。
-> 2026-12-23：NetBIOS 历史动作 `netbios.disable_public` 仅保留为明确的高级兼容调用，移除所有自动建议、旧报告派生动作及默认/批量安全勾选；不添加新手动入口，仍保留已有动作 ID、注册表读写、备份及回滚。风险标记中等；IP 地址范围不是 Windows Public 网络分类。预览区分注册表未设置与 0、1、2，不能推断缺失值的实际模式；旧式名称解析、共享与打印机访问可能受影响，受管理网络先咨询 IT。当前主网卡可能不同于体检或预览；同一动作实例准备备份后，只允许在当前主网卡 GUID 与该备份的规范化 GUID 一致时写入，失配/缺失或已消费的备份拒绝写入。仅成功执行既有写入才记录此次 GUID；读回必须匹配该 GUID，缺失/失配、已跳过、失败及新尝试均不得复用旧的成功绑定。保留已有显式未准备备份的兼容调用；核对仅使用修复上下文的主网卡 GUID（清单可能来自缓存，不新增刷新）；非原子，也不绑定上次体检目标。读回只证明该 GUID 的注册表值，不证明运行时生效、免重启或可达性，不增提供程序查询、不改配置命令。合成旧报告/根因筛选、双语 Qt 计划与确认及注册表 Mock 测试，无实际系统读写。依据：[Windows 网络类别](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/domain-joined-machines-cannot-detect-domain-profile)、[SMB 直连与 NetBIOS 兼容限制](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/direct-hosting-of-smb-over-tcpip)。
+> 历史记录（2026-12-23，当时行为，当前已暂停 NetBIOS 写入及自动回滚）：NetBIOS 历史动作 `netbios.disable_public` 仅保留为明确的高级兼容调用，移除所有自动建议、旧报告派生动作及默认/批量安全勾选；不添加新手动入口，仍保留已有动作 ID、注册表读写、备份及回滚。风险标记中等；IP 地址范围不是 Windows Public 网络分类。预览区分注册表未设置与 0、1、2，不能推断缺失值的实际模式；旧式名称解析、共享与打印机访问可能受影响，受管理网络先咨询 IT。当前主网卡可能不同于体检或预览；同一动作实例准备备份后，只允许在当前主网卡 GUID 与该备份的规范化 GUID 一致时写入，失配/缺失或已消费的备份拒绝写入。仅成功执行既有写入才记录此次 GUID；读回必须匹配该 GUID，缺失/失配、已跳过、失败及新尝试均不得复用旧的成功绑定。保留已有显式未准备备份的兼容调用；核对仅使用修复上下文的主网卡 GUID（清单可能来自缓存，不新增刷新）；非原子，也不绑定上次体检目标。读回只证明该 GUID 的注册表值，不证明运行时生效、免重启或可达性，不增提供程序查询、不改配置命令。合成旧报告/根因筛选、双语 Qt 计划与确认及注册表 Mock 测试，无实际系统读写。依据：[Windows 网络类别](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/domain-joined-machines-cannot-detect-domain-profile)、[SMB 直连与 NetBIOS 兼容限制](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/direct-hosting-of-smb-over-tcpip)。
 > 2026-12-23：DHCP 续租与两条 TCP/IP / Winsock 重置动作增加独立恢复途径确认，受管理电脑先咨询 IT、保存工作并避免依赖将被中断的当前远程连接。只在用户已经选择上述动作后，于执行前统一弹窗强制勾选，与既有可选高风险确认独立；取消默认、Esc 安全，演练不更改设置。续租可能丢失原租约且地址层验证不证明联网；协议栈重置需要重启，重启前仅可尝试恢复备份的注册表参数，不是完整恢复保障。统一弹窗现为限宽限高初始尺寸、可滚动只读正文，全部动作/警告、两个确认框和按钮分离；确认框保留原生可访问控件，完整可点击说明另行自动换行，避免英文宽度溢出；不新增远程会话检测、联网探测或改变修复/回滚引擎及命令。合成 Qt 测试覆盖双语、全选、大段滚动、按键、独立勾选及取消，未执行真实修复。依据：[ipconfig](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ipconfig)、[TCP/IP 重置](https://learn.microsoft.com/troubleshoot/windows-server/networking/reset-tcp-ip-net-shell)、[Winsock 重置](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-winsock)。
 > 2026-12-23：新增 NAS/共享可见但访问拒绝时的本机 SMB 客户端配置摘要。仅用户显式读取一次 Get-SmbClientConfiguration（5 秒时限），限定单一 MSFT_SmbClientConfiguration CIM 对象、Root/Microsoft/Windows/Smb 命名空间，仅严格确认 RequireSecuritySignature 与 EnableInsecureGuestLogons 布尔属性，缺失/错误独立标未确认。签名要求或拒绝访客并非故障，允许访客也不证明共享可访问；核实目标设备固件、服务器端签名、认证账户及权限，受管理网络咨询 IT，不关闭签名、不启用不安全访客、不关闭防火墙。不枚举共享、会话、凭据或地址，不连接目标、不持久化、不改评分/修复/配置。详情为只读滚动弹窗；合成 CIM、语法和离屏 Qt 测试未查询真实提供程序。依据：[SMB 签名](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-signing)、[不安全访客说明](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/guest-access-in-smb2-is-disabled-by-default)、[Get-SmbClientConfiguration](https://learn.microsoft.com/en-us/powershell/module/smbshare/get-smbclientconfiguration?view=windowsserver2025-ps)、[CIM 类型](https://learn.microsoft.com/previous-versions/windows/desktop/smb/msft-smbclientconfiguration)。
 > 2026-12-23：新增休眠前/唤醒后手动无探测对照，用户自己完成休眠与唤醒、分别主动采集。每次顺序复用现有接口/NCSI 基础汇总（不读取 WinRT 格数）及现存 Net 类设备代码，每项 5 秒时限；两次结果仅进程内存，字段独立比较，未知不可比较。停止丢弃本次结果，重新采集基线清除旧基线/对照（失败不恢复旧值），清除/退出丢弃结果。对照详情使用独立只读弹窗、按实际场景可见宽度限制新控件，窗口重开详情不触发任何采集。无实际睡眠检测、设备身份、位置/名称/地址、网络探测、自动修复、持久化或健康结论，不保证同一网卡或同一网络；字段非同时采集。仅合成数据与离屏 Qt 验证。
@@ -26,7 +26,7 @@
 >
 > 2026-12-13 复核。v1.4.0 是诊断准确度专项发布，包含报告/根因统一评分、区域感知负载源与安全加固。发布基线已从 v1.3.3 推进到 v1.4.0。
 >
-> 新备份记录动作归属。旧会话无法区分同类动作时不自动单条恢复；完整协议栈及 WinINET 旧注册表快照仅供核对，不自动导入。NetBIOS 只恢复已明确记录的原值。WinHTTP 保持原样，历史动作 ID `proxy.reset` 与 `proxy.restore_auto` 的写入及自动回滚暂停。DHCP 续租无法保证取回原租约。缺失 HOSTS 仅支持同卷重建与撤销，撤销时保留模板副本，文件有变化则拒绝。
+> 新备份记录动作归属。旧会话无法区分同类动作时不自动单条恢复；完整协议栈及 WinINET 旧注册表快照仅供核对，不自动导入。NetBIOS 旧网卡注册表记录仅供核对，不自动恢复。WinHTTP 保持原样，历史动作 ID `proxy.reset` 与 `proxy.restore_auto` 的写入及自动回滚暂停。DHCP 续租无法保证取回原租约。缺失 HOSTS 仅支持同卷重建与撤销，撤销时保留模板副本，文件有变化则拒绝。
 >
 > 运行时加固已在本地验证。清单请求拒绝跳转，下载页限定为本项目 releases/latest。扫描按检测项边界协作取消，已在执行的系统调用需等返回或超时。主线程接收报告后才更新应用状态。设置持久化失败保留原件，关闭联网选项遇到写入失败时仍在本次运行生效。
 >
@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置及两条 WinINET 代理修改暂停） / 12 套区域剖面 / 9 个界面页面 / 2463 条双语文案 / 1216 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2469 条双语文案 / 1220 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1216 项）
+# 全量测试（1220 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1216 项
+├── tests/                     1220 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1216 项 |
+| 单元 | `pytest tests -q` | 1220 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1092,3 +1092,7 @@ V3 正式 Windows CI（51776373145/job160065360446，83.94 秒）实际 1215 pas
 
 
 #339 V4 正式 Windows PR CI（51777308544/job160068335883，91.46 秒）及合并主分支 CI（51777720940/job160069680829，91.74 秒）均通过 1216 passed + 192 subtests、零跳过、各 2463 个双语键、历史覆盖 8/15 与全部门禁；精确主分支 766b29a8eea7c515e91093c02e105cec6c7ebd9f。原 V2/V3 失败保留，未重复提交相同代码。合成入口、旧及混合回执、双语离屏暂停动作/历史混合备份确认、独立自然 HFW/实际高度缩小和其他受支持动作回归通过。没有实际 WinINET 写入、注册表导入、同一用户身份查询或恢复，未验证系统或网络恢复。v1.7.58 正式发布、资产及 Pages 部署仍须独立验证。
+
+
+### NetBIOS 持久写入及旧自动回滚暂停（候选，待正式 CI）
+用户 [Windows 11 共享名称与 IP 差异](https://learn.microsoft.com/en-in/answers/questions/5736988/windows-11-share-not-taking-computer-name)、[旧 CNC 文件共享](https://learn.microsoft.com/en-us/answers/questions/2186811/cannot-access-cnc-machine-network-file-share-after) 为他人使用案例，不证明 NetBIOS 或 LanPulse 因果。Microsoft [SetTcpipNetbios](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/settcpipnetbios-method-in-class-win32-networkadapterconfiguration) 区分 DHCP/启用/禁用配置并指出可能需重启；[直接 SMB](https://learn.microsoft.com/troubleshoot/windows-server/networking/direct-hosting-of-smb-over-tcpip) 说明现代与旧式兼容；[RegCreateKeyEx](https://learn.microsoft.com/en-us/windows/desktop/api/winreg/nf-winreg-regcreatekeyexa) 可创建缺失键，[RegDeleteValue](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regdeletevaluew) 仅删除命名值。原动作仅匹配已准备 GUID 而未匹配原值、仍允许未准备直接写入、读回不能确认实际生效；缺失键与值合并为 None，CreateKeyEx 可创建缺失路径。更关键的是旧修复、演练、手工、部分备份及跳过动作拥有同一内联记录结构，旧记录不能证明实际写入；即使当前为 2 也不能证明由该动作设置。直接/计划（含已剔除暂停 ID）/混合在建会话前拒绝，显式行保留但禁选，旧自动建议继续排除；预览仅显示暂停，备份/apply 拒绝，verify=False，去掉实际注册表读写和闭环构造/恢复函数，手工备份省略该项并说明。保留旧记录供本机核对，精确 kind/key/owner、非零规范 GUID、精确 bool 存在及 0/1/2 int 或 None 的闭合旧 payload 仅跳过 verified=False，不读取文件或确认实际写入、键/值缺失或恢复。有限大小写/空格及命名别名的类型/键/归属及明确 NetBT 注册表路径范围（有限 HKLM、PowerShell、原生别名与组件祖先/后代）只用于保守拒绝；路径单独命中与已有协议栈/代理重叠保留旧失败理由；冲突或同一会话任何竞争 NetBIOS 项及经相同非空键或归属递推相连的项均失败 False，每个记录位置和每个键/归属组最多扩展一次；单项无匹配亦失败 False，只有唯一精确旧元数据可跳过。不把空键/归属或普通 DNS/其他历史字段当标记。单项/全量、同会话竞争活动项与 UI 同一分类；其他确实独立支持项可继续，不得标记全部恢复。仅暂停项不调用提权、文件读取或提供程序；旧时间戳明确为历史记录，混合确认数量仅表示不可自动恢复，未确认或冲突记录会失败。既有诊断/代理导航及其他动作不改。历史 8/15 实机覆盖保留，当前 v12 脚本不构造/写入/恢复 NetBIOS、MTU、WinINET，仅保留三个未暂停动作；不声称重新实测。旧 NetBIOS 测试按新不可用语义保持参数和无写入、历史精确记录及新尝试边界；旧独立备份失败正向路径改为实际防火墙状态备份接收合成资料后捕获失败。新增 4 个测试及 6 个双语键，覆盖闭合元数据、冲突/重复、全量/单项/演练/混合/手工、无原生调用及实际双语离屏禁选/旧混合确认/独立自然 HFW、同宽长短和缩放恢复；仍待正式 Windows CI，无实际注册表读取、修改、恢复或策略/网络生效证明。未来另行设计精确类型/键值缺失区别、同目标和原值时点核对、已完成写入耐久回执及严格恢复读回，不授权新增原生操作。

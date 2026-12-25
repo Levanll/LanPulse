@@ -5,14 +5,14 @@ from unittest.mock import Mock
 import pytest
 
 from core import i18n
-from core.action_ids import ACTIONS, PROXY_PAUSED_IDS
+from core.action_ids import ACTIONS, PROXY_PAUSED_IDS, NETBIOS_PAUSED_IDS
 
 RENEW = "adapter.renew_dhcp"
 STACK = ("tcp.reset_stack", "adapter.reset_stack")
 RECOVERY = (RENEW, *STACK)
 ALL_ACTIONS = list(ACTIONS)
 ACTIVE_OTHER_ACTIONS = [aid for aid in ALL_ACTIONS if aid not in (*STACK, "mtu.optimize")
-                        and aid not in PROXY_PAUSED_IDS]
+                        and aid not in (PROXY_PAUSED_IDS | NETBIOS_PAUSED_IDS)]
 
 
 def _dialog_action(app, check, action):
@@ -55,6 +55,8 @@ def _paused_warning_action(app, ids):
                 reasons.append(i18n.t("repair.proxy_pause.unavailable"))
             if any(aid in STACK for aid in ids):
                 reasons.append(i18n.t("page.repair.confirm_stack_reset"))
+            if any(aid in NETBIOS_PAUSED_IDS for aid in ids):
+                reasons.append(i18n.t("repair.netbios_pause.unavailable"))
             assert box.text() == "\n\n".join(reasons)
             assert box.standardButtons() == QMessageBox.StandardButton.Ok
             button = box.button(QMessageBox.StandardButton.Ok)
@@ -105,7 +107,7 @@ def test_actual_repair_confirmation_gate(language, ids, extra, needs_recovery):
     # Every prior stack-containing case now proves actual refusal. Mixed
     # requests must refuse as submitted; a separately submitted active-only
     # list must still satisfy every existing positive confirmation invariant.
-    if any(aid in (*STACK, *PROXY_PAUSED_IDS) for aid in ids):
+    if any(aid in (*STACK, *PROXY_PAUSED_IDS, *NETBIOS_PAUSED_IDS) for aid in ids):
         try:
             errors, seen = _paused_warning_action(app, ids)
             result = confirm_repair_actions(None, ids, backup_root="<synthetic>", extra_confirm_high_risk=extra)

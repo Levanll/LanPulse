@@ -93,7 +93,7 @@ def _closed_loop_actions() -> set[str]:
     """从闭环脚本的历史动作清单反推累计真实闭环记录。
 
     这里只交叉校验历史覆盖声明，不代表当前版本重新执行了这些动作，
-    也不代表每个历史动作仍可运行。暂停的 MTU 和 WinINET 代理保留历史记录但不再写入。
+    也不代表每个历史动作仍可运行。暂停的 MTU、WinINET 代理及 NetBIOS 保留历史记录但不再写入。
     """
     actions: set[str] = set()
     for rel, var in (("tools/closed_loop_test.py", "TEST_ACTIONS"),

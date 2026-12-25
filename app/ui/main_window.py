@@ -65,7 +65,7 @@ from app.ui.pages.diagnose import DiagnosePage
 from app.ui.pages.dns import DnsPage
 from app.ui.pages.hosts import HostsPage
 from app.ui.pages.repair import RepairPage, confirm_repair_actions, requires_recovery_ack, proxy_pause_warning
-from core.action_ids import PROXY_PAUSED_IDS
+from core.action_ids import PROXY_PAUSED_IDS, NETBIOS_PAUSED_IDS
 from app.ui.pages.report import ReportPage, read_export_policy, valid_export_request
 from app.ui.pages.scenario import ScenarioPage
 from core.rootcause import analyze, grade, health_score
@@ -1536,7 +1536,7 @@ class MainWindow(QMainWindow):
         """供页面直接调用（HOSTS 清理、DNS 方案）——同样走统一执行通道。"""
         if not ids:
             return
-        if not PROXY_PAUSED_IDS.isdisjoint(ids):
+        if not (PROXY_PAUSED_IDS | NETBIOS_PAUSED_IDS).isdisjoint(ids):
             self.toast.show_message(proxy_pause_warning(ids))
             return
         if self._runner.busy:
@@ -1579,7 +1579,7 @@ class MainWindow(QMainWindow):
     ) -> bool:
         if not ids or self._closing:
             return False
-        if not PROXY_PAUSED_IDS.isdisjoint(ids):
+        if not (PROXY_PAUSED_IDS | NETBIOS_PAUSED_IDS).isdisjoint(ids):
             self.toast.show_message(proxy_pause_warning(ids))
             return False
         if self._runner.busy:

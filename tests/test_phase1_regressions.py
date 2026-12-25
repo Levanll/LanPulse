@@ -98,11 +98,13 @@ def test_repair_summary_lines_reports_aborted():
 
 @pytest.mark.parametrize("action_id", ["tcp.reset_stack", "adapter.reset_stack"])
 def test_reset_stack_paused_and_independent_state_backup_failure_aborts_without_apply(tmp_path, monkeypatch, action_id):
-    """Paused stack never reaches backup; supported NetBIOS state capture failure blocks apply."""
+    """Paused stack never reaches backup; supported firewall state capture failure blocks apply."""
     from unittest.mock import Mock
     from core import i18n, platform_win as pw
-    from core.repair import netbios_actions
-    monkeypatch.setattr(netbios_actions, "_read_options", Mock(return_value=1))
+    from core.repair import firewall_actions
+    profiles = {"domain": "ON", "private": "OFF", "public": "ON"}
+    actual_read = Mock(return_value=profiles)
+    monkeypatch.setattr(firewall_actions, "read_firewall_profiles", actual_read)
     monkeypatch.setattr(pw, "computer_name", lambda: "SYNTHETIC")
     monkeypatch.setattr(pw, "is_elevated", lambda: True)
     native = Mock(side_effect=AssertionError("no native command"))
@@ -118,7 +120,7 @@ def test_reset_stack_paused_and_independent_state_backup_failure_aborts_without_
     stack_apply = Mock(side_effect=AssertionError("paused action cannot apply"))
     active_apply = Mock(side_effect=AssertionError("backup failure cannot apply"))
     monkeypatch.setattr(type(REGISTRY.get(action_id)), "apply", stack_apply)
-    monkeypatch.setattr(type(REGISTRY.get("netbios.disable_public")), "apply", active_apply)
+    monkeypatch.setattr(type(REGISTRY.get("firewall.ensure_enabled")), "apply", active_apply)
 
     eng = RepairEngine(store=store, dry_run=False)
     rep = eng.execute(RepairPlan(action_ids=[action_id]), _FakeCtx())
@@ -130,17 +132,17 @@ def test_reset_stack_paused_and_independent_state_backup_failure_aborts_without_
     capture.assert_not_called()
     assert not list((tmp_path / "bk").glob("*/manifest.json"))
 
-    # Exercise the real active NetBIOS backup implementation under a failed
+    # Exercise the real active firewall backup implementation under a failed
     # capture, not a fake success or registry_missing fall-through.
     ctx = _FakeCtx()
     ctx.primary = SimpleNamespace(name="Synthetic", interface_guid="{12345678-1234-1234-1234-123456789abc}", is_virtual=False)
-    rep = eng.execute(RepairPlan(action_ids=["netbios.disable_public"]), ctx)
+    rep = eng.execute(RepairPlan(action_ids=["firewall.ensure_enabled"]), ctx)
     begin.assert_called_once()
     capture.assert_called_once()
-    assert capture.call_args.kwargs["key"] == "reg:netbt.snapshot"
-    assert capture.call_args.kwargs["kind"] == "netbios"
-    assert capture.call_args.kwargs["payload"] == {"interface_guid": ctx.primary.interface_guid,
-                                                    "existed": True, "original": 1}
+    assert capture.call_args.kwargs["key"] == "firewall:profiles"
+    assert capture.call_args.kwargs["kind"] == "firewall"
+    assert capture.call_args.kwargs["payload"] == {"profiles": profiles}
+    actual_read.assert_called_once()
     active_apply.assert_not_called()
     stack_apply.assert_not_called()
     assert rep.aborted is True and "备份失败" in rep.abort_reason
