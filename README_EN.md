@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.56-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.56-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.57-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.57-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -84,7 +84,7 @@ Click **Restart as administrator** in the bottom-left, accept the UAC prompt, op
 | DNS tuning · current config and presets | HOSTS manager · read-only with risk labels |
 |---|---|
 | ![DNS tuning](docs/images/screenshot-dns-en.png) | ![HOSTS manager](docs/images/screenshot-hosts-en.png) |
-| *DNS vendors identified automatically; presets carry risk hints* | *Read-only by default; editing requires “Advanced edit”* |
+| *Configured DNS and static catalog labels (ownership unverified); presets carry risk hints* | *Read-only by default; editing requires “Advanced edit”* |
 
 | One-click fix · per-item selection and dry run | Backups & rollback · sessions and contents |
 |---|---|
@@ -122,7 +122,7 @@ Windows' built-in troubleshooter only performs generic steps: reset the adapter,
 | | Built-in troubleshooter | Manual debugging | LanPulse |
 |---|---|---|---|
 | Finding the problem | Finishes with "no problems detected" | Read `ipconfig` / `netsh` output one by one | 14 checks, one verdict, one score |
-| DNS sanity | Not checked | Requires knowing what to test and how latency looks | Real resolve timing, graded, with vendor identification (Alibaba/Tencent/Google…) |
+| DNS sanity | Not checked | Requires knowing what to test and how latency looks | Measured lookup samples, with separate configured-address catalog hints (ownership unverified) |
 | HOSTS hijacking | Not checked | Manually open `C:\Windows\System32\drivers\etc\hosts` | Parsed line by line, graded: normal / blocked / suspected hijack |
 | Seeing changes first | — | Remember it yourself | `before → after` read live for every item, plus dry run |
 | Undoing a bad change | System Restore (if enabled) | Reconstruct from memory | Review local backups and attempt restoration of supported items |
@@ -201,6 +201,8 @@ Adapter and IP checks show the Windows-reported state of the first selected IPv4
 
 The IP configuration check neutrally distinguishes the selected first IPv4 address as RFC1918 private, RFC6598 shared, other IPv4 (which may still be special-use), or unconfirmed. This does not establish NAT, carrier-grade NAT, a public endpoint, actual traffic path or external reachability. The new observation is unscored; existing health scores and repair suggestions remain unchanged. Historical observations and the compatible private boolean are not reclassified.
 
+DNS configuration presents nonempty IPv4 address counts and fixed catalog matches neutrally; unmatched labels indicate unconfirmed ownership. It no longer penalizes or suggests trimming a list based solely on count or the former fixed overseas set. Actual operator, resolver, path and performance remain unverified. Independent configuration findings and repair suggestions are unchanged; stored historical observations and evidence are not reinterpreted.
+
 ### Root cause analysis · several anomalies, one plain-language finding
 
 Seeing "gateway anomaly + slow DNS + MTU mismatch" leaves a user with no idea what to fix first, or whether these share a cause.
@@ -226,7 +228,7 @@ Anomalies not covered by any rule are listed separately, never force-fitted to a
 | Adapter & link state | Enabled/connected state, link speed, virtual adapter detection; Windows-reported connectivity (separate from measurements) |
 | IP configuration | APIPA (`169.254.*`), subnet vs. gateway consistency, static vs. DHCP |
 | Default gateway & routes | Whether a default route exists, whether it points at this adapter, multi-gateway priority |
-| DNS server config | Current server list, manual vs. automatic, vendor identification |
+| DNS server config | Current server list, manual/automatic source, static catalog matches (ownership unverified) |
 | Name resolution & latency | Real timed DNS queries (`dnsapi!DnsQuery_W`, cache bypassed) |
 | HOSTS file | Parsed line by line and graded: normal / blocked / suspected hijack |
 | System proxy | WinINET proxy state, numeric loopback TCP attempts, PAC configuration |
