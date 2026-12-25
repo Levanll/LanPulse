@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QSizePolicy, QVBoxLayout, QWidget,
 )
 
-from core.action_ids import ACTIONS, ActionMeta, STACK_RESET_IDS, stack_restart_pending
+from core.action_ids import ACTIONS, ActionMeta, STACK_RESET_IDS, PROXY_PAUSED_IDS, PAUSED_SELECTION_IDS, stack_restart_pending
 from core.models import ActionResult, ActionState, ChangePreview, RiskLevel
 from core.i18n import t
 from app.ui.theme import T, mono_font, ui_font
@@ -182,6 +182,9 @@ def confirm_repair_actions(
     detail_note: str = "",
 ) -> bool:
     """统一的修复前二次确认对话框（含高危操作强制额外勾选）。"""
+    if not PROXY_PAUSED_IDS.isdisjoint(ids):
+        QMessageBox.warning(parent, t("page.repair.confirm_title"), t("repair.proxy_pause.unavailable"))
+        return False
     if not STACK_RESET_IDS.isdisjoint(ids):
         QMessageBox.warning(parent, t("page.repair.confirm_title"), t("page.repair.confirm_stack_reset"))
         return False
@@ -268,8 +271,8 @@ class ActionRow(QWidget):
         lay.setSpacing(10)
 
         self.check = QCheckBox()
-        self.check.setChecked(meta.default_selected and meta.action_id not in STACK_RESET_IDS)
-        self.check.setEnabled(meta.action_id not in STACK_RESET_IDS)
+        self.check.setChecked(meta.default_selected and meta.action_id not in PAUSED_SELECTION_IDS)
+        self.check.setEnabled(meta.action_id not in PAUSED_SELECTION_IDS)
         self.check.setToolTip(meta.description)
         self.check.setAccessibleName(meta.title)
         lay.addWidget(self.check, 0, Qt.AlignmentFlag.AlignTop)
@@ -356,13 +359,13 @@ class ActionRow(QWidget):
                                     else action.error or action.message)
 
     def selected(self) -> bool:
-        return self.meta.action_id not in STACK_RESET_IDS and self.check.isChecked()
+        return self.meta.action_id not in PAUSED_SELECTION_IDS and self.check.isChecked()
 
     def set_selected(self, on: bool) -> None:
-        self.check.setChecked(on and self.meta.action_id not in STACK_RESET_IDS)
+        self.check.setChecked(on and self.meta.action_id not in PAUSED_SELECTION_IDS)
 
     def set_enabled_row(self, on: bool) -> None:
-        self.check.setEnabled(on and self.meta.action_id not in STACK_RESET_IDS)
+        self.check.setEnabled(on and self.meta.action_id not in PAUSED_SELECTION_IDS)
 
 
 class RepairPage(QWidget):
@@ -578,7 +581,7 @@ class RepairPage(QWidget):
         # Report-derived plans must not offer advanced persistent changes.
         self._rebuild([aid for aid in self.state.suggested_actions()
                        if aid not in ("mtu.optimize", "hosts.clean_bad_lines", "netbios.disable_public")
-                       and aid not in STACK_RESET_IDS])
+                       and aid not in PAUSED_SELECTION_IDS])
 
     def _rebuild(self, action_ids: list[str], params: dict[str, dict] | None = None,
                  *, receipt_only: bool = False) -> None:

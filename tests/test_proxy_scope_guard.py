@@ -128,171 +128,104 @@ def test_scope_late_read_stays_in_one_slot(monkeypatch):
     assert scope.read_proxy_scope() is P.UNKNOWN and not scope._SLOT.locked()
 
 
-def _actions(monkeypatch, states, initially_enabled=True):
-    policy = Mock(side_effect=states) if isinstance(states, list) else Mock(return_value=states)
-    events = []
-    values = {"ProxyEnable": int(initially_enabled), "ProxyServer": "SYNTHETIC",
-              "ProxyOverride": "KEEP"}
-
-    def read():
-        events.append("read")
-        return dict(values)
-
-    def write(name, value):
-        assert (name, value) == ("ProxyEnable", 0)
-        events.append("write")
-        values[name] = value
-
-    def delete(name):
-        assert name == "ProxyServer"
-        events.append("delete")
-        return values.pop(name, None) is not None
-
-    def notify():
-        events.append("notify")
-        return True, "synthetic"
-
-    monkeypatch.setattr(A, "read_proxy_scope", policy)
-    monkeypatch.setattr(A, "read_proxy_state", read)
-    monkeypatch.setattr(A, "_write_dword", write)
-    monkeypatch.setattr(A, "_delete_value", delete)
-    monkeypatch.setattr(A, "notify_proxy_changed", notify)
-    return events, values, policy
+def _blocked(monkeypatch):
+    guard = Mock(side_effect=AssertionError("paused action cannot use native or file operations"))
+    for name in ("run_cmd", "run_ps", "run_ps_json", "collect_adapters", "is_elevated"):
+        monkeypatch.setattr(pw, name, guard)
+    monkeypatch.setattr(scope, "read_proxy_scope", guard)
+    monkeypatch.setitem(sys.modules, "winreg", SimpleNamespace(OpenKey=guard, QueryValueEx=guard,
+                                                              SetValueEx=guard, DeleteValue=guard))
+    return guard
 
 
-def test_machine_unknown_preview_plan_apply_no_hkcu_or_notification(monkeypatch, tmp_path):
-    for observed in (P.PER_MACHINE, P.UNKNOWN, None, "per_user"):
-        events, _, _ = _actions(monkeypatch, observed)
-        eng = E.RepairEngine(store=BackupStore(str(tmp_path / "bk")))
-        for aid in IDS:
-            action = REGISTRY.get(aid)
-            available, reason = action.available(None)
-            assert not available and reason
-            preview = action.preview(None)
-            assert preview.after == i18n.t("repair.proxy_scope.no_change")
-            plan = eng.plan([aid], None)
-            assert plan.action_ids == [] and plan.skipped_action_ids == [aid]
-            result = action.apply(None)
-            assert result.state is S.SKIPPED and action.verify(None)[0] is False
-            assert events == []
-        # Direct/manual read-only backup remains unchanged, even when blocked.
-        backup = Mock()
-        for aid in IDS:
-            assert REGISTRY.get(aid).backup(backup, object(), None) == ["reg:wininet"]
-        assert backup.capture_registry.call_count == 2
-        for call in backup.capture_registry.call_args_list:
-            assert call.args[1] == A.WININET_KEY_FULL
-
-
-def test_allowed_scopes_existing_receipts_and_noop(monkeypatch):
-    for observed in ALLOWED:
-        for aid in IDS:
-            events, values, _ = _actions(monkeypatch, observed)
-            action = REGISTRY.get(aid)
-            assert action.available(None) == (True, "")
-            assert action.preview(None).before
-            events.clear()
-            result = action.apply(None)
-            assert result.state is S.APPLIED and result.verified is None
-            expected = ["read", "write", "delete", "read", "notify"] if aid == IDS[0] else ["read", "write", "notify"]
-            assert events == expected
-            assert values["ProxyEnable"] == 0 and values["ProxyOverride"] == "KEEP"
-            assert ("ProxyServer" in values) is (aid == IDS[1])
-            assert action.verify(None)[0] is True and events == expected + ["read"]
-            assert action.verify(None)[0] is False  # one attempt's receipt cannot be reused
-    events, _, _ = _actions(monkeypatch, P.PER_USER, initially_enabled=False)
-    action = REGISTRY.get(IDS[1])
-    assert action.apply(None).state is S.SKIPPED
-    assert action.verify(None)[0] is False and events == ["read"]
-
-
-def test_prewrite_scope_drift_including_two_permitted_states(monkeypatch):
+def test_machine_unknown_and_all_permitted_scopes_are_now_paused(monkeypatch, tmp_path):
+    native = _blocked(monkeypatch)
+    eng = E.RepairEngine(store=BackupStore(str(tmp_path / "bk")))
     for aid in IDS:
-        for changed in (P.PER_MACHINE, P.UNKNOWN, P.ABSENT_KEY, P.ABSENT_VALUE):
-            events, values, _ = _actions(monkeypatch, [P.PER_USER, changed])
-            action = REGISTRY.get(aid)
-            result = action.apply(None)
-            assert result.state is S.SKIPPED
-            assert result.message == i18n.t("repair.proxy_scope.drift_before")
-            assert events == ["read"] and values["ProxyEnable"] == 1
-            assert action.verify(None)[0] is False
-        events, _, _ = _actions(monkeypatch, [P.ABSENT_KEY, P.ABSENT_VALUE])
-        assert REGISTRY.get(aid).apply(None).state is S.SKIPPED and events == ["read"]
-
-
-def test_postwrite_scope_drift_exact_no_later_effects(monkeypatch):
-    cases = {
-        IDS[0]: ((3, ["read", "write"]),
-                 (4, ["read", "write", "delete"]),
-                 (5, ["read", "write", "delete", "read"]),
-                 (6, ["read", "write", "delete", "read"]),
-                 (7, ["read", "write", "delete", "read", "notify"])),
-        IDS[1]: ((3, ["read", "write"]), (4, ["read", "write", "notify"])),
-    }
-    for aid, checkpoints in cases.items():
-        for index, expected in checkpoints:
-            for drift in (P.UNKNOWN, P.PER_MACHINE, P.ABSENT_VALUE):
-                events, values, reader = _actions(monkeypatch, [P.PER_USER] * (index - 1) + [drift])
-                action = REGISTRY.get(aid)
-                result = action.apply(None)
-                assert result.state is S.FAILED and result.verified is False
-                assert result.error == i18n.t("repair.proxy_scope.drift_after")
-                assert events == expected and values["ProxyEnable"] == 0
-                assert action.verify(None)[0] is False
-                assert reader.call_count == index and events == expected
-
-
-def test_verification_drift_and_failed_attempt_cannot_reuse_receipt(monkeypatch):
-    for aid, count in ((IDS[0], 7), (IDS[1], 4)):
-        for index in (count + 1, count + 2):
-            events, _, reader = _actions(monkeypatch, [P.PER_USER] * (index - 1) + [P.ABSENT_KEY])
-            action = REGISTRY.get(aid)
-            assert action.apply(None).state is S.APPLIED
-            old = list(events)
-            assert action.verify(None) == (False, i18n.t("repair.proxy_scope.verify_unconfirmed"))
-            assert events == old + (["read"] if index == count + 2 else [])
-            assert action.verify(None)[0] is False and reader.call_count == index
-        events, _, reader = _actions(monkeypatch, P.PER_USER)
         action = REGISTRY.get(aid)
-        assert action.apply(None).state is S.APPLIED
-        # A second failed write attempt clears prior receipt, even on exception.
-        monkeypatch.setattr(A, "_write_dword", Mock(side_effect=OSError("synthetic")))
-        monkeypatch.setattr(A, "read_proxy_state", lambda: {"ProxyEnable": 1})
-        with pytest.raises(OSError):
+        available, reason = action.available(None)
+        assert not available and reason == i18n.t("repair.proxy_pause.unavailable")
+        assert action.preview(None).after == reason
+        plan = eng.plan([aid], None)
+        assert plan.action_ids == [] and plan.skipped_action_ids == [aid]
+        with pytest.raises(ValueError, match=""):
             action.apply(None)
-        before = reader.call_count
-        assert action.verify(None)[0] is False and reader.call_count == before
+        with pytest.raises(ValueError, match=""):
+            action.backup(Mock(), None, None)
+        assert action.verify(None) == (False, reason)
+    native.assert_not_called()
 
 
-def test_engine_plan_then_drift_and_mixed_caution(tmp_path, monkeypatch):
+def test_paused_direct_methods_never_access_context_or_store(monkeypatch):
+    native = _blocked(monkeypatch)
+    class NoAccess:
+        def __getattr__(self, name):
+            native(name)
+    for aid in IDS:
+        action = REGISTRY.get(aid)
+        assert not action.available(NoAccess())[0]
+        preview = action.preview(NoAccess())
+        assert preview.before == preview.note == i18n.t("repair.proxy_pause.record_only")
+        with pytest.raises(ValueError) as exc:
+            action.backup(NoAccess(), NoAccess(), NoAccess())
+        assert str(exc.value) == i18n.t("repair.proxy_pause.unavailable")
+        with pytest.raises(ValueError) as exc:
+            action.apply(NoAccess())
+        assert str(exc.value) == i18n.t("repair.proxy_pause.unavailable")
+        assert action.verify(NoAccess())[0] is False
+    native.assert_not_called()
+
+
+def test_direct_and_mixed_legacy_plans_abort_before_begin(tmp_path, monkeypatch):
+    native = _blocked(monkeypatch)
+    store = BackupStore(str(tmp_path / "bk"))
+    monkeypatch.setattr(store, "begin", native)
+    monkeypatch.setattr(store, "capture_registry", native)
+    monkeypatch.setattr(store, "save", native)
+    for dry in (True, False):
+        for aid in IDS:
+            for ids in ([aid], ["dns.flush_cache", aid], [aid, "dns.flush_cache"]):
+                report = E.RepairEngine(store=store, dry_run=dry).execute(E.RepairPlan(ids), None)
+                assert report.aborted and report.abort_reason == i18n.t("repair.proxy_pause.unavailable")
+                assert report.session_id == "" and report.results == []
+                assert report.planned_action_count == len(ids)
+                planned = E.RepairEngine(store=store, dry_run=dry).plan(ids, None)
+                assert aid in planned.skipped_action_ids
+                report = E.RepairEngine(store=store, dry_run=dry).execute(planned, None)
+                assert report.aborted and not report.session_id and not report.results
+    native.assert_not_called()
+
+
+def test_manual_backup_omits_paused_actions_but_other_capture_survives(tmp_path, monkeypatch):
     monkeypatch.setattr(pw, "computer_name", lambda: "SYNTHETIC-PC")
     monkeypatch.setattr(pw, "is_elevated", lambda: True)
-    monkeypatch.setattr(pw, "run_cmd", Mock(side_effect=AssertionError("no command")))
     store = BackupStore(str(tmp_path / "bk"))
-    # Exercise the real action.backup through an entirely synthetic capture.
-    def capture(session, path, *, key, label):
-        assert path == A.WININET_KEY_FULL
-        return store.capture_state(session, key=key, kind="synthetic", label=label,
-                                   payload={"fixture": True})
-    monkeypatch.setattr(store, "capture_registry", capture)
+    native = Mock(side_effect=AssertionError("no native registry export"))
+    monkeypatch.setattr(store, "capture_registry", native)
+    original = REGISTRY.get
+    calls = []
+    class Independent:
+        def backup(self, store, session, ctx):
+            store.capture_state(session, key="tcp:heuristics", kind="tcp",
+                                label="Independent", payload={"state": "disabled"})
+            return ["tcp:heuristics"]
+    def get(aid, *args):
+        calls.append(aid)
+        return Independent() if aid == "tcp.heuristics" else original(aid, *args)
+    monkeypatch.setattr(REGISTRY, "get", get)
+    monkeypatch.setattr(REGISTRY, "ids", lambda: [*IDS, "tcp.heuristics"])
+    session = E.create_manual_backup(store, SimpleNamespace(primary=None))
+    assert calls == ["tcp.heuristics"]
+    saved = store.load(session.session_id)
+    record, = saved.items
+    assert record.key == "tcp:heuristics" and record.action_id == "tcp.heuristics"
+    assert i18n.t("repair.proxy_pause.manual_omitted") in saved.note
+    native.assert_not_called()
+
+
+def test_historical_mixed_caution_retained_without_automatic_proxy_restore(monkeypatch):
+    native = _blocked(monkeypatch)
     for aid in IDS:
-        events, values, _ = _actions(monkeypatch, [P.PER_USER, P.PER_MACHINE])
-        eng = E.RepairEngine(store=store)
-        plan = eng.plan([aid], None)
-        assert plan.action_ids == [aid]
-        report = eng.execute(plan, None)
-        assert report.results[0].state is S.SKIPPED and not report.partial
-        assert events == [] and values["ProxyEnable"] == 1
-        assert store.load(report.session_id).items[0].action_id == aid
-
-        events, _, _ = _actions(monkeypatch, [P.PER_USER, P.PER_USER, P.UNKNOWN])
-        report = eng.execute(E.RepairPlan([aid]), None)
-        assert report.partial and report.fail_count == 1 and report.ok_count == 0
-        assert events == ["read", "write"] and store.load(report.session_id).items
-        caution = i18n.t("repair.proxy_scope.partial_backup_hint", session=report.session_id)
-        assert caution in report.rollback_hint and caution in E.repair_summary_lines(report)
-        assert "恢复原状" not in report.rollback_hint
-
         for other in ("dns.flush_cache", "adapter.renew_dhcp", "synthetic.failed"):
             rows = [ActionResult(aid, S.FAILED, verified=False),
                     ActionResult(other, S.FAILED if other == "synthetic.failed" else S.APPLIED)]
@@ -303,23 +236,38 @@ def test_engine_plan_then_drift_and_mixed_caution(tmp_path, monkeypatch):
                 assert i18n.t("msg.renew.mixed_caveat") in lines
             if other == "synthetic.failed":
                 assert i18n.t("repair.proxy_scope.mixed_other") in lines
+    native.assert_not_called()
+
+
+def test_legacy_registry_import_helper_cannot_call_native(monkeypatch):
+    from core.repair import base
+    native = _blocked(monkeypatch)
+    monkeypatch.setattr(base, "run_or_raise", native)
+    for path in ("", "synthetic.reg"):
+        with pytest.raises(ValueError) as exc:
+            base.reg_import(path)
+        assert str(exc.value) == i18n.t("repair.proxy_pause.record_only")
+    native.assert_not_called()
 
 
 def test_bilingual_reasons_no_policy_edit_or_guaranteed_restoration(monkeypatch):
+    native = _blocked(monkeypatch)
     i18n.register_all({"zh": i18n_zh.CATALOG, "en": i18n_en.CATALOG})
     old = i18n.get_language()
     try:
         for language in ("zh", "en"):
             i18n.set_language(language)
-            for observed in (P.PER_MACHINE, P.UNKNOWN):
-                events, _, _ = _actions(monkeypatch, observed)
-                for aid in IDS:
-                    action = REGISTRY.get(aid)
-                    reason = action.available(None)[1]
-                    assert reason == action.preview(None).before == action.apply(None).message
-                    assert "HKCU" in reason and "⟦" not in reason
-                assert events == []
+            for aid in IDS:
+                action = REGISTRY.get(aid)
+                reason = action.available(None)[1]
+                assert reason == action.preview(None).after == action.verify(None)[1]
+                assert "HKCU" in reason and "⟦" not in reason
+                with pytest.raises(ValueError) as exc:
+                    action.apply(None)
+                assert str(exc.value) == reason
             caution = i18n.t("repair.proxy_scope.partial_backup_hint", session="synthetic")
             assert ("不保证" if language == "zh" else "does not guarantee") in caution
+            assert ("不自动导入" if language == "zh" else "automatic import") in caution
     finally:
         i18n.set_language(old)
+    native.assert_not_called()

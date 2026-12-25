@@ -64,6 +64,9 @@ def test_snapshot_directory_and_hosts_destination(store, tmp_path):
 
 
 def test_registry_digest_and_scope(store, monkeypatch):
+    # Preserve the isolated export/digest/scope validators independently, but
+    # a legacy WinINET receipt must never read the file or import it.
+    from core.backup import validate_registry_export
     session = store.begin(kind="test")
     raw = ("Windows Registry Editor Version 5.00\r\n\r\n"
            "[HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings]\r\n"
@@ -75,20 +78,32 @@ def test_registry_digest_and_scope(store, monkeypatch):
         return 0, ""
 
     monkeypatch.setattr(pw, "run_cmd", export)
-    imported = Mock(return_value="")
+    imported = Mock(side_effect=AssertionError("no registry import"))
     monkeypatch.setattr(rollback, "reg_import", imported)
     item = store.capture_registry(session, proxy_actions.WININET_KEY_FULL,
                                   key="reg:wininet", label="test")
     path = Path(session.path, item.file_name)
-    assert rollback.rollback_item(store, session, None, item).state is ActionState.ROLLED_BACK
-    imported.assert_called_once()
-    for expected in ("", item.payload["sha256"], hashlib.sha256(raw + b"xx").hexdigest()):
+    assert rollback._verified_snapshot(store, session, item, "reg")[1] == raw
+    validate_registry_export(raw, proxy_actions.WININET_KEY_FULL)
+    with pytest.raises(ValueError):
+        validate_registry_export(raw, tcp_actions.TCPIP_PARAMS)
+    digest = item.payload["sha256"]
+    path.write_bytes(raw + b"xx")
+    for expected in ("", digest):
         item.payload["sha256"] = expected
-        path.write_bytes(raw + b"xx")
-        if expected == hashlib.sha256(raw + b"xx").hexdigest():
-            item.payload["hive_path"] = tcp_actions.TCPIP_PARAMS
-        assert rollback.rollback_item(store, session, None, item).state is ActionState.ROLLBACK_FAILED
-    imported.assert_called_once()
+        with pytest.raises(ValueError):
+            rollback._verified_snapshot(store, session, item, "reg")
+    guard = Mock(side_effect=AssertionError("metadata-only legacy review"))
+    monkeypatch.setattr(rollback, "_verified_snapshot", guard)
+    for expected in ("", digest, hashlib.sha256(raw + b"xx").hexdigest()):
+        item.payload["sha256"] = expected
+        result = rollback.rollback_item(store, session, None, item)
+        assert result.state is ActionState.SKIPPED and result.verified is False
+    item.payload["hive_path"] = tcp_actions.TCPIP_PARAMS
+    result = rollback.rollback_item(store, session, None, item)
+    assert result.state is ActionState.ROLLBACK_FAILED and result.verified is False
+    imported.assert_not_called()
+    guard.assert_not_called()
 
 
 def test_same_kind_rollback_is_scoped_after_reload(store, monkeypatch):
@@ -669,16 +684,19 @@ def test_dhcp_unsafe_target_never_runs_commands(store):
 
 
 def test_winhttp_preserved(store, monkeypatch):
-    state = {"ProxyEnable": 1, "ProxyServer": "localhost:8080"}
-    monkeypatch.setattr(proxy_actions, "read_proxy_scope", lambda: proxy_actions.ProxyScope.PER_USER)
-    monkeypatch.setattr(proxy_actions, "read_proxy_state", lambda: dict(state))
-    monkeypatch.setattr(proxy_actions, "_write_dword", state.__setitem__)
-    monkeypatch.setattr(proxy_actions, "notify_proxy_changed", lambda: (True, "ok"))
-    action = REGISTRY.get("proxy.restore_auto")
-    assert action.apply(None).state is ActionState.APPLIED
-    assert state == {"ProxyEnable": 0, "ProxyServer": "localhost:8080"}
-    assert action.verify(None)[0]
-    assert action.apply(None).state is ActionState.SKIPPED
+    from core import proxy_scope
+    guard = Mock(side_effect=AssertionError("paused action cannot read, write or notify"))
+    monkeypatch.setattr(proxy_scope, "read_proxy_scope", guard)
+    monkeypatch.setitem(sys.modules, "winreg", SimpleNamespace(OpenKey=guard, SetValueEx=guard,
+                                                              QueryValueEx=guard, DeleteValue=guard))
+    for aid in ("proxy.reset", "proxy.restore_auto"):
+        action = REGISTRY.get(aid)
+        with pytest.raises(ValueError):
+            action.apply(None)
+        with pytest.raises(ValueError):
+            action.backup(store, None, None)
+        assert action.verify(None)[0] is False
+    guard.assert_not_called()
 
 
 def test_netbios_round_trip_and_read_failure(store, monkeypatch):

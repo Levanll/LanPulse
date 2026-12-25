@@ -308,7 +308,7 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "page.repair.subtitle": "Items are pre-selected from the checkup; adjust them as you like. "
                             "High-risk items start unchecked",
-    "page.repair.pledge": "🔒 Supported fixes require their backups first. If a necessary backup fails, no fixes are applied. Full-stack reset and automatic stack rollback are paused; old partial records are for review only.",
+    "page.repair.pledge": "🔒 Supported fixes require their backups first. If a necessary backup fails, no fixes are applied. Full-stack reset and automatic stack rollback are paused; old partial records are for review only. WinINET proxy writes and automatic rollback are also paused.",
     "page.repair.empty": "Run a network checkup first; suggested fixes will be listed here.",
     "page.repair.nothing": "This checkup found nothing that needs fixing ✓",
     "page.repair.selected": "{n} item(s) selected",
@@ -400,7 +400,7 @@ CATALOG: dict[str, str] = {
     "repair.firewall.rollback_hint": "This rollback included firewall restoration and had a failure. Current states may differ from the backup, and another restore may attempt to turn profiles off. Keep the backup, review current firewall states and consult IT on managed computers before deliberately retrying.",
     "backup.confirm_tail": "Rollback may overwrite manual changes made after this backup, and the network may drop briefly. Continue?",
     "backup.open_fail_title": "Cannot open folder",
-    "backup.new_tip": "Snapshot the current network configuration before changing anything",
+    "backup.new_tip": "Record currently supported network configuration; full-stack and WinINET registry exports are omitted.",
 
     # ------------------------------------------------------------------ #
     # Diagnose page
@@ -1342,11 +1342,10 @@ CATALOG: dict[str, str] = {
                                          "skipped automatically.",
     "action.tcp.reset_stack.title": "Reset the TCP/IP stack (unavailable)",
     "action.tcp.reset_stack.description": "Full-stack reset and automatic rollback are paused. Old exports contain partial registry state only and cannot establish recovery before or after restart. The historical restart flag and compatibility action ID remain.",
-    "action.proxy.reset.title": "Disable the manual WinINET proxy and remove its server address",
-    "action.proxy.reset.description": "Sets ProxyEnable=0 and removes ProxyServer. PAC, automatic detection and WinHTTP are unchanged; direct browser or Internet connectivity is not guaranteed. Not automatically recommended.",
-    "action.proxy.restore_auto.title": "Disable the manual proxy and keep its address",
-    "action.proxy.restore_auto.description": "Disable only the WinINET manual proxy. Keep its address, "
-                                             "WinHTTP, PAC and automatic detection settings.",
+    "action.proxy.reset.title": "Disable the manual WinINET proxy and remove its server address (unavailable)",
+    "action.proxy.reset.description": "WinINET proxy writes and automatic rollback are paused. Old full HKCU registry exports cannot establish the same user or restoration of only changed values; recovery is not guaranteed. Review Windows proxy settings; consult IT on managed computers.",
+    "action.proxy.restore_auto.title": "Disable the manual proxy and keep its address (unavailable)",
+    "action.proxy.restore_auto.description": "WinINET proxy writes and automatic rollback are paused. Old full HKCU registry exports cannot establish the same user or restoration of only changed values; recovery is not guaranteed. Review Windows proxy settings; consult IT on managed computers.",
     "action.adapter.renew_dhcp.title": "Reacquire IP address (DHCP renewal)",
     "action.adapter.renew_dhcp.description": "Uses the current eligible adapter at plan preparation (the dialog does not select a specific adapter). Only an explicitly enabled IPv4 DHCP interface with existing DHCP-origin evidence and a unique identity qualifies. The identity and mode are checked before release and again before renew; these are point-in-time checks, not atomic. If the second check fails, renew is not sent and connectivity may remain lost. The backup records the original address and gateway but cannot automatically restore the lease. Address verification is not Internet reachability.",
     "action.adapter.reset_stack.title": "Reset Winsock and the TCP/IP stack (unavailable)",
@@ -1786,10 +1785,7 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "msg.rollback_item_failed": "Failed to restore “{label}”",
     "msg.rollback_item_done": "Restored “{label}”",
-    "msg.rollback_needs_admin": "“{label}” needs administrator rights to restore, and the app is "
-                                "running as a standard user. Restart it as administrator and retry "
-                                "the rollback; the backup file itself is intact and can be restored "
-                                "manually from the backup folder",
+    "msg.rollback_needs_admin": "“{label}” needs administrator rights to restore, and the app is running as a standard user. Review that item's restoration conditions; review the backup locally or consult IT.",
     "msg.rollback_dhcp_skip": "“{label}” is not rolled back automatically: a DHCP renewal would "
                               "drop the network again. The backup recorded address {ip} and gateway "
                               "{gateway}; verify manually whether they need restoring",
@@ -1840,9 +1836,7 @@ CATALOG: dict[str, str] = {
     "err.netbios_delete": "Failed to delete NetbiosOptions ({path}): {err}",
     "detail.netbios_deleted": "Deleted {path}\\NetbiosOptions (it did not exist before)",
     "msg.netbios_unset": "NetBIOS configuration is back to “not set”",
-    "err.rollback_netbios_snapshot": "This NetBIOS backup contains no restorable registry snapshot "
-                                     "({key}, hive={hive}); import the .reg file from the backup "
-                                     "folder manually",
+    "err.rollback_netbios_snapshot": "This NetBIOS backup contains no restorable registry snapshot ({key}, hive={hive}); review locally or consult IT instead of importing the entire old registry export.",
     "msg.rollback_nothing": "This backup session has no items from that action; nothing to roll "
                             "back",
     "msg.rollback_done": "Restored {n} backup item(s)",
@@ -1922,8 +1916,8 @@ CATALOG: dict[str, str] = {
                                      "different conclusions.",
     "report.backups_in_app": "To review or restore local backups, open “{page}” in LanPulse.",
     "report.html.backup_dir": "Configuration backup folder: {path} "
-                              "(pre-repair originals are stored here per session and can be "
-                              "inspected or restored manually)",
+                              "(backup records are stored here per session for local review; "
+                              "not all records can be restored)",
     "report.html.no_backup": "No backup has been produced yet — the folder is only created before a "
                              "repair runs.",
     "report.html.footer": "LanPulse · Report {id} · Generated at {time}",
@@ -2751,7 +2745,7 @@ CATALOG: dict[str, str] = {
     "diagnose.evidence_truncated": "… (truncated)",
     'diagnose.evidence': 'Raw evidence',
     'backup.restore_btn': 'Restore to {ts}',
-    'backup.rollback_hint': 'Rollback only restores the items recorded in this backup; later unrelated changes are untouched.',
+    'backup.rollback_hint': "Only supported records can be considered for restoration; historical review-only snapshots will not be imported automatically. Review each result; restoration of the original state is not guaranteed.",
     'dns.subtitle': 'DNS decides the route to every site you visit — the first thing to check when pages fail to open',
     "dns.historical_title": "DNS configuration at previous checkup",
     'dns.current_title': 'Current DNS configuration',
@@ -2829,6 +2823,15 @@ CATALOG: dict[str, str] = {
     "repair.stack.record_only": "Historical stack exports contain partial registry state only and will not be restored automatically, before or after restart. Review locally or consult IT; a previous restored marker is not proof of recovery.",
     "repair.stack.snapshot_unconfirmed": "Stack backup metadata is inconsistent; automatic restoration is refused.",
     "repair.stack.manual_omitted": "Full-stack registry exports omitted: historical partial stack records are for review only.",
+    "repair.proxy_pause.unavailable": "WinINET manual proxy writes and automatic rollback are paused. Old full HKCU registry exports cannot establish the same user or restoration of only changed values. Review Windows proxy settings; consult IT on managed computers.",
+    "repair.proxy_pause.record_only": "Historical full WinINET HKCU registry exports are for local review only, not automatic import or restoration, and do not prove the original state was restored. Review Windows proxy settings; consult IT on managed computers.",
+    "repair.proxy_pause.snapshot_unconfirmed": "The historical WinINET record's kind, key, owner or scope is inconsistent; not restored.",
+    "repair.proxy_pause.manual_omitted": "Full WinINET HKCU registry exports omitted; historical records are for review only.",
+    "backup.proxy_historical_suffix": " (historical restore record; not verified)",
+    "backup.proxy_historical_timestamp": "Historical restore record time: {time}. This timestamp does not establish restoration of the original proxy or other original settings.",
+    "repair.registry.retired_unconfirmed": "The retired registry record has unconfirmed restoration scope and was refused automatic restoration. Review locally or consult IT.",
+    "backup.registry_historical_timestamp": "Historical restore record time: {time}. This timestamp does not establish restoration of the original settings.",
+    "backup.confirm_unconfirmed_registry_summary": "This backup contains {n} records from {time}; {skipped} are unavailable for automatic restoration or review-only. Unconfirmed retired registry records will fail, not be restored successfully. Attempt restoration of remaining supported records?",
     "backup.confirm_review_summary": "This backup contains {n} records from {time}. {skipped} review-only record(s) will not be restored. Attempt restoration of remaining supported records?",
     "repair.stack.dispatched": "Reset commands dispatched",
     "repair.stack.pending_detail": "The reset commands returned success and the existing read command ran. The reset effect is unverified. Restart Windows yourself when convenient, then run a checkup or retest the affected app; restarting alone does not prove recovery.",
@@ -2926,7 +2929,7 @@ CATALOG: dict[str, str] = {
     "repair.proxy_scope.drift_before": "The proxy scope observation changed or became unconfirmed before the write. Skipped without changing settings.",
     "repair.proxy_scope.drift_after": "The proxy scope observation changed or became unconfirmed after modification began. HKCU may be partially changed; remaining operations were stopped without automatic rollback, and effect is unverified. Review any existing backup first.",
     "repair.proxy_scope.verify_unconfirmed": "The current proxy scope or a matching write receipt could not be confirmed. If a write was attempted, HKCU may have changed. Verification failed and does not establish an application's proxy path.",
-    "repair.proxy_scope.partial_backup_hint": "A proxy action failed or could not be confirmed after a change. Review the current proxy scope and backup session {session}, consult IT on managed computers, then decide whether to explicitly restore; the backup does not guarantee restoration of actual proxy routing or prior state.",
+    "repair.proxy_scope.partial_backup_hint": "A historical proxy action failed or could not be confirmed after a change. Review backup session {session} locally; automatic import and restoration are paused. The backup does not guarantee restoration of the original state; consult IT on managed computers.",
     "repair.proxy_scope.mixed_other": "Other actions also failed: review each error and decide whether to restore within its own backup limits.",
 }
 

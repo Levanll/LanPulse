@@ -18,7 +18,8 @@ from PySide6.QtWidgets import (
 
 from core.backup import BackupSession, rollback_confirmation_fingerprint
 from core.i18n import t
-from core.repair.rollback import is_mtu_item, is_stack_item, is_review_only_item
+from core.repair.rollback import (is_mtu_item, is_stack_item, is_proxy_item,
+                                  is_unconfirmed_registry_item, is_review_only_item)
 from core.firewall_repair_evidence import FIREWALL_SNAPSHOT_KEY, PROFILE_IDS, snapshot_profiles
 from app.ui.theme import T, mono_font, ui_font
 from app.ui.widgets import Panel
@@ -164,7 +165,9 @@ class BackupPage(QWidget):
                 it.setFont(mono_font(8.5))
                 self.table.setItem(row, 0, it)
 
-                history_key = ("backup.stack_historical_suffix" if any(is_stack_item(item) for item in s.items)
+                history_key = ("backup.proxy_historical_suffix" if any(is_proxy_item(item) for item in s.items)
+                               else "backup.stack_historical_suffix" if any(is_stack_item(item) for item in s.items)
+                               else "backup.proxy_historical_suffix" if any(is_unconfirmed_registry_item(item) for item in s.items)
                                else "backup.restored_suffix")
                 kind = QTableWidgetItem(s.kind + (t(history_key) if s.restored_at else ""))
                 kind.setForeground(QColor(T.WARN if s.restored_at else T.TEXT_DIM))
@@ -181,6 +184,10 @@ class BackupPage(QWidget):
                         warnings.append(t("backup.mtu_record_only"))
                     if any(is_stack_item(item) for item in s.items):
                         warnings.append(t("repair.stack.record_only"))
+                    if any(is_proxy_item(item) for item in s.items):
+                        warnings.append(t("repair.proxy_pause.record_only"))
+                    if any(is_unconfirmed_registry_item(item) for item in s.items):
+                        warnings.append(t("repair.registry.retired_unconfirmed"))
                     cell.setToolTip("\n".join(warnings))
                     cell.setForeground(QColor(T.TEXT_FAINT))
                 self.table.setItem(row, 2, cell)
@@ -244,7 +251,9 @@ class BackupPage(QWidget):
         )
         if s.restored_at:
             restored = time.strftime("%Y-%m-%d %H:%M", time.localtime(s.restored_at))
-            history_key = ("backup.stack_historical_timestamp" if any(is_stack_item(item) for item in s.items)
+            history_key = ("backup.proxy_historical_timestamp" if any(is_proxy_item(item) for item in s.items)
+                           else "backup.stack_historical_timestamp" if any(is_stack_item(item) for item in s.items)
+                           else "backup.registry_historical_timestamp" if any(is_unconfirmed_registry_item(item) for item in s.items)
                            else "backup.restored_once")
             parts.append(f"<div style='color:{T.WARN};margin-top:8px'>"
                          f"{escape(t(history_key, time=restored))}</div>")
@@ -258,6 +267,12 @@ class BackupPage(QWidget):
         if any(is_stack_item(item) for item in s.items):
             parts.append(f"<div style='color:{T.WARN};margin-top:4px'>"
                          f"{escape(t('repair.stack.record_only'))}</div>")
+        if any(is_proxy_item(item) for item in s.items):
+            parts.append(f"<div style='color:{T.WARN};margin-top:4px'>"
+                         f"{escape(t('repair.proxy_pause.record_only'))}</div>")
+        if any(is_unconfirmed_registry_item(item) for item in s.items):
+            parts.append(f"<div style='color:{T.WARN};margin-top:4px'>"
+                         f"{escape(t('repair.registry.retired_unconfirmed'))}</div>")
         if s.items:
             parts.append("<ul style='margin:4px 0 0 16px'>")
             for item in s.items:
@@ -325,8 +340,8 @@ class BackupPage(QWidget):
 def _firewall_restore_warning(session: BackupSession) -> str:
     off = set()
     for item in session.items:
-        if is_stack_item(item):
-            continue  # Competing stack-labelled records cannot restore any profile.
+        if is_review_only_item(item):
+            continue  # Competing non-restorable records cannot restore any profile.
         if item.kind == "firewall" or item.key == FIREWALL_SNAPSHOT_KEY:
             profiles = snapshot_profiles(item.kind, item.key, item.payload)
             off.update(key for key, value in profiles.items() if value == "OFF")
@@ -339,6 +354,8 @@ def _firewall_restore_warning(session: BackupSession) -> str:
 def _confirm_session_rollback(parent: QWidget, session: BackupSession) -> bool:
     mtu_count = sum(is_mtu_item(item) for item in session.items)
     stack_count = sum(is_stack_item(item) for item in session.items)
+    proxy_count = sum(is_proxy_item(item) for item in session.items)
+    registry_count = sum(is_unconfirmed_registry_item(item) for item in session.items)
     review_count = sum(is_review_only_item(item) for item in session.items)
     if review_count and review_count == len(session.items):
         return False
@@ -347,7 +364,8 @@ def _confirm_session_rollback(parent: QWidget, session: BackupSession) -> bool:
     dialog.setWindowTitle(t("backup.confirm_title"))
     layout = QVBoxLayout(dialog)
     stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(session.created_at))
-    summary = (t("backup.confirm_review_summary" if stack_count else "backup.confirm_mtu_summary",
+    summary = (t("backup.confirm_unconfirmed_registry_summary" if registry_count
+                 else "backup.confirm_review_summary" if stack_count or proxy_count else "backup.confirm_mtu_summary",
                  n=len(session.items), skipped=review_count, time=f"{stamp} ({session.session_id})")
                if review_count else
                t("backup.confirm_summary", n=len(session.items), time=f"{stamp} ({session.session_id})"))
@@ -369,11 +387,15 @@ def _confirm_session_rollback(parent: QWidget, session: BackupSession) -> bool:
         warning = t("backup.mtu_record_only") + "\n" + warning
     if stack_count:
         warning = t("repair.stack.record_only") + "\n" + warning
+    if proxy_count:
+        warning = t("repair.proxy_pause.record_only") + "\n" + warning
+    if registry_count:
+        warning = t("repair.registry.retired_unconfirmed") + "\n" + warning
     if firewall_warning:
         warning = firewall_warning + "\n" + warning
-    if any(i.kind == "dns" and not is_stack_item(i) for i in session.items):
+    if any(i.kind == "dns" and not is_review_only_item(i) for i in session.items):
         warning = t("backup.confirm_dns_registration") + "\n" + warning
-    if any(i.payload.get("created_file") for i in session.items if not is_stack_item(i)):
+    if any(i.payload.get("created_file") for i in session.items if not is_review_only_item(i)):
         warning = t("backup.confirm_hosts_created") + "\n" + warning
     # Keep the complete warning independently scrollable; a long wrapped
     # QLabel can be clipped at the nominal dialog size with enlarged fonts.

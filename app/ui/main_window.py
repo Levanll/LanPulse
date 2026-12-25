@@ -65,6 +65,7 @@ from app.ui.pages.diagnose import DiagnosePage
 from app.ui.pages.dns import DnsPage
 from app.ui.pages.hosts import HostsPage
 from app.ui.pages.repair import RepairPage, confirm_repair_actions, requires_recovery_ack
+from core.action_ids import PROXY_PAUSED_IDS
 from app.ui.pages.report import ReportPage, read_export_policy, valid_export_request
 from app.ui.pages.scenario import ScenarioPage
 from core.rootcause import analyze, grade, health_score
@@ -725,7 +726,8 @@ class MainWindow(QMainWindow):
         """Use only report suggestions; exclude paused or explicit actions."""
         return [aid for aid in self.state.suggested_actions()
                 if aid not in ("mtu.optimize", "hosts.clean_bad_lines", "netbios.disable_public",
-                               "tcp.reset_stack", "adapter.reset_stack")], {}
+                               "tcp.reset_stack", "adapter.reset_stack")
+                and aid not in PROXY_PAUSED_IDS], {}
 
     # ------------------------------------------------------------------ #
     # 体检
@@ -1534,6 +1536,9 @@ class MainWindow(QMainWindow):
         """供页面直接调用（HOSTS 清理、DNS 方案）——同样走统一执行通道。"""
         if not ids:
             return
+        if not PROXY_PAUSED_IDS.isdisjoint(ids):
+            self.toast.show_message(t("repair.proxy_pause.unavailable"))
+            return
         if self._runner.busy:
             self.toast.show_message("正在执行其它任务，请稍候")
             return
@@ -1573,6 +1578,9 @@ class MainWindow(QMainWindow):
         servers: list | None = None,
     ) -> bool:
         if not ids or self._closing:
+            return False
+        if not PROXY_PAUSED_IDS.isdisjoint(ids):
+            self.toast.show_message(t("repair.proxy_pause.unavailable"))
             return False
         if self._runner.busy:
             self.toast.show_message("正在执行其它任务，请稍候")

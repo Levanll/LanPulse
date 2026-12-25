@@ -150,7 +150,9 @@ def test_mtu_malformed_records_fail_without_guessing_identity_or_value(no_native
     for record in variants:
         result = RB.rollback_item(None, None, NoContext(), record, elevated=True)
         assert result.state is ActionState.ROLLBACK_FAILED and result.verified is False
-        assert result.error == "ValueError: " + i18n.t("repair.mtu.snapshot_unconfirmed")
+        assert result.error == "ValueError: " + i18n.t(
+            "repair.proxy_pause.snapshot_unconfirmed" if RB.is_proxy_item(record)
+            else "repair.mtu.snapshot_unconfirmed")
     pw.is_elevated.assert_not_called()
 
 

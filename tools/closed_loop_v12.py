@@ -1,16 +1,17 @@
 r"""「执行修复 → 回滚」闭环测试（真实修改系统，需管理员权限）。
 
-本脚本是 v1.1.0 的升级版：原版只验证 DNS 类动作，本版覆盖 v1.2.0 要求补测的
-四个动作，按风险从低到高：
+本脚本保留 v1.2.0 等历史闭环覆盖记录；当前只运行四个未暂停的动作：
 
-    proxy.reset          (HKCU 注册表，不需提权但脚本统一提权运行)
     firewall.ensure_enabled
     tcp.autotuning
     hosts.clean_bad_lines
+    netbios.disable_public
+
+历史 proxy.reset 与 mtu.optimize 当前暂停构造/写入及自动恢复，不计入本轮实测。
 
 ## 为什么需要"构造故障状态"
 
-这四个动作的共同点是**只在需要时才动手**：代理本来就是直连、防火墙本来就全开、
+这些动作**只在需要时才动手**：防火墙本来就全开、
 autotuning 本来就是 normal、hosts 本来就没有可疑行时，apply() 会返回 SKIPPED，
 系统毫无变化。那样"回滚"也无从验证——没有任何东西可回滚。
 
@@ -30,7 +31,7 @@ autotuning 本来就是 normal、hosts 本来就没有可疑行时，apply() 会
 ## 安全边界
 
 - 每项开始前都先抓快照，任何一项出现意外都保留现场文件；
-- 构造的值都是最小无害值（本地不存在的代理端口、加一条 example.com、
+- 构造限定的测试状态（加一条 example.com、
   autotuning=disabled、关掉防火墙——防火墙原本就是关的）；
 - 每项独立 try/finally，单项异常不影响后续项，且异常项也会尝试还原原始状态；
 - 全程写 verify/closed_loop_v12.log。
@@ -63,18 +64,17 @@ OUT_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 LOG_PATH = os.path.join(OUT_DIR, "closed_loop_v12.log")
 
 #: 构造故障状态用的最小无害值
-FAKE_PROXY_SERVER = "127.0.0.1:1"     # 本地 1 号端口，必然无人监听
 HOSTS_MARKER = "0.0.0.0 example.com"  # 典型屏蔽记录，example.com 是保留域名
 
 #: 本轮验证的动作，按风险从低到高
 TARGETS = [
     # v1.1.0 只验证过 DNS 类；v1.2.0 补前四项（4/4 通过）。
-    "proxy.reset",
+    "proxy.reset",  # 历史闭环记录；当前不运行。
     "firewall.ensure_enabled",
     "tcp.autotuning",
     "hosts.clean_bad_lines",
-    # 第一档遗留项：只改一个 DWORD，且回滚有两条路径
-    # （reg export 成功则整项导入；原本不存在则删除值），验证成本最低。
+    # NetBIOS uses its own explicitly captured original value or absence;
+    # no generic registry import path.
     "netbios.disable_public",
     # 历史闭环记录；当前 MTU 持久写入暂停，main 不会运行此项。
     "mtu.optimize",
@@ -124,42 +124,6 @@ def diff(a: str, b: str) -> tuple[int, str]:
 # --------------------------------------------------------------------------- #
 # 构造 / 还原：每个动作一组
 # --------------------------------------------------------------------------- #
-def _fabricate_proxy() -> str:
-    """造出"代理已启用但服务器不存在"的经典故障。返回原始状态描述。"""
-    from core.repair import proxy_actions as P
-
-    original = P.read_proxy_state()
-    P._write_dword("ProxyEnable", 1)
-    import winreg
-
-    with P._open_wininet(write=True) as key:
-        winreg.SetValueEx(key, "ProxyServer", 0, winreg.REG_SZ, FAKE_PROXY_SERVER)
-    P.notify_proxy_changed()
-    return json.dumps(original, ensure_ascii=False)
-
-
-def _restore_proxy(original_json: str) -> None:
-    """把 WinINET 代理恢复成测试前的样子。"""
-    import winreg
-
-    from core.repair import proxy_actions as P
-
-    original = json.loads(original_json)
-    with P._open_wininet(write=True) as key:
-        enable = original.get("ProxyEnable")
-        P._write_dword("ProxyEnable", 0 if enable is None else int(enable))
-        for name in ("ProxyServer", "ProxyOverride"):
-            value = original.get(name)
-            try:
-                if value is None:
-                    winreg.DeleteValue(key, name)
-                else:
-                    winreg.SetValueEx(key, name, 0, winreg.REG_SZ, str(value))
-            except FileNotFoundError:
-                pass
-    P.notify_proxy_changed()
-
-
 def _fabricate_firewall() -> str:
     """把三个 profile 全部关掉（本机实测原本就是 OFF，仍然显式关一次保证前置条件）。"""
     from core.repair.base import FIREWALL_PROFILES, netsh_firewall_set, read_firewall_profiles
@@ -300,7 +264,6 @@ def _restore_mtu(original_json: str) -> None:
     raise RuntimeError("MTU persistent baseline unavailable; closed-loop MTU writes paused")
 
 FABRICATE = {
-    "proxy.reset": (_fabricate_proxy, _restore_proxy),
     "firewall.ensure_enabled": (_fabricate_firewall, _restore_firewall),
     "tcp.autotuning": (_fabricate_tcp, _restore_tcp),
     "hosts.clean_bad_lines": (_fabricate_hosts, _restore_hosts),
@@ -334,6 +297,10 @@ def run_one(action_id: str, store: BackupStore, ctx: DiagnosticContext,
 
     # Historical MTU closure is retained in coverage records, but must not
     # fabricate a new persistent setting until a recoverable baseline exists.
+    if action_id == "proxy.reset" or action_id == "proxy.restore_auto":
+        outcome["notes"].append("WinINET writes and automatic rollback paused; no fabrication or restoration")
+        log("     [暂停] WinINET 代理写入及回滚暂停，未构造或恢复")
+        return outcome
     if action_id == "mtu.optimize":
         outcome["notes"].append("MTU persistent baseline unavailable; no fabrication or restoration")
         log("     [暂停] MTU 持久策略未确认，未构造或恢复")
@@ -512,6 +479,9 @@ def main() -> int:
 
     results: list[dict] = []
     for i, action_id in enumerate(TARGETS, start=1):
+        if action_id in ("proxy.reset", "proxy.restore_auto"):
+            log("  [暂停，非本次实测] WinINET 写入及回滚暂停，未执行")
+            continue
         if action_id == "mtu.optimize":
             log("  [暂停，非本次实测] MTU 持久策略未确认，未执行")
             continue

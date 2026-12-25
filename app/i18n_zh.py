@@ -299,7 +299,7 @@ CATALOG: dict[str, str] = {
     # 修复页
     # ------------------------------------------------------------------ #
     "page.repair.subtitle": "根据体检结果自动勾选，你可以逐项调整；高危项默认不勾选",
-    "page.repair.pledge": "🔒 支持的修复先完成所需备份，必要备份失败则不执行修改。完整协议栈重置及自动回滚暂不可用，旧部分记录仅供核对。",
+    "page.repair.pledge": "🔒 支持的修复先完成所需备份，必要备份失败则不执行修改。完整协议栈重置及自动回滚暂不可用，旧部分记录仅供核对。 WinINET 代理写入及自动回滚也暂停。",
     "page.repair.empty": "先做一次网络体检，系统会在这里列出建议的修复项。",
     "page.repair.nothing": "本次体检未发现需要修复的问题，无需执行修复 ✓",
     "page.repair.selected": "已选 {n} 项",
@@ -387,7 +387,7 @@ CATALOG: dict[str, str] = {
     "repair.firewall.rollback_hint": "本轮包含防火墙还原且有项目失败。当前状态可能与备份不同，再次还原可能尝试关闭配置文件。请保留备份，先核对当前防火墙状态，受管理电脑咨询 IT，再决定是否明确重试。",
     "backup.confirm_tail": "回滚可能覆盖备份之后的手工修改，网络也可能短暂中断。是否继续？",
     "backup.open_fail_title": "无法打开目录",
-    "backup.new_tip": "在修改任何设置前，先手动存一份当前网络配置快照",
+    "backup.new_tip": "手工记录目前可备份的网络配置；完整协议栈与 WinINET 整项注册表导出已省略。",
 
     # ------------------------------------------------------------------ #
     # 诊断页
@@ -1262,10 +1262,10 @@ CATALOG: dict[str, str] = {
                                          "在现行 Windows 上执行会被自动跳过。",
     "action.tcp.reset_stack.title": "重置 TCP/IP 协议栈（暂不可执行）",
     "action.tcp.reset_stack.description": "暂停完整协议栈重置及自动回滚。旧备份仅含部分注册表参数，重启前后均不能证明恢复原状态；保留历史需重启标记与高级调用 ID。",
-    "action.proxy.reset.title": "关闭 WinINET 手动代理并删除服务器地址",
-    "action.proxy.reset.description": "设置 ProxyEnable=0 并删除 ProxyServer，保留 PAC、自动检测和 WinHTTP；不保证浏览器直连或恢复互联网。本动作不会被自动推荐。",
-    "action.proxy.restore_auto.title": "关闭静态代理并保留地址",
-    "action.proxy.restore_auto.description": "仅关闭 WinINET 静态代理，保留地址、WinHTTP、PAC 和自动检测设置。",
+    "action.proxy.reset.title": "关闭 WinINET 手动代理并删除服务器地址（暂不可用）",
+    "action.proxy.reset.description": "暂停 WinINET 手动代理写入及自动回滚。旧整项 HKCU 注册表快照无法确认同一用户或仅恢复所改值，不保证恢复原状态。请核对 Windows 代理设置，受管理电脑咨询 IT。",
+    "action.proxy.restore_auto.title": "关闭静态代理并保留地址（暂不可用）",
+    "action.proxy.restore_auto.description": "暂停 WinINET 手动代理写入及自动回滚。旧整项 HKCU 注册表快照无法确认同一用户或仅恢复所改值，不保证恢复原状态。请核对 Windows 代理设置，受管理电脑咨询 IT。",
     "action.adapter.renew_dhcp.title": "重新获取 IP 地址（DHCP 续租）",
     "action.adapter.renew_dhcp.description": "使用计划准备时的当前合格网卡（此对话框不选择具体网卡）。仅限明确启用 IPv4 DHCP、已有 DHCP 地址来源证据且身份唯一的网卡。释放前及续租前均重新核对身份与模式；这些检查仅反映当时观测，并非原子操作。若第二次核对失败，不下发续租，可能仍然断网。备份记录原地址与网关，但无法自动恢复租约。地址层校验不验证互联网可达。",
     "action.adapter.reset_stack.title": "重置 Winsock 目录与 TCP/IP 协议栈（暂不可执行）",
@@ -1666,9 +1666,7 @@ CATALOG: dict[str, str] = {
     # ------------------------------------------------------------------ #
     "msg.rollback_item_failed": "恢复「{label}」失败",
     "msg.rollback_item_done": "已恢复「{label}」",
-    "msg.rollback_needs_admin": "「{label}」需要管理员权限才能还原，当前以普通用户身份运行。"
-                                "请右键以管理员身份启动后重试回滚；"
-                                "备份文件本身完好，可在备份目录中手工还原",
+    "msg.rollback_needs_admin": "「{label}」需要管理员权限才能还原，当前以普通用户身份运行。请核对该项目的恢复条件；可在本机查看备份或咨询 IT。",
     "msg.rollback_dhcp_skip": "「{label}」不自动回滚：DHCP 续租会再次断开网络。"
                               "备份记录的原地址为 {ip}，网关 {gateway}，请手工核对是否需要还原",
     "detail.rollback_dhcp_hint": "如需恢复地址，请在网卡属性中改为静态 IP 并填入上述值",
@@ -1709,9 +1707,7 @@ CATALOG: dict[str, str] = {
     "err.netbios_delete": "删除 NetbiosOptions 失败（{path}）：{err}",
     "detail.netbios_deleted": "已删除 {path}\\NetbiosOptions（原本不存在）",
     "msg.netbios_unset": "NetBIOS 配置已回到「未设置」状态",
-    "err.rollback_netbios_snapshot": "该 NetBIOS 备份不含可恢复的注册表快照"
-                                     "（{key}，hive={hive}）；"
-                                     "请用备份目录中的 .reg 文件人工导入",
+    "err.rollback_netbios_snapshot": "该 NetBIOS 备份不含可恢复的注册表快照（{key}，hive={hive}）；请在本机核对或咨询 IT，不导入整个旧注册表快照。",
     "msg.rollback_nothing": "本次备份会话中没有该动作产生的备份项，无可回滚内容",
     "msg.rollback_done": "已恢复 {n} 项备份",
 
@@ -1783,7 +1779,7 @@ CATALOG: dict[str, str] = {
                                      "网络配置随环境变化，重新体检可能得到不同结论。",
     "report.backups_in_app": "如需核对或还原本机备份，请打开 LanPulse 中的“{page}”。",
     "report.html.backup_dir": "配置备份目录：{path}"
-                              "（修复前的原始状态按会话保存在此，可直接打开核对或手工还原）",
+                              "（按会话保存的备份记录可在本机核对；并非所有记录都可恢复）",
     "report.html.no_backup": "本次尚未产生任何备份 —— 该目录只会在执行修复前自动创建。",
     "report.html.footer": "LanPulse · 报告编号 {id} · 生成于 {time}",
     "report.html.escaped_error": "该检测项执行失败，结论不可用：\n{err}",
@@ -2606,7 +2602,7 @@ CATALOG: dict[str, str] = {
     "diagnose.evidence_truncated": "…（已截断）",
     'diagnose.evidence': '原始证据',
     'backup.restore_btn': '恢复到 {ts} 的状态',
-    'backup.rollback_hint': '回滚只会还原备份中记录的项目，不会影响备份之后你对系统做的其它修改。',
+    'backup.rollback_hint': "仅尝试恢复受支持的记录；历史仅供核对的快照不会自动导入。逐项核对结果，不保证恢复原状态。",
     'dns.subtitle': '域名解析服务决定你访问网站走哪条路，是「网页打不开」的首要排查点',
     "dns.historical_title": "上一轮体检时的 DNS 配置",
     'dns.current_title': '当前 DNS 配置',
@@ -2683,6 +2679,15 @@ CATALOG: dict[str, str] = {
     "repair.stack.record_only": "历史协议栈快照仅含部分注册表参数，重启前后均不自动还原。可本机核对或咨询 IT；旧还原标记不证明已恢复原状态。",
     "repair.stack.snapshot_unconfirmed": "协议栈备份元数据不一致，拒绝自动恢复。",
     "repair.stack.manual_omitted": "已省略完整协议栈的注册表快照采集；历史部分记录仅供核对。",
+    "repair.proxy_pause.unavailable": "WinINET 手动代理写入及自动回滚暂停。旧整项 HKCU 注册表快照不能确认同一用户或仅恢复所改值。请核对 Windows 代理设置，受管理电脑咨询 IT。",
+    "repair.proxy_pause.record_only": "历史 WinINET HKCU 整项注册表快照仅供本机核对；不自动导入或恢复，不证明已恢复原状态。可核对 Windows 代理设置，受管理电脑咨询 IT。",
+    "repair.proxy_pause.snapshot_unconfirmed": "WinINET 历史记录的类型、键、归属或范围不一致；未还原。",
+    "repair.proxy_pause.manual_omitted": "已省略 WinINET HKCU 整项注册表快照采集；历史记录仅供核对。",
+    "backup.proxy_historical_suffix": "（历史还原记录，未验证）",
+    "backup.proxy_historical_timestamp": "历史还原记录时间：{time}。该时间不证明原代理或其他原配置已恢复。",
+    "repair.registry.retired_unconfirmed": "旧通用注册表记录无法确认恢复范围，自动还原已拒绝；仅保留供本机核对或咨询 IT。",
+    "backup.registry_historical_timestamp": "历史还原记录时间：{time}。该时间不证明原配置已恢复。",
+    "backup.confirm_unconfirmed_registry_summary": "此备份包含 {time} 的 {n} 项记录，其中 {skipped} 项不可自动恢复或仅供核对。未确认的旧通用注册表记录将失败，而非成功恢复。是否尝试恢复其余受支持记录？",
     "backup.confirm_review_summary": "此备份包含 {time} 的 {n} 项记录，其中 {skipped} 项仅供核对，不会还原。是否尝试恢复其余受支持记录？",
     "repair.stack.dispatched": "重置命令已下发",
     "repair.stack.pending_detail": "重置命令返回成功且原有读取命令可运行，尚未验证重置效果。请在合适时机由您重启 Windows，再运行体检或复测实际应用；重启本身不证明问题已修复。",
@@ -2780,7 +2785,7 @@ CATALOG: dict[str, str] = {
     "repair.proxy_scope.drift_before": "执行前代理范围观察发生变化或无法确认，已跳过，未执行修改。",
     "repair.proxy_scope.drift_after": "代理范围观察在修改开始后发生变化或无法确认；HKCU 可能已部分修改，已停止后续操作，不自动回滚，未验证效果。若存在备份，请先核对。",
     "repair.proxy_scope.verify_unconfirmed": "当前代理范围或与本次写入匹配的回执无法确认；若曾尝试写入，HKCU 可能已修改。未通过校验，不证明应用代理路径。",
-    "repair.proxy_scope.partial_backup_hint": "代理动作失败或改动后无法确认。请先核对当前代理范围及备份会话 {session}，受管理电脑咨询 IT，再决定是否明确回滚；备份不保证恢复实际代理路径或原状。",
+    "repair.proxy_scope.partial_backup_hint": "历史代理动作失败或改动后无法确认。备份会话 {session} 仅供核对，当前不自动导入或恢复，也不保证恢复原状；受管理电脑咨询 IT。",
     "repair.proxy_scope.mixed_other": "另有其他失败项：查看逐项错误，并按各自备份边界判断是否恢复。",
 }
 
