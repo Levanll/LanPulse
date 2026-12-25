@@ -95,6 +95,46 @@ class _SmbHintLabel(QLabel):
             self._height_update.start(0)
 
 
+class _WlanHistoryResultLabel(_SmbHintLabel):
+    """Measure WLAN text without retaining the previous owned minimum."""
+
+    def __init__(self) -> None:
+        self._fit_revision = 0
+        self._last_fit = None
+        self._owned_minimum = 0
+        super().__init__()
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._fit_revision += 1
+        super().changeEvent(event)
+
+    def _fit_text_height(self) -> None:
+        width = self.width()
+        previous = self.minimumHeight()
+        if width <= 0 or previous != self._owned_minimum:
+            return
+        signature = (width, self.text(), self._fit_revision)
+        if self._last_fit == signature:
+            return
+        # QLabel::heightForWidth expands its result to minimumSize().
+        # Drop only our own old height synchronously; no event processing
+        # occurs between clearing it, measuring, and setting the new height.
+        required = -1
+        try:
+            if previous:
+                self.setMinimumHeight(0)
+                # Invalidate QLabel's cached size/minimum hints as well;
+                # setting the same wrap flag keeps text/layout semantics.
+                self.setWordWrap(self.wordWrap())
+            required = self.heightForWidth(width)
+        finally:
+            self.setMinimumHeight(required if required > 0 else previous)
+        if required > 0:
+            self._owned_minimum = required
+            self._last_fit = signature
+
+
 class ScenarioCard(QPushButton):
     """一张场景卡。"""
 
@@ -389,9 +429,7 @@ class ScenarioPage(QWidget):
         self.btn_wlan_history.setObjectName("Ghost")
         self.btn_wlan_history.clicked.connect(self.wlan_history_requested.emit)
         history.body.addWidget(self.btn_wlan_history)
-        self.wlan_history_result = QLabel("")
-        self.wlan_history_result.setWordWrap(True)
-        self.wlan_history_result.setTextFormat(Qt.TextFormat.PlainText)
+        self.wlan_history_result = _WlanHistoryResultLabel()
         history.body.addWidget(self.wlan_history_result)
         self.dhcp_history_hint = QLabel("")
         self.dhcp_history_hint.setWordWrap(True)
