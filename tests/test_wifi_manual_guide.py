@@ -8,13 +8,14 @@ from app import i18n_en, i18n_zh
 from core import i18n, platform_win as pw, wifi_availability as wa
 
 
-_KEYS = ["scope","scope_manual","no_read","no_change","physical","physical_detail","wifi","airplane","airplane_limit","compare","compare_limit","compare_scope","band","band_limit","managed","managed_limit","next","next_limit","next_limit2"]
+_KEYS = ["scope","scope_control","scope_manual","no_read","no_change","no_disrupt","physical","physical_detail","physical_variation","wifi","wifi_control","airplane","airplane_remember","airplane_limit","compare","compare_expected","compare_limit","compare_scope","compare_cause","band","band_docs","band_example","band_limit","band_protect","managed","managed_admin","managed_limit","managed_bypass","next","next_vendor","next_limit","next_radio","next_limit2"]
 
 
 def test_guide_closed_static_module_and_translation():
     from app.ui.pages import wifi_manual_guide as guide
     tree = ast.parse(Path(guide.__file__).read_text(encoding="utf-8"))
     assert tuple(_KEYS) == guide._GUIDE_KEYS
+    assert all(0 < len(i18n_en.CATALOG["wifi_manual."+k]) <= 60 for k in _KEYS)
     assert {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)} == {
         "__future__", "PySide6.QtCore", "PySide6.QtWidgets", "core.i18n"}
     assert not any(isinstance(node, ast.Import) for node in ast.walk(tree))
@@ -34,10 +35,11 @@ def test_guide_closed_static_module_and_translation():
         ("no_change","changes no settings","不更改任何设置"),
         ("airplane_limit","alone does not establish","无法确认"),
         ("compare_limit","Do not join unknown networks","不要连接陌生网络"),
-        ("compare_scope","does not prove","不能证明"),
-        ("band_limit","does not justify changing","不要"),
+        ("compare_cause","does not prove","不能证明"),
+        ("band_limit","not a reason to change settings","并不是更改设置的理由"),
+        ("band_protect","Do not change router, driver or advanced settings","不要仅因此修改路由器设置、驱动或高级参数"),
         ("managed_limit","does not read or diagnose","不读取或判断"),
-        ("next_limit","does not establish","不能证明"),
+        ("next_radio","do not establish","不能证明"),
         ("next_limit2","do not establish internet access","不能证明互联网可达"),
     ):
         assert en in i18n_en.CATALOG["wifi_manual."+key]
@@ -103,9 +105,25 @@ def _wait_keyboard_focus(app,window,button,phase):
         if (app.activeWindow() is window and app.focusWidget() is button
                 and button.hasFocus() and button.focusPolicy()==Qt.FocusPolicy.StrongFocus):
             return
-    raise AssertionError(("Wi-Fi guide keyboard focus",phase,"active window",app.activeWindow(),
-                          "focus widget",app.focusWidget(),"button focus",button.hasFocus(),
-                          "button visible/enabled",button.isVisible(),button.isEnabled()))
+    raise AssertionError(f"Wi-Fi guide keyboard focus {phase}: active={app.activeWindow()} "
+                         f"focus={app.focusWidget()} remembered={window.focusWidget()} "
+                         f"buttonFocus={button.hasFocus()} visible={button.isVisible()} enabled={button.isEnabled()}")
+
+
+def _verify_restored_focus(app,window,button,phase):
+    # Headless platform may deactivate all windows on closing a modal.
+    # Check the parent's remembered focus BEFORE test-only window activation.
+    # Do not setFocus on the button here, nor manufacture focus events.
+    app.processEvents()
+    assert app.activeModalWidget() is None
+    assert window.focusWidget() is button, (
+        f"Wi-Fi guide {phase} remembered focus: {window.focusWidget()}")
+    active=app.activeWindow()
+    assert active is window or active is None, f"Wi-Fi guide {phase}: unexpected active window {active}"
+    if active is None:
+        assert app.focusWidget() is None
+        window.activateWindow(); app.setActiveWindow(window)
+    _wait_keyboard_focus(app,window,button,(phase,"after test-only main activation"))
 
 
 def test_actual_entry_keyboard_busy_locale_reopen_report_invariance(tmp_path,monkeypatch):
@@ -188,15 +206,16 @@ def test_actual_entry_keyboard_busy_locale_reopen_report_invariance(tmp_path,mon
             if not busy and not release.is_set():
                 release.set(); assert window._runner.wait(2000); app.processEvents()
             page._scenario_scroll.ensureWidgetVisible(button)
-            window.activateWindow(); app.setActiveWindow(window)
-            button.setFocus(Qt.FocusReason.TabFocusReason)
+            if not seen:
+                window.activateWindow(); app.setActiveWindow(window)
+                button.setFocus(Qt.FocusReason.TabFocusReason)
             _wait_keyboard_focus(app,window,button,(close_mode,"before open"))
             QTimer.singleShot(0,lambda busy=busy,mode=close_mode:inspect(busy,mode))
             QTest.keyClick(button,Qt.Key.Key_Space)
             if errors:
                 raise errors[0]
             assert seen[-1:] == [close_mode] and button._dialog is None
-            _wait_keyboard_focus(app,window,button,(close_mode,"after close"))
+            _verify_restored_focus(app,window,button,close_mode)
         assert seen==["button","escape","window"]
         assert read.call_count==1 and [spy.count() for spy in spies]==[1,0,0,0,0]
         assert audit.call_count==start_audit and not prefs.get_bool("allow_network_probe")
@@ -252,10 +271,12 @@ def _fit_reach(app, scroll, control, label=False, semantic=()):
             raise AssertionError(("Wi-Fi manual guide HFW measurement", semantic,
                                   "actual", (w,h), "viewport",
                                   (viewport.width(),viewport.height()), "minimum", control.minimumHeight())) from exc
-        assert 0 < w <= viewport.width() and 0 < h <= viewport.height(), (
-            "Wi-Fi manual guide control size", semantic, "actual", (w, h),
-            "viewport", (viewport.width(), viewport.height()), "natural HFW", natural,
-            "own HFW", measured, "minimum", control.minimumHeight())
+        if not (0 < w <= viewport.width() and 0 < h <= viewport.height()):
+            message=(f"Wi-Fi manual guide control size semantic={semantic} actual={w}x{h} "
+                     f"viewport={viewport.width()}x{viewport.height()} naturalHFW={natural} "
+                     f"ownHFW={measured} minimum={control.minimumHeight()}")
+            print(message,flush=True)
+            raise AssertionError(message)
         center = control.mapTo(scroll.widget(), QPoint(w//2, h//2))
         scroll.ensureVisible(center.x(), center.y(), (w+1)//2, (h+1)//2)
         app.processEvents(); QTest.qWait(3)
@@ -277,8 +298,9 @@ def _fit_reach(app, scroll, control, label=False, semantic=()):
                 assert control.wordWrap() and control.textFormat() == Qt.TextFormat.PlainText
             return sample
         previous = sample if valid else None
-    raise AssertionError(("Wi-Fi manual guide geometry", semantic,
-                          "actual w/h, natural HFW, own HFW, minimum, corners, viewport", sample))
+    message=f"Wi-Fi manual guide geometry semantic={semantic} w/h,naturalHFW,ownHFW,min,corners,viewport={sample}"
+    print(message,flush=True)
+    raise AssertionError(message)
 
 
 def _apply_large(controls):
