@@ -1,7 +1,7 @@
-"""Explicit current-process-user proxy auto-detect configuration observation.
+"""Explicit current-process-user proxy configuration field observation.
 
 This is a configuration getter, not WPAD discovery or an effective proxy query.
-Only the closed state leaves the bounded local child process.
+Only closed configuration facts leave the bounded local child process.
 """
 from __future__ import annotations
 
@@ -52,8 +52,9 @@ namespace LanPulse.WpadConfig {
                 && Marshal.OffsetOf(type, "ProxyBypass").ToInt32() == width * 3;
         }
 
-        // Return 0=unavailable, 1=disabled, 2=enabled. All allocated pointer
-        // values remain local to this function and are never read as strings.
+        // Return 0=unavailable or 1 + three closed bits (auto-detect,
+        // PAC field returned, proxy field returned). Compare only with Zero;
+        // never dereference or expose a pointer; bypass is freed but not projected.
         internal static int Capture(Getter get, Freer free) {
             if (!LayoutOk()) return 0;
             Config c = new Config(); // Explicit zero initialization.
@@ -61,7 +62,9 @@ namespace LanPulse.WpadConfig {
             try {
                 int success = get(ref c);
                 if (success == 1 && (c.AutoDetect == 0 || c.AutoDetect == 1))
-                    state = c.AutoDetect == 1 ? 2 : 1;
+                    state = 1 + c.AutoDetect
+                        + (c.AutoConfigUrl != IntPtr.Zero ? 2 : 0)
+                        + (c.Proxy != IntPtr.Zero ? 4 : 0);
             } catch {
                 state = 0;
             } finally {
@@ -88,23 +91,38 @@ namespace LanPulse.WpadConfig {
 }
 '''
 
+# A separately testable pure projection, used by the same bounded wrapper.
+_PROJECT_PS = r'''
+function ConvertTo-LanPulseProxyFields($code) {
+    $state='unavailable'
+    $pac='unavailable'
+    $proxy='unavailable'
+    if ($code -is [int32] -and $code -ge 1 -and $code -le 8) {
+        $bits = $code - 1
+        $state='disabled'
+        $pac='not_returned'
+        $proxy='not_returned'
+        if (($bits -band 1) -ne 0) { $state='enabled' }
+        if (($bits -band 2) -ne 0) { $pac='returned' }
+        if (($bits -band 4) -ne 0) { $proxy='returned' }
+    }
+    [pscustomobject]@{state=$state;pac=$pac;proxy=$proxy}
+}
+'''
+
 _READ_PS = r'''
 & {
     $ErrorActionPreference='Stop'
+''' + _PROJECT_PS + r'''
     try {
         $src=@'
 ''' + _NATIVE_CS + r'''
 '@
         Add-Type -TypeDefinition $src -ErrorAction Stop | Out-Null
         $code=[LanPulse.WpadConfig.NativeConfig]::Read()
-        $state='unavailable'
-        if ($code -is [int32]) {
-            if ($code -eq 1) { $state='disabled' }
-            elseif ($code -eq 2) { $state='enabled' }
-        }
-        [pscustomobject]@{state=$state}
+        ConvertTo-LanPulseProxyFields $code
     } catch {
-        [pscustomobject]@{state='unavailable'}
+        ConvertTo-LanPulseProxyFields 0
     }
 } | ConvertTo-Json -Depth 2 -Compress
 '''
@@ -113,6 +131,8 @@ _READ_PS = r'''
 @dataclass(frozen=True)
 class WpadSnapshot:
     state: str = "unavailable"
+    pac: str = "unavailable"
+    proxy: str = "unavailable"
 
 
 @dataclass(frozen=True)
@@ -121,18 +141,26 @@ class WpadReadResult:
     snapshot: WpadSnapshot
 
 
-_RAW_STATES = ("enabled", "disabled", "unavailable")
+_OBSERVED_STATES = ("enabled", "disabled")
+_FIELD_STATES = ("returned", "not_returned")
 
 
 def valid_result(value: object) -> bool:
-    return (type(value) is WpadSnapshot and type(value.state) is str
-            and value.state in (*_RAW_STATES, "malformed"))
+    if (type(value) is not WpadSnapshot
+            or any(type(field) is not str for field in (value.state, value.pac, value.proxy))):
+        return False
+    if value.state in _OBSERVED_STATES:
+        return value.pac in _FIELD_STATES and value.proxy in _FIELD_STATES
+    return (value.state in ("unavailable", "malformed")
+            and value.pac == value.proxy == "unavailable")
 
 
 def validate_result(raw: object) -> WpadSnapshot:
-    if (type(raw) is dict and set(raw) == {"state"} and type(raw["state"]) is str
-            and raw["state"] in _RAW_STATES):
-        return WpadSnapshot(raw["state"])
+    if (type(raw) is dict and set(raw) == {"state", "pac", "proxy"}
+            and all(type(key) is str for key in raw)):
+        value = WpadSnapshot(raw["state"], raw["pac"], raw["proxy"])
+        if valid_result(value) and value.state != "malformed":
+            return value
     return WpadSnapshot("malformed")
 
 
@@ -140,7 +168,7 @@ def _strict_object(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError("Duplicate auto-detect state key")
+            raise ValueError("Duplicate proxy configuration field")
         result[key] = value
     return result
 
@@ -171,4 +199,9 @@ def status_key(value: WpadSnapshot) -> str:
 
 
 def display_lines(value: WpadSnapshot) -> list[str]:
-    return [t("wpad_config." + status_key(value)), t("wpad_config.caution")]
+    lines = [t("wpad_config." + status_key(value))]
+    if valid_result(value) and value.state in _OBSERVED_STATES:
+        lines.extend((t("wpad_config.pac." + value.pac),
+                      t("wpad_config.proxy." + value.proxy)))
+    lines.append(t("wpad_config.caution"))
+    return lines
