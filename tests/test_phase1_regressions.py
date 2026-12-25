@@ -3,7 +3,7 @@
 覆盖本轮修复的硬约束与关键链路（全本地 mock / tmp_path，不联网、不改系统）：
   1. RepairEngine.execute(): apply() 返回 FAILED 时不得走 verify()、必须记 fail
   2. repair_summary_lines(): aborted=True 时不得报“执行完成：成功 0 项”
-  3. 暂停的协议栈重置必须在创建备份会话前拒绝；独立受支持动作的 reg export 失败仍中止整轮
+  3. 暂停的协议栈重置必须在创建备份会话前拒绝；独立受支持动作的状态备份失败仍中止整轮
   4. RepairEngine.plan(): dns.restore_dhcp 传 servers=[] 不误杀；dns.set_public 仍拦截 []
   5. allow_probe=False 隐私边界：connectivity / dns_resolve / mtu / proxy 均不得发外网请求
   6. Settings.get_bool("false") / get_int("backup_keep") 与 BackupStore.prune(0) 边界
@@ -97,11 +97,12 @@ def test_repair_summary_lines_reports_aborted():
 
 
 @pytest.mark.parametrize("action_id", ["tcp.reset_stack", "adapter.reset_stack"])
-def test_reset_stack_paused_and_independent_registry_backup_failure_aborts_without_apply(tmp_path, monkeypatch, action_id):
-    """Paused stack never reaches backup; a supported HKCU export failure still blocks apply."""
+def test_reset_stack_paused_and_independent_state_backup_failure_aborts_without_apply(tmp_path, monkeypatch, action_id):
+    """Paused stack never reaches backup; supported NetBIOS state capture failure blocks apply."""
     from unittest.mock import Mock
     from core import i18n, platform_win as pw
-    from core.repair.proxy_actions import WININET_KEY_FULL
+    from core.repair import netbios_actions
+    monkeypatch.setattr(netbios_actions, "_read_options", Mock(return_value=1))
     monkeypatch.setattr(pw, "computer_name", lambda: "SYNTHETIC")
     monkeypatch.setattr(pw, "is_elevated", lambda: True)
     native = Mock(side_effect=AssertionError("no native command"))
@@ -111,12 +112,13 @@ def test_reset_stack_paused_and_independent_registry_backup_failure_aborts_witho
     monkeypatch.setattr(store, "begin", begin)
     save = Mock(wraps=store.save)
     monkeypatch.setattr(store, "save", save)
-    capture = Mock(side_effect=RuntimeError("synthetic reg export failure"))
-    monkeypatch.setattr(store, "capture_registry", capture)
+    capture = Mock(side_effect=RuntimeError("synthetic state capture failure"))
+    monkeypatch.setattr(store, "capture_state", capture)
+    monkeypatch.setattr(store, "capture_registry", native)
     stack_apply = Mock(side_effect=AssertionError("paused action cannot apply"))
-    proxy_apply = Mock(side_effect=AssertionError("backup failure cannot apply"))
+    active_apply = Mock(side_effect=AssertionError("backup failure cannot apply"))
     monkeypatch.setattr(type(REGISTRY.get(action_id)), "apply", stack_apply)
-    monkeypatch.setattr(type(REGISTRY.get("proxy.reset")), "apply", proxy_apply)
+    monkeypatch.setattr(type(REGISTRY.get("netbios.disable_public")), "apply", active_apply)
 
     eng = RepairEngine(store=store, dry_run=False)
     rep = eng.execute(RepairPlan(action_ids=[action_id]), _FakeCtx())
@@ -128,17 +130,21 @@ def test_reset_stack_paused_and_independent_registry_backup_failure_aborts_witho
     capture.assert_not_called()
     assert not list((tmp_path / "bk").glob("*/manifest.json"))
 
-    # Exercise the real active proxy backup implementation under the same
-    # failed export, not a fake success or registry_missing fall-through.
-    rep = eng.execute(RepairPlan(action_ids=["proxy.reset"]), _FakeCtx())
+    # Exercise the real active NetBIOS backup implementation under a failed
+    # capture, not a fake success or registry_missing fall-through.
+    ctx = _FakeCtx()
+    ctx.primary = SimpleNamespace(name="Synthetic", interface_guid="{12345678-1234-1234-1234-123456789abc}", is_virtual=False)
+    rep = eng.execute(RepairPlan(action_ids=["netbios.disable_public"]), ctx)
     begin.assert_called_once()
     capture.assert_called_once()
-    assert capture.call_args.args[1] == WININET_KEY_FULL
-    assert capture.call_args.kwargs["key"] == "reg:wininet"
-    proxy_apply.assert_not_called()
+    assert capture.call_args.kwargs["key"] == "reg:netbt.snapshot"
+    assert capture.call_args.kwargs["kind"] == "netbios"
+    assert capture.call_args.kwargs["payload"] == {"interface_guid": ctx.primary.interface_guid,
+                                                    "existed": True, "original": 1}
+    active_apply.assert_not_called()
     stack_apply.assert_not_called()
     assert rep.aborted is True and "备份失败" in rep.abort_reason
-    assert "synthetic reg export failure" in rep.abort_reason
+    assert "synthetic state capture failure" in rep.abort_reason
     assert rep.results == [] and rep.session_id
     session = capture.call_args.args[0]
     assert session.session_id == rep.session_id and session.path == rep.session_path

@@ -5,13 +5,14 @@ from unittest.mock import Mock
 import pytest
 
 from core import i18n
-from core.action_ids import ACTIONS
+from core.action_ids import ACTIONS, PROXY_PAUSED_IDS
 
 RENEW = "adapter.renew_dhcp"
 STACK = ("tcp.reset_stack", "adapter.reset_stack")
 RECOVERY = (RENEW, *STACK)
 ALL_ACTIONS = list(ACTIONS)
-ACTIVE_OTHER_ACTIONS = [aid for aid in ALL_ACTIONS if aid not in (*STACK, "mtu.optimize")]
+ACTIVE_OTHER_ACTIONS = [aid for aid in ALL_ACTIONS if aid not in (*STACK, "mtu.optimize")
+                        and aid not in PROXY_PAUSED_IDS]
 
 
 def _dialog_action(app, check, action):
@@ -35,8 +36,8 @@ def _dialog_action(app, check, action):
     return errors
 
 
-def _paused_warning_action(app):
-    """Inspect the actual refusal modal, with no path to execute a reset."""
+def _paused_warning_action(app, ids):
+    """Inspect the actual refusal modal, with no path to execute a paused action."""
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QMessageBox
     from app.ui.pages.repair import RepairConfirmationDialog
@@ -49,7 +50,12 @@ def _paused_warning_action(app):
             assert isinstance(box, QMessageBox) and not isinstance(box, RepairConfirmationDialog)
             assert box.isVisible() and box.icon() == QMessageBox.Icon.Warning
             assert box.windowTitle() == i18n.t("page.repair.confirm_title")
-            assert box.text() == i18n.t("page.repair.confirm_stack_reset")
+            reasons = []
+            if any(aid in PROXY_PAUSED_IDS for aid in ids):
+                reasons.append(i18n.t("repair.proxy_pause.unavailable"))
+            if any(aid in STACK for aid in ids):
+                reasons.append(i18n.t("page.repair.confirm_stack_reset"))
+            assert box.text() == "\n\n".join(reasons)
             assert box.standardButtons() == QMessageBox.StandardButton.Ok
             button = box.button(QMessageBox.StandardButton.Ok)
             assert button is not None and button.isVisible() and button.isEnabled()
@@ -99,9 +105,9 @@ def test_actual_repair_confirmation_gate(language, ids, extra, needs_recovery):
     # Every prior stack-containing case now proves actual refusal. Mixed
     # requests must refuse as submitted; a separately submitted active-only
     # list must still satisfy every existing positive confirmation invariant.
-    if any(aid in STACK for aid in ids):
+    if any(aid in (*STACK, *PROXY_PAUSED_IDS) for aid in ids):
         try:
-            errors, seen = _paused_warning_action(app)
+            errors, seen = _paused_warning_action(app, ids)
             result = confirm_repair_actions(None, ids, backup_root="<synthetic>", extra_confirm_high_risk=extra)
             assert not errors, errors
             assert seen == [True] and result is False

@@ -134,12 +134,9 @@ def test_failed_and_legacy_aggregate_preservation():
 
 def test_bilingual_guidance_and_preview_receipt(monkeypatch, isolated):
     old = get_language()
-    monkeypatch.setattr(actions, "read_proxy_scope", lambda: actions.ProxyScope.PER_USER)
-    monkeypatch.setattr(actions, "read_proxy_state", Mock(return_value={
-        "ProxyEnable": 1, "ProxyServer": "127.0.0.1:80", "ProxyOverride": "synthetic",
-    }))
-    for name in ("_write_dword", "_delete_value", "notify_proxy_changed"):
-        monkeypatch.setattr(actions, name, Mock(side_effect=AssertionError("repair forbidden")))
+    from core import proxy_scope
+    forbidden = Mock(side_effect=AssertionError("repair forbidden"))
+    monkeypatch.setattr(proxy_scope, "read_proxy_scope", forbidden)
     try:
         for lang, catalog in (("en",i18n_en.CATALOG),("zh",i18n_zh.CATALOG)):
             set_language(lang)
@@ -154,8 +151,9 @@ def test_bilingual_guidance_and_preview_receipt(monkeypatch, isolated):
             for key in ("preview.proxy_reset.note","msg.proxy_reset_done","action.proxy.reset.description"):
                 assert ("not verified" in catalog[key] or "not guaranteed" in catalog[key]) if lang=="en" else ("未验证" in catalog[key] or "不保证" in catalog[key])
         preview=actions.ProxyResetAction().preview(None)
-        assert "ProxyEnable=0" in preview.after and "ProxyServer 删除" in preview.after
-        assert "未验证浏览器路径" in preview.note and "直连" not in preview.after
+        assert preview.after == t("repair.proxy_pause.unavailable")
+        assert preview.note == t("repair.proxy_pause.record_only")
+        forbidden.assert_not_called()
     finally:
         set_language(old)
 

@@ -21,10 +21,10 @@ from pathlib import Path
 from typing import Any
 
 from .. import platform_win as pw
-from ..backup import BackupItem, validate_registry_export
+from ..backup import BackupItem
 from ..models import ActionState, ActionResult
 from ..i18n import t
-from ..action_ids import STACK_RESET_IDS
+from ..action_ids import STACK_RESET_IDS, PROXY_PAUSED_IDS
 from ..dhcp_suggestions import canonical_dhcp_guid, safe_dhcp_alias
 from ..firewall_repair_evidence import FIREWALL_SNAPSHOT_KEY, snapshot_profiles
 from .base import (
@@ -54,6 +54,8 @@ KIND_WINHTTP = "winhttp"
 KIND_NETBIOS = "netbios"
 
 STACK_ROLLBACK_RESULT_IDS = frozenset(("rollback:reg:tcpip", "rollback:reg:winsock2", "rollback:stack"))
+PROXY_ROLLBACK_RESULT_IDS = frozenset(("rollback:reg:wininet", "rollback:proxy"))
+REGISTRY_ROLLBACK_RESULT_IDS = frozenset(("rollback:registry",))
 
 
 def is_mtu_item(item: BackupItem) -> bool:
@@ -103,8 +105,74 @@ def is_stack_item(item: BackupItem) -> bool:
                or root.casefold().startswith(path + "\\") for root in roots)
 
 
+def is_proxy_item(item: BackupItem) -> bool:
+    """Conservative competing receipt recognition; never authorize a restore."""
+    key = item.key.strip().casefold() if type(item.key) is str else ""
+    owner = item.action_id.strip().casefold() if type(item.action_id) is str else ""
+    if key == "reg:wininet" or owner in PROXY_PAUSED_IDS:
+        return True
+    raw = item.payload.get("hive_path") if type(item.payload) is dict else None
+    if type(raw) is not str:
+        return False
+    parts = [p for p in raw.strip().replace("/", "\\").casefold().split("\\") if p]
+    if parts and parts[0] == "computer":
+        parts = parts[1:]
+    if not parts:
+        return False
+    if parts[0] in ("hkcu", "hkcu:", "hkey_current_user", "registry::hkey_current_user", "registry::hkcu", "registry::hkcu:"):
+        tail = parts[1:]
+    elif (parts[0] in ("hku", "hku:", "hkey_users", "registry::hkey_users", "registry::hku", "registry::hku:")
+          or parts[:2] == ["registry", "user"]):
+        rest = parts[2:] if parts[:2] == ["registry", "user"] else parts[1:]
+        # Recognize a SID-shaped component, not its owner or current identity.
+        if rest and not re.fullmatch(r"s-[0-9]+(?:-[0-9]+){1,15}", rest[0]):
+            return False
+        tail = rest[1:]
+    else:
+        return False
+    from .proxy_actions import WININET_KEY
+    root = WININET_KEY.casefold().split("\\")
+    return tail[:len(root)] == root or root[:len(tail)] == tail
+
+
+def _registry_kind(item: BackupItem) -> bool:
+    # Conservative case/whitespace variants are unconfirmed, never restore authority.
+    return type(item.kind) is str and item.kind.strip().casefold() == KIND_REGISTRY
+
+
+def is_unconfirmed_registry_item(item: BackupItem) -> bool:
+    """Retired generic registry records, not validated proxy/stack metadata."""
+    return _registry_kind(item) and not is_proxy_item(item) and not is_stack_item(item)
+
+
 def is_review_only_item(item: BackupItem) -> bool:
-    return is_mtu_item(item) or is_stack_item(item)
+    # Includes unconfirmed retired records for UI and elevation gating; those
+    # records fail rather than being reported as valid review-only skips.
+    return (is_mtu_item(item) or is_stack_item(item) or is_proxy_item(item)
+            or _registry_kind(item))
+
+
+def _reject_retired_registry(result: ActionResult) -> str:
+    result.state = ActionState.ROLLBACK_FAILED
+    result.verified = False
+    result.message = result.error = t("repair.registry.retired_unconfirmed")
+    return ""
+
+
+def _proxy_receipt_only(item: BackupItem, result: ActionResult) -> str:
+    from .proxy_actions import WININET_KEY_FULL
+    if (is_stack_item(item) or is_mtu_item(item) or is_autotuning_item(item)
+            or type(item.kind) is not str or item.kind != KIND_REGISTRY or item.key != "reg:wininet"
+            or type(item.key) is not str or type(item.action_id) is not str
+            or item.action_id not in ("", *PROXY_PAUSED_IDS)
+            or type(item.payload) is not dict
+            or type(item.payload.get("hive_path")) is not str
+            or item.payload.get("hive_path") != WININET_KEY_FULL):
+        raise ValueError(t("repair.proxy_pause.snapshot_unconfirmed"))
+    result.state = ActionState.SKIPPED
+    result.verified = False
+    result.message = t("repair.proxy_pause.record_only")
+    return ""
 
 
 def _stack_receipt_only(item: BackupItem, result: ActionResult) -> str:
@@ -134,14 +202,21 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
     autotuning_item = is_autotuning_item(item)
     mtu_item = is_mtu_item(item)
     stack_item = is_stack_item(item)
-    rollback_key = ((item.key if type(item.key) is str and item.key in _stack_hives() else "stack")
+    proxy_item = is_proxy_item(item)
+    registry_item = _registry_kind(item)
+    rollback_key = (("reg:wininet" if item.key == "reg:wininet" else "proxy")
+                    if proxy_item else (item.key if type(item.key) is str and item.key in _stack_hives() else "stack")
                     if stack_item else "tcp:autotuning" if autotuning_item else
-                    FIREWALL_SNAPSHOT_KEY if firewall_item else item.key)
+                    FIREWALL_SNAPSHOT_KEY if firewall_item else "registry" if registry_item else item.key)
     result = ActionResult(action_id=f"rollback:{rollback_key}",
                           started_at=pw.now())
-    if elevated is None and not mtu_item and not stack_item:
+    if elevated is None and not is_review_only_item(item):
         elevated = pw.is_elevated()
     try:
+        if proxy_item:
+            _proxy_receipt_only(item, result)
+            result.finished_at = pw.now()
+            return result
         if stack_item:
             _stack_receipt_only(item, result)
             result.finished_at = pw.now()
@@ -151,6 +226,12 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
         if autotuning_item and (item.kind != KIND_TCP or item.key != "tcp:autotuning"
                                or item.action_id not in ("", "tcp.autotuning")):
             raise ValueError(t("repair.autotuning.snapshot_unconfirmed"))
+        if registry_item and firewall_item:
+            raise ValueError(t("repair.firewall.snapshot_unconfirmed"))
+        if registry_item:
+            _reject_retired_registry(result)
+            result.finished_at = pw.now()
+            return result
         skipped_reason = _elevation_gate(item, elevated)
         if skipped_reason:
             result.state = ActionState.SKIPPED
@@ -164,7 +245,7 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
         detail = _dispatch(store, session, ctx, item, result)
     except Exception as exc:  # noqa: BLE001 - 逐项容错是刻意设计，但必须记录
         result.state = ActionState.ROLLBACK_FAILED
-        if autotuning_item or firewall_item or mtu_item or stack_item or item.kind in (KIND_HOSTS, KIND_DNS):
+        if autotuning_item or firewall_item or mtu_item or stack_item or proxy_item or item.kind in (KIND_HOSTS, KIND_DNS, KIND_REGISTRY):
             result.verified = False
         result.message = f"恢复「{item.label}」失败"
         result.error = f"{type(exc).__name__}: {exc}"
@@ -187,7 +268,6 @@ def rollback_item(store: Any, session: Any, ctx: Any, item: BackupItem,
 
 # 哪些 kind 的恢复动作必须以管理员身份运行
 _NEEDS_ELEVATION = {
-    KIND_REGISTRY,  # reg import 写 HKLM
     KIND_DNS,       # netsh set dnsservers
     KIND_FIREWALL,  # netsh advfirewall
     KIND_TCP,       # netsh int tcp set global
@@ -197,24 +277,21 @@ _NEEDS_ELEVATION = {
 
 
 def _elevation_gate(item: BackupItem, elevated: bool) -> str:
-    """非管理员且该项需要提权时，返回跳过原因（空串表示可以继续）。
-
-    例外：写 HKCU 的项不需要提权。wininet 代理备份在 HKCU，普通用户也能导回，
-    所以按 hive_path 再判一次，不要一刀切。
+    """非管理员且受支持的恢复项需要提权时，返回跳过原因。
+    Retired registry records are already rejected before this gate.
     """
     if elevated or item.kind not in _NEEDS_ELEVATION:
         return ""
-    hive = str((item.payload or {}).get("hive_path") or "")
-    if item.kind == KIND_REGISTRY and hive.upper().startswith("HKCU"):
-        return ""
     return (
         f"「{item.label}」需要管理员权限才能还原，当前以普通用户身份运行。"
-        f"请右键以管理员身份启动后重试回滚；备份文件本身完好，可在备份目录中手工还原"
+        f"请核对该项目的恢复条件；可在本机查看备份或咨询 IT。"
     )
 
 
 def _dispatch(store: Any, session: Any, ctx: Any, item: BackupItem,
               result: ActionResult) -> str:
+    if is_proxy_item(item):
+        return _proxy_receipt_only(item, result)
     if is_stack_item(item):
         return _stack_receipt_only(item, result)
     kind = item.kind
@@ -222,7 +299,7 @@ def _dispatch(store: Any, session: Any, ctx: Any, item: BackupItem,
         return _rollback_hosts(store, session, item, result)
     if kind == KIND_DNS:
         return _rollback_dns(store, session, ctx, item, result)
-    if kind == KIND_REGISTRY:
+    if _registry_kind(item):
         return _rollback_registry(store, session, item, result)
     if kind == KIND_MTU:
         return _rollback_mtu(ctx, item, result)
@@ -446,25 +523,12 @@ def _current_alias(guid: str, ctx: Any) -> str | None:
 
 
 def _rollback_registry(store, session, item, result: ActionResult) -> str:
+    # No broad registry import is an authorized restoration path.
+    if is_proxy_item(item):
+        return _proxy_receipt_only(item, result)
     if is_stack_item(item):
         return _stack_receipt_only(item, result)
-    from .proxy_actions import WININET_KEY_FULL
-
-    backup_path, raw = _verified_snapshot(store, session, item, "reg")
-    hive = {"reg:wininet": WININET_KEY_FULL}.get(item.key)
-    if not hive or hive != item.payload.get("hive_path"):
-        raise ValueError("注册表快照与预期配置不一致")
-    validate_registry_export(raw, hive)
-    # 只导入刚刚验证过的字节，避免重新打开可能已变化的原始快照。
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        verified = Path(tmp, "verified.reg")
-        verified.write_bytes(raw)
-        out = reg_import(str(verified))
-    result.detail.append(f"已导入 {backup_path}")
-    if out:
-        result.detail.extend(line for line in out.splitlines() if line.strip())
-    return f"已导入注册表备份（{item.payload.get('hive_path', item.key)}）"
+    return _reject_retired_registry(result)
 
 
 def _rollback_mtu(ctx: Any, item: BackupItem, result: ActionResult) -> str:
@@ -590,6 +654,8 @@ def _belongs_to(item: BackupItem, kind: str, action_id: str) -> bool:
         # Include every competing key OR owner (including malformed matches)
         # so single-action rollback cannot bypass whole-session uniqueness.
         return is_autotuning_item(item)
+    if action_id in PROXY_PAUSED_IDS:
+        return is_proxy_item(item)
     if kind == KIND_REGISTRY and action_id in STACK_RESET_IDS:
         return is_stack_item(item)
     if kind == KIND_MTU and action_id == "mtu.optimize":
@@ -597,7 +663,8 @@ def _belongs_to(item: BackupItem, kind: str, action_id: str) -> bool:
         # MTU type, key or owner records. Every such record stays non-mutating.
         return is_mtu_item(item)
     if item.action_id:
-        return item.action_id == action_id and item.kind == kind
+        return item.action_id == action_id and (item.kind == kind
+                or (kind == KIND_REGISTRY and _registry_kind(item)))
     if item.kind != kind:
         return False
     if kind == KIND_TCP:
@@ -626,6 +693,12 @@ def rollback_items_of_kind(store: Any, session: Any, ctx: Any, *, kind: str,
     if not items:
         result.state = ActionState.SKIPPED
         result.message = "本次备份会话中没有该动作产生的备份项，无可回滚内容"
+        if action_id in PROXY_PAUSED_IDS:
+            result.verified = False
+            result.message = t("repair.proxy_pause.record_only")
+        elif kind == KIND_REGISTRY:
+            result.verified = False
+            result.message = t("repair.registry.retired_unconfirmed")
         result.finished_at = pw.now()
         return result
 
@@ -647,10 +720,8 @@ def rollback_items_of_kind(store: Any, session: Any, ctx: Any, *, kind: str,
     result.finished_at = pw.now()
 
     if failures:
-        # 失败与跳过可能同时出现（例如非管理员回滚 registry 类：HKCU 项能还原、
-        # HKLM 项被权限拦下、另一个 .reg 备份被删导致失败）。此时不能只报失败——
-        # 跳过项的条数与原因同样是用户补救的依据，丢了就回到"既不知道是哪两项，
-        # 也不知道能不能补救"的老问题。
+        # 失败与跳过可能同时出现；例如冲突的旧记录失败、有效的历史记录仅供核对。
+        # 不能只报失败，未恢复项的原因也必须保留。
         result.state = ActionState.ROLLBACK_FAILED
         head = f"部分备份项恢复失败（成功 {restored} 项"
         if skipped:
@@ -697,7 +768,11 @@ __all__ = [
     "KIND_WINHTTP",
     "is_mtu_item",
     "is_stack_item",
+    "is_proxy_item",
+    "is_unconfirmed_registry_item",
     "is_review_only_item",
+    "PROXY_ROLLBACK_RESULT_IDS",
+    "REGISTRY_ROLLBACK_RESULT_IDS",
     "rollback_item",
     "rollback_items_of_kind",
 ]

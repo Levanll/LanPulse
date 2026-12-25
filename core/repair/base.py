@@ -780,11 +780,8 @@ def netsh_tcp_set(name: str, value: str) -> str:
 # 注册表
 # --------------------------------------------------------------------------- #
 def reg_import(reg_path: str) -> str:
-    """把 .reg 备份导回系统。用户也可以直接双击这个文件手工还原。"""
-    if not reg_path:
-        raise ValueError("注册表备份路径为空")
-    return run_or_raise(["reg", "import", reg_path], timeout=_REG_TIMEOUT,
-                        what=f"导入注册表备份 {reg_path}")
+    """Legacy compatibility boundary; broad registry imports are paused."""
+    raise ValueError(t("repair.proxy_pause.record_only"))
 
 
 def capture_registry_or_state(store: Any, session: Any, *, key: str, hive_path: str,

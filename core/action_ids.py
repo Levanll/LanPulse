@@ -11,6 +11,8 @@ from .models import ActionResult, ActionState, RiskLevel
 
 
 STACK_RESET_IDS = frozenset(("tcp.reset_stack", "adapter.reset_stack"))
+PROXY_PAUSED_IDS = frozenset(("proxy.reset", "proxy.restore_auto"))
+PAUSED_SELECTION_IDS = STACK_RESET_IDS | PROXY_PAUSED_IDS
 
 
 def stack_restart_pending(result: ActionResult) -> bool:
@@ -104,17 +106,17 @@ ACTIONS: dict[str, ActionMeta] = {
     # ---------------- 代理 ----------------
     "proxy.reset": ActionMeta(
         action_id="proxy.reset",
-        title="关闭 WinINET 手动代理并删除服务器地址",
+        title="关闭 WinINET 手动代理并删除服务器地址（暂不可用）",
         risk=RiskLevel.MEDIUM,
         default_selected=False,
-        description="设置 ProxyEnable=0 并删除 ProxyServer，保留 PAC、自动检测和 WinHTTP；不保证浏览器直连或恢复互联网。本动作不会被自动推荐。",
+        description="暂停 WinINET 手动代理写入及自动回滚；旧整项注册表快照无法确认同一用户或仅恢复所改值。可核对 Windows 代理设置，受管理环境咨询 IT。",
     ),
     "proxy.restore_auto": ActionMeta(
         action_id="proxy.restore_auto",
-        title="关闭静态代理并保留地址",
+        title="关闭静态代理并保留地址（暂不可用）",
         risk=RiskLevel.LOW,
         default_selected=False,
-        description="仅关闭 WinINET 静态代理，保留地址、WinHTTP、PAC 和自动检测设置。",
+        description="暂停 WinINET 静态代理写入及自动回滚；旧整项注册表快照无法确认同一用户或仅恢复所改值。可核对 Windows 代理设置，受管理环境咨询 IT。",
     ),
     # ---------------- 网卡 / IP ----------------
     "adapter.renew_dhcp": ActionMeta(
@@ -167,4 +169,4 @@ def describe(action_id: str) -> str:
     return m.title if m else action_id
 
 
-__all__ = ["ActionMeta", "ACTIONS", "meta", "describe", "STACK_RESET_IDS", "stack_restart_pending"]
+__all__ = ["ActionMeta", "ACTIONS", "meta", "describe", "STACK_RESET_IDS", "PROXY_PAUSED_IDS", "PAUSED_SELECTION_IDS", "stack_restart_pending"]

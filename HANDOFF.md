@@ -26,7 +26,7 @@
 >
 > 2026-12-13 复核。v1.4.0 是诊断准确度专项发布，包含报告/根因统一评分、区域感知负载源与安全加固。发布基线已从 v1.3.3 推进到 v1.4.0。
 >
-> 新备份记录动作归属。旧会话无法区分同类动作时不自动单条恢复，缺少 SHA-256 的旧注册表快照拒绝自动导入。NetBIOS 只恢复已明确记录的原值。WinHTTP 保持原样，历史动作 ID `proxy.restore_auto` 只关闭 WinINET 静态代理。DHCP 续租无法保证取回原租约。缺失 HOSTS 仅支持同卷重建与撤销，撤销时保留模板副本，文件有变化则拒绝。
+> 新备份记录动作归属。旧会话无法区分同类动作时不自动单条恢复；完整协议栈及 WinINET 旧注册表快照仅供核对，不自动导入。NetBIOS 只恢复已明确记录的原值。WinHTTP 保持原样，历史动作 ID `proxy.reset` 与 `proxy.restore_auto` 的写入及自动回滚暂停。DHCP 续租无法保证取回原租约。缺失 HOSTS 仅支持同卷重建与撤销，撤销时保留模板副本，文件有变化则拒绝。
 >
 > 运行时加固已在本地验证。清单请求拒绝跳转，下载页限定为本项目 releases/latest。扫描按检测项边界协作取消，已在执行的系统调用需等返回或超时。主线程接收报告后才更新应用状态。设置持久化失败保留原件，关闭联网选项遇到写入失败时仍在本次运行生效。
 >
@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入及两条完整协议栈重置暂停） / 12 套区域剖面 / 9 个界面页面 / 2454 条双语文案 / 1209 项测试。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置及两条 WinINET 代理修改暂停） / 12 套区域剖面 / 9 个界面页面 / 2463 条双语文案 / 1216 项测试。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1209 项）
+# 全量测试（1216 项）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1209 项
+├── tests/                     1216 项
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -351,7 +351,7 @@ docs/release-notes/
 2. **区域自动识别是启发式的** —— 延迟只能排除「不在中国大陆」，具体区域靠时区 + 语言。
    大陆、香港、澳门共用 `China Standard Time`，港澳完全依赖系统地区码
    （`zh-HK` / `zh-MO`）。跨国专线、海外 VPS 可能判错，设置页可手动固定。
-3. **闭环实测覆盖 8/15 个动作**（历史累计，MTU 当前暂停真实写入） —— 已测：`dns.set_public`、`dns.flush_cache`、
+3. **闭环实测覆盖 8/15 个动作**（历史累计，MTU 及 WinINET 代理当前暂停真实写入） —— 已测：`dns.set_public`、`dns.flush_cache`、
    `proxy.reset`、`firewall.ensure_enabled`、`tcp.autotuning`、`hosts.clean_bad_lines`、
    `netbios.disable_public`、`mtu.optimize`。
    未测：`tcp.reset_stack`、`adapter.reset_stack`（需重启）、
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1209 项 |
+| 单元 | `pytest tests -q` | 1216 项 |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -418,8 +418,9 @@ Start-Process "$tmp\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES
 ### 闭环实测（会真实改系统，需管理员）
 
 ```powershell
-# 当前覆盖 5 个动作：proxy.reset / firewall / tcp.autotuning /
+# 当前脚本运行 4 个动作：firewall / tcp.autotuning /
 #                   hosts.clean_bad_lines / netbios.disable_public
+# 历史 proxy.reset 和 mtu.optimize 保留覆盖记录，但当前不运行
 .\.venv\Scripts\python.exe tools\closed_loop_v12.py   # 需提权
 
 # v1.1.0 的 DNS 类闭环（单独脚本，仍可用）
@@ -943,7 +944,7 @@ ProxySettingsPerUser，KEY_QUERY_VALUE 单值读取，仅严格 REG_DWORD/int �
 | 高 | 补测 `mtu.optimize` | 需构造安全 MTU 值（如 1400），不能依赖自然触发——实测值等于当前值时动作会 SKIP |
 | 高 | 补测 `adapter.renew_dhcp` | 会断网 3–10 秒，脚本里要明确提示并排到最后单独跑 |
 | ~~高~~ 已完成 | ~~回滚失败路径测试~~ | 已消除，见第七节与 `tests/test_rollback_failure.py` |
-| 中 | 补测 `dns.restore_dhcp` / `hosts.restore_default` / `proxy.restore_auto` | 风险不高，可并入现有闭环脚本 |
+| 中 | 补测 `dns.restore_dhcp` / `hosts.restore_default` | 独立评估安全边界后再验证；`proxy.restore_auto` 暂停，先完成同用户及精确回滚设计 |
 | 中 | 语言切换重译 detail | 需把 detail 也改成 key + args |
 | 中 | IPv6 完整诊断 | 目前只采集不诊断 |
 | 中 | 代码签名 | SignPath Foundation 对 OSS 免费。可先在 `build.spec` / `LanPulse.iss` 预留签名钩子 |
@@ -1078,3 +1079,13 @@ Microsoft [Wi-Fi 故障排查](https://learn.microsoft.com/en-us/troubleshoot/wi
 
 
 #337 V1 正式 Windows PR CI（51769388647/job160042863694，79.13 秒）及合并主分支 CI（51769820652/job160044233741，96.38 秒）均通过 1209 passed + 192 subtests、零跳过、各 2454 个双语键及全部门禁；精确主分支 a6fea53308e2298876f66da957bcc03402fb7de7。合成配置数量/来源/独立严重性优化、Static catalog/证据兼容、各语言新观察的真实离屏诊断详情和 DNS 专页及合成全格式导出测试通过；不表示同一已存动态目录值或备注必定随语言切换重译。未增加实际 DNS 或系统读取、修改或修复；未验证实际解析、运营方或性能。v1.7.57 正式发布、资产与 Pages 部署仍须独立验证。
+
+
+### WinINET 代理写入及旧整项注册表回滚暂停（候选，待正式 CI）
+公开 Windows 用户代理问题 [Codex #69450](https://github.com/openai/codex/issues/69450)、[#49626](https://github.com/openai/codex/issues/49626)、[#50994](https://github.com/openai/codex/issues/50994) 与 [Hiddify #1432](https://github.com/hiddify/hiddify-app/issues/1432) 说明代理配置/应用路径存在差异，个案不证明 LanPulse 故障或因果。参考 Microsoft [reg export](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/reg-export)、[reg import](https://learn.microsoft.com/en-gb/windows-server/administration/windows-commands/reg-import)、[HKCU 预定义键](https://learn.microsoft.com/en-us/windows/desktop/SysInfo/predefined-keys)、[WinINet](https://learn.microsoft.com/en-us/windows/win32/wininet/enabling-internet-functionality)。原两动作只修改 ProxyEnable 或同时删除 ProxyServer，却备份并自动导入整个 HKCU Internet Settings；不保证移除原不存在的值、保留其余后续变化或同一用户身份；原命令返回和非严格类型读回不证明恢复。暂停两个原动作 ID 的前进写入/备份/验证/自动回滚，显式高级条目保留不可选，旧计划或含暂停项目的混合计划在建会话前中止，直接入口同样阻断；手工备份省略整项代理导出。原历史回执文件保留供本机核对，精确旧类型/键/归属/路径元数据仅标记跳过且 verified=False（未读取文件或验证完整性），畸形/冲突失败；有界识别 HKCU/HKEY_CURRENT_USER 及 PowerShell、Computer 前缀、HKU/HKEY_USERS SID 形状或原生 Registry/User SID 路径的祖先/子项，不推断实际用户。与 MTU/协议栈等竞争标签优先拒绝；单项及整轮恢复均不导入，旧通用导入入口失效，不新增原生命令、文件读取或提权查询。混合回滚继续其他受支持独立项，任一未恢复不能标记全部恢复；旧时间戳明确历史记录而非恢复证明。保留现有诊断/范围观察及 Windows 代理设置显式导航；受管理电脑咨询 IT，不要求导入旧注册表文件。旧实机脚本的 8/15 历史覆盖原样保留，当前脚本不运行暂停的 MTU/WinINET，不构造或还原它们。新增 7 个测试及 9 个双语键，旧暂停动作期望调整为阻断；原独立支持动作真实备份失败中止从旧代理导出切换至真实 NetBIOS 状态备份失败；原合成注册表快照范围/摘要验证仍独立保留，原运行路径及历史证据不作当前成功声明。合成入口/竞争回执/混合及双语离屏界面和确认测试，不执行真实代理/系统变更、不验证实际恢复、兼容性或网络。未来另行设计同用户、明确类型、存在/缺失、精确已变值、时点漂移和恢复读回；未授权新增提供程序或回滚。仍须正式 CI。
+
+独立源审 V2：未识别的旧 registry 类型及大小写/空格变体不属于已确认代理/协议栈记录，也不再经旧 HKCU 提权例外或权限跳过路径；在提权、读取快照及分派前明确 ROLLBACK_FAILED/verified=False。通用分类仅为禁止自动恢复，不推断用户或合法恢复范围；单项/全量及混合、UI 禁用/历史时间与警告分别核对。无原生操作，新增两个测试和三个双语键如上合计；V1 未进入正式 CI。
+
+V2 首次正式 Windows CI（51775304753/job160061942027，90.81 秒）实际 1208 passed、8 failed、192 subtests，后续门禁未运行。新增代理暂停与未确认注册表用例通过；旧 DNS 确认单项 registry 现按设计不再进入弹窗（1 失败），旧包含代理及协议栈的确认只期望协议栈警告（4 失败），旧大字体正向确认列表仍含暂停代理而进入拒绝消息框（2 失败），既有混合回滚测试要求独立协议栈提示行但当时冲突归为代理失败、协议栈跳过仅在逐项文本中显示（1 失败）。V3 混合暂停提交在同一拒绝消息中完整包含两项原有说明（单类不变；引擎建会话前拒绝、直接 UI 不调执行），混合结果只要含协议栈条目即附独立核对说明，其他逐项错误/未恢复及不可重试语义不变。旧 DNS 非 DNS 正向弹窗改用独立支持的 TCP 记录并另验旧 registry 不弹窗；旧混合确认严格核对实际拒绝消息，再另提交仍受支持的列表，保留原长正文、DHCP、高风险、可访问性、实际放大字体/几何/滚动、默认取消/键盘/确认断言。未减少测试、不改变暂停动作/其他修复写入或验证原生行为，未重跑原提交，仍须正式门禁。
+
+V3 正式 Windows CI（51776373145/job160065360446，83.94 秒）实际 1215 passed、1 failed、192 subtests，后续门禁未运行；原 8 个失败已全部通过。新增严格代理暂停行描述实际几何测试 line289 发现可见标签宽 1010、实际高度 40 小于同宽 heightForWidth=54；日志未标明具体语言/字体/动作，不将其猜作某一行。V4 仅两个暂停代理动作的描述标签采用专用测量子类，复用已有 WLAN 测量机制：所属零延时计时器对宽度、文本和字体/样式变化合并调度，仅清除自身上次高度并同步使 Qt 缓存失效、测实际宽度自然高度、恢复/设置正值，再次相同输入不反复调整，其他活动动作及描述原文不变。独立普通 QLabel 测量当前样式/字体/内容而不修改实际标签，有界 10 次事件处理需两次连续稳定且实际高度足够，保留原严格几何及可见性，新增同标签双向宽度与短/长内容实际高度自然值核对。未执行真实修复或系统操作，未重跑原提交，测试/文案键数量不变，仍须正式 Windows CI。

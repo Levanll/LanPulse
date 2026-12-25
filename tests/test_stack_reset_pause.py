@@ -84,11 +84,12 @@ def test_stack_receipt_key_owner_and_path_are_fail_closed_without_file_read(monk
         assert RB.is_stack_item(record)
         r = RB.rollback_item(None, None, None, record, elevated=None)
         assert r.state is S.ROLLBACK_FAILED and r.verified is False
-        assert i18n.t("repair.stack.snapshot_unconfirmed") in r.error
+        assert i18n.t("repair.proxy_pause.snapshot_unconfirmed" if RB.is_proxy_item(record)
+                      else "repair.stack.snapshot_unconfirmed") in r.error
     assert not RB.is_stack_item(other())
     from core.repair.proxy_actions import WININET_KEY_FULL
     wininet = BackupItem("reg:wininet","registry","Independent WinINET",{"hive_path":WININET_KEY_FULL})
-    assert not RB.is_stack_item(wininet) and not RB.is_review_only_item(wininet)
+    assert not RB.is_stack_item(wininet) and RB.is_review_only_item(wininet) and RB.is_proxy_item(wininet)
     for path in (r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
                  r"Registry::HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
                  r"\Registry\User\Synthetic\Software\Microsoft\Windows\CurrentVersion\Internet Settings"):
@@ -131,7 +132,7 @@ def test_full_and_single_rollback_preserve_unrelated_entries_and_never_mark_stac
     for aid in STACK_RESET_IDS:
         single = REGISTRY.get(aid).rollback(store, store.load(session.session_id), None)
         assert single.state is S.ROLLBACK_FAILED and single.verified is False
-        assert i18n.t("repair.stack.snapshot_unconfirmed") in single.error
+        assert i18n.t("repair.proxy_pause.snapshot_unconfirmed") in single.error
     mark.assert_not_called()
 
 

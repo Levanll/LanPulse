@@ -397,39 +397,28 @@ class TestSingleActionRollback:
         assert "192.0.2.42" in result.error
 
     def test_failure_and_skip_are_both_reported(self, store, monkeypatch):
-        """同批次里既有失败又有跳过：两者都必须出现在原因里。
-
-        构造方式：非管理员回滚 registry 类。HKCU 项不需要提权（不被 gate 拦），
-        但它的 .reg 备份文件被删 → 真实失败；HKLM 项被权限 gate 跳过。
-        （早先的用例用 hosts + dhcp 两个不同 kind 构造"混合"，但
-        `kind="hosts"` 的筛选根本取不到 dhcp 项，等于没测到。）
-        """
-        monkeypatch.setattr("core.platform_win.is_elevated", lambda: False)
+        """Paused proxy direct aggregate must report both a conflict and a valid review-only skip."""
+        from core import i18n
+        from core.repair.proxy_actions import WININET_KEY_FULL
+        from unittest.mock import Mock
         s = store.begin(kind="test")
-        store.capture_state(s, key="reg:hkcu", kind=RB.KIND_REGISTRY,
-                            label="HKCU 项", payload={"hive_path": r"HKCU\Software\Test"})
-        for item in s.items:
-            if item.key == "reg:hkcu":
-                fp = os.path.join(s.path, item.file_name)
-                if os.path.exists(fp):
-                    os.unlink(fp)
-        store.capture_state(s, key="reg:hklm", kind=RB.KIND_REGISTRY,
-                            label="HKLM 项", payload={"hive_path": r"HKLM\Software\Test"})
-
-        for item in s.items:
-            item.action_id = "proxy.reset"
-            item.file_name = os.path.join("reg", "missing.reg")
-        result = RB.rollback_items_of_kind(store, s, None, kind=RB.KIND_REGISTRY,
-                                           action_id="proxy.reset")
-
-        assert result.state is ActionState.ROLLBACK_FAILED
-        assert result.verified is False
-        # 失败原因在
-        assert "FileNotFoundError" in result.error
-        # 跳过项的条数与原因也在——丢了用户就不知道还有项没尝试还原
+        guard = Mock(side_effect=AssertionError("proxy review is metadata only"))
+        monkeypatch.setattr("core.platform_win.is_elevated", guard)
+        monkeypatch.setattr(RB, "_verified_snapshot", guard)
+        from core.backup import BackupItem
+        s.items.extend([
+            BackupItem("reg:wininet", "registry", "valid", {"hive_path": WININET_KEY_FULL},
+                       "reg/missing.reg", "proxy.reset"),
+            BackupItem("reg:conflict", "registry", "conflicting", {"hive_path": r"HKLM\Software\Test"},
+                       "reg/missing.reg", "proxy.reset"),
+        ])
+        result = RB.rollback_items_of_kind(store, s, None, kind=RB.KIND_REGISTRY, action_id="proxy.reset")
+        assert result.state is ActionState.ROLLBACK_FAILED and result.verified is False
         assert "跳过 1 项" in result.message
-        assert "管理员权限" in result.error
+        assert i18n.t("repair.proxy_pause.snapshot_unconfirmed") in result.error
+        assert i18n.t("repair.proxy_pause.record_only") in result.error
         assert "[失败]" in result.error and "[跳过]" in result.error
+        guard.assert_not_called()
 
     def test_real_restore_still_reports_success(self, store, hosts_source, elevated):
         """修复不能误伤正常路径：真恢复了就必须报 ROLLED_BACK + verified。"""
