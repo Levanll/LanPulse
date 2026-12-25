@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from core import platform_win as pw
 from core.models import DiagnosticReport
 from core.i18n import t
+from core.checks.dns_server_check import DNS_CATALOG_METRIC, DNS_CATALOG_NOTE, dns_catalog_label_key
 from app.ui.theme import T, mono_font
 from app.ui.widgets import Card, Panel, SeverityBadge, kv_row
 from app.ui.i18n_ui import tr_result_advice, tr_result_summary
@@ -290,9 +291,15 @@ class DnsPage(QWidget):
         servers = [s for s in raw_v4
                    if isinstance(s, str) and pw.is_valid_ipv4(s)] if isinstance(raw_v4, list) else []
         if servers:
+            # New reports use static catalog labels; keep the legacy display for
+            # old stored observations rather than reinterpreting their evidence.
+            catalog_report = any(m.name == DNS_CATALOG_METRIC for m in result.metrics)
             for ip in servers:
-                vendor = DNS_VENDORS.get(ip, t("dns.owner.custom"))
+                vendor = (t(dns_catalog_label_key(ip)) if catalog_report
+                          else DNS_VENDORS.get(ip, t("dns.owner.custom")))
                 self.cur_body.addWidget(kv_row(ip, vendor, plain_text=True))
+            if catalog_report:
+                self.cur_body.addWidget(self._hint(t(DNS_CATALOG_NOTE)))
         else:
             empty = evidence.get("ipv4_confirmed_empty") is True
             key = ("status.not_configured" if empty

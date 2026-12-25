@@ -114,7 +114,7 @@ class DnsSuggestionGate(unittest.TestCase):
                 i18n.set_language(language)
                 for address, severity, actions, suffix in (
                     ("0.0.0.0", Severity.WARN, ["dns.restore_dhcp"], "invalid_addr"),
-                    ("8.8.8.8", Severity.INFO, [], "overseas"),
+                    ("8.8.8.8", Severity.OK, [], None),
                 ):
                     with self.subTest(language=language, address=address), patch.object(
                         dns, "_netsh_servers", return_value=({}, {})
@@ -124,7 +124,11 @@ class DnsSuggestionGate(unittest.TestCase):
                             primary=primary, adapters=[primary], allow_probe=False))
                         self.assertEqual(r.severity, severity)
                         self.assertEqual(r.action_ids, actions)
-                        self.assertIn(i18n.t("check.dns_server.advice." + suffix), r.advice)
+                        if suffix is None:
+                            self.assertEqual(r.advice, [])
+                            self.assertEqual(r.summary_key, "check.dns_server.summary_reported")
+                        else:
+                            self.assertIn(i18n.t("check.dns_server.advice." + suffix), r.advice)
                         self.assertNotIn("223.5.5.5", " ".join(r.advice))
                         self.assertNotIn("119.29.29.29", " ".join(r.advice))
                         connect.assert_not_called()

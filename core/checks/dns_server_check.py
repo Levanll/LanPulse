@@ -6,7 +6,7 @@
 判定口径：
   * 配置无法确认 → SKIP；主网卡两类 DNS 均确认为空 → CRITICAL；
   * DNS 指向无效地址 → WARN；回环地址的 TCP 局部检查只作提示；
-  * 只配了境外公共 DNS → INFO（国内直连 8.8.8.8 常见 100~300ms，能通但慢）。
+  * 配置数量及静态目录标签仅作观察，不据此推断解析性能、实际服务器或地理路径。
 """
 from __future__ import annotations
 
@@ -19,8 +19,8 @@ from ..i18n import t
 from ..i18n_args import resolve_args as _resolve_args
 from ..models import CheckResult, Metric, Severity
 
-# 已知公共 DNS → i18n key。归属名用于报告里说人话：
-# 用户看到「阿里 223.5.5.5」比看到一串数字更踏实。
+# Historical evidence labels are preserved. Exact entries also provide a static
+# catalog hint for display, not a verified operator or routing observation.
 KNOWN_DNS: dict[str, str] = {
     "223.5.5.5": "dns.owner.aliyun",
     "223.6.6.6": "dns.owner.aliyun",
@@ -45,16 +45,13 @@ KNOWN_DNS: dict[str, str] = {
     "52.80.66.66": "dns.owner.onedns",
 }
 
-#: 自定义/运营商归属的 key，供「是否是已知公共 DNS」判定使用。
+# Historical evidence categories, not current owner assertions.
 OWNER_CUSTOM = "dns.owner.custom"
 OWNER_LOOPBACK = "dns.owner.loopback"
 
-# 境外 DNS：国内直连时单次解析常在 100ms 以上，仅作提示不判故障。
-OVERSEAS_DNS = {"8.8.8.8", "8.8.4.4", "1.1.1.1", "1.0.0.1",
-                "9.9.9.9", "149.112.112.112", "208.67.222.222", "208.67.220.220"}
-
-# DNS 服务器数量：1 个没有冗余，>4 个多为软件乱写，都会降低排障效率。
-DNS_COUNT_OK_MAX = 4
+# Static catalog presentation is distinct from the historical evidence labels.
+DNS_CATALOG_METRIC = "metric.dns_catalog"
+DNS_CATALOG_NOTE = "check.dns_server.note.catalog"
 DNS_PROBE_TIMEOUT = 1.0
 
 
@@ -112,8 +109,8 @@ class DnsServerCheck:
             count_metric = "metric.dns_servers_ipv4_count" if ipv6_configured else "metric.dns_count"
             metrics.append(Metric(count_metric, str(len(servers)),
                                   t("sep.summary").join(servers) if servers else t("status.not_configured"),
-                                  ok=None if not servers and (ipv6_configured or not v6_empty)
-                                  else 0 < len(servers) <= DNS_COUNT_OK_MAX))
+                                  ok=False if not servers and not ipv6_configured and v6_empty
+                                  else None))
         if servers or (v4_empty and v6_empty):
             metrics.append(Metric("metric.config_mode",
                                   t(_dns_mode_key(static, manual_key="value.static_manual"))))
@@ -165,11 +162,11 @@ class DnsServerCheck:
                           "adapters": [a.to_dict() for a in adapters]},
             )
 
-        # ---- 归属识别（存 key，渲染时翻译）----
+        # Keep the historical evidence labels; use separate static catalog keys
+        # for current presentation, not these historical ownership guesses.
         labeled: list[tuple[str, str]] = [(s, KNOWN_DNS.get(s) or _guess_owner_key(s))
                                           for s in servers]
-        overseas_only = not ipv6_configured and all(s in OVERSEAS_DNS for s in servers)
-        custom = [s for s, owner in labeled if owner == OWNER_CUSTOM]
+        catalog_labeled = [(s, dns_catalog_label_key(s)) for s in servers]
 
         # ---- 回环 / 无效地址 ----
         for ip in servers:
@@ -196,40 +193,27 @@ class DnsServerCheck:
                                       t("status.yes" if listening else "status.no"),
                                       t(note, ip=ip), ok=True if listening else None))
 
-        # ---- 数量 ----
-        if len(servers) > DNS_COUNT_OK_MAX:
-            severity = _worse(severity, Severity.INFO)
-            problems.append(t("check.dns_server.problem.too_many", n=len(servers)))
-            advice.append(t("check.dns_server.advice.too_many"))
-
-        # ---- 只有境外 DNS ----
-        if overseas_only:
-            severity = _worse(severity, Severity.INFO)
-            problems.append(t("check.dns_server.problem.overseas"))
-            metrics.append(Metric("metric.dns_route", t("value.overseas_only"),
-                                  t("check.dns_server.note.overseas"), ok=False))
-            advice.append(t("check.dns_server.advice.overseas"))
-
+        # Count, literal catalog matches and unknown ownership are observations,
+        # not evidence of effective resolver, geography or resolution performance.
         metrics.append(Metric(
-            "metric.dns_owner",
+            DNS_CATALOG_METRIC,
             t("sep.summary").join(
-                t("check.dns_server.owner_pair", ip=s, owner=t(owner))
-                for s, owner in labeled),
-            t("check.dns_server.note.owner_custom", n=len(custom)) if custom
-            else t("check.dns_server.note.owner_known"),
-            ok=True))
+                t("check.dns_server.owner_pair", ip=s, owner=t(label))
+                for s, label in catalog_labeled),
+            t(DNS_CATALOG_NOTE),
+            ok=None))
         if static is False:
             metrics.append(Metric("metric.dhcp_issued", t("status.yes"),
                                   t("check.dns_server.note.dhcp"), ok=True))
 
-        detail_lines = [t("check.dns_server.detail.owner", ip=ip, owner=t(owner))
-                        for ip, owner in labeled]
+        detail_lines = [t("check.dns_server.detail.catalog", ip=ip, owner=t(owner))
+                        for ip, owner in catalog_labeled]
         detail_lines += [
             t("check.dns_server.detail.iface", name=a.name,
               servers=_display_ipv4(a, servers if a is primary else a.dns_v4))
             for a in adapters[:8]
         ]
-        ok_key, ok_args = _ok_summary(labeled, static)
+        ok_key, ok_args = _ok_summary(catalog_labeled, static)
         summary_text = (t("sep.summary").join(problems) if problems
                         else t(ok_key, **_resolve_args(ok_args)))
         return CheckResult(
@@ -401,7 +385,7 @@ def _loopback_dns_listening(host: str) -> bool:
 
 
 def _guess_owner_key(ip: str) -> str:
-    """未知地址的粗略归属，返回 i18n key：内网 → loopback，其余 → custom。"""
+    """Legacy evidence classification only; not used for current owner display."""
     parts = ip.split(".")
     if len(parts) == 4 and parts[0].isdigit():
         first = int(parts[0])
@@ -409,6 +393,12 @@ def _guess_owner_key(ip: str) -> str:
         if first == 10 or (first == 172 and 16 <= second <= 31) or (first == 192 and second == 168):
             return OWNER_LOOPBACK
     return OWNER_CUSTOM
+
+
+def dns_catalog_label_key(address: str) -> str:
+    """Exact static catalog label only; no guessed owner for other addresses."""
+    owner = KNOWN_DNS.get(address) if type(address) is str else None
+    return "dns.catalog." + owner.rsplit(".", 1)[-1] if owner else "dns.catalog.unconfirmed"
 
 
 def _worse(current: Severity, candidate: Severity) -> Severity:
@@ -424,20 +414,14 @@ def _dns_mode_key(static: bool | None, *, manual_key: str = "value.manual_specif
 
 
 def _ok_summary(labeled: list[tuple[str, str]], static: bool | None) -> tuple[str, dict]:
-    """返回 (key, args)。
-
-    head 是"IP + 归属"的拼接串，其片段本身也要按语言生成，
-    因此不在这里拼好——若在此拼成中文，英文界面会出现
-    「DNS configuration is healthy (手动指定): 223.5.5.5（阿里公共 DNS）」这种混排。
-    改为传出 (ip, owner_key)，由渲染层按当前语言拼。
-    """
+    """Report configured IPv4 addresses and static catalog labels, not health."""
     mode_key = _dns_mode_key(static)
     return (
-        "check.dns_server.summary_ok",
+        "check.dns_server.summary_reported",
         {
             "mode": mode_key,
             "head_parts": [
-                {"key": "check.dns_server.owner_pair_full",
+                {"key": "check.dns_server.catalog_pair_full",
                  "args": {"ip": ip, "owner": owner}}
                 for ip, owner in labeled[:3]
             ],
@@ -445,4 +429,5 @@ def _ok_summary(labeled: list[tuple[str, str]], static: bool | None) -> tuple[st
     )
 
 
-__all__ = ["DnsServerCheck", "parse_netsh_dnsservers", "KNOWN_DNS"]
+__all__ = ["DnsServerCheck", "parse_netsh_dnsservers", "KNOWN_DNS",
+           "dns_catalog_label_key", "DNS_CATALOG_METRIC", "DNS_CATALOG_NOTE"]
