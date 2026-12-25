@@ -143,11 +143,16 @@ class _GuideDialog(QDialog):
         layout.addWidget(self.scroll, 1)
 
         self.intro = _GuideText()
+        self.intro_scope = _GuideText()
+        self.intro_no_io = _GuideText()
         self.error13 = _GuideText()
+        self.error13_limit = _GuideText()
         self.error48 = _GuideText()
+        self.error48_limit = _GuideText()
         self.error49 = _GuideText()
-        for label in (self.intro, self.error13, self.error48, self.error49):
-            content_layout.addWidget(label)
+        self.error49_limit = _GuideText()
+        for key in ("intro", "intro_scope", "intro_no_io", "error13", "error13_limit", "error48", "error48_limit", "error49", "error49_limit"):
+            content_layout.addWidget(getattr(self, key))
 
         self.family_label = _GuideText()
         self.family = self._selector()
@@ -168,11 +173,16 @@ class _GuideDialog(QDialog):
             content_layout.addWidget(label)
 
         self.dynamic = _GuideText()
+        self.dynamic_limit = _GuideText()
         self.interpretation = _GuideText()
+        self.interpretation_limit = _GuideText()
         self.failure = _GuideText()
+        self.failure_consult = _GuideText()
         self.caution = _GuideText()
-        for label in (self.dynamic, self.interpretation, self.failure, self.caution):
-            content_layout.addWidget(label)
+        self.caution_limit = _GuideText()
+        self.caution_protect = _GuideText()
+        for key in ("dynamic", "dynamic_limit", "interpretation", "interpretation_limit", "failure", "failure_consult", "caution", "caution_limit", "caution_protect"):
+            content_layout.addWidget(getattr(self, key))
         content_layout.addStretch()
         self.close_button = QPushButton()
         self.close_button.setAutoDefault(False)
@@ -240,9 +250,11 @@ class _GuideDialog(QDialog):
     def retranslate(self) -> None:
         self.setWindowTitle(t("port_bind_guide.title"))
         self.scroll.setAccessibleName(t("port_bind_guide.title"))
-        for key in ("intro", "error13", "error48", "error49", "family_label", "protocol_label",
-                    "required", "active_label", "persistent_label", "dynamic", "interpretation",
-                    "failure", "caution"):
+        for key in ("intro", "intro_scope", "intro_no_io", "error13", "error13_limit",
+                    "error48", "error48_limit", "error49", "error49_limit", "family_label",
+                    "protocol_label", "required", "active_label", "persistent_label",
+                    "dynamic", "dynamic_limit", "interpretation", "interpretation_limit",
+                    "failure", "failure_consult", "caution", "caution_limit", "caution_protect"):
             getattr(self, key).setText(t("port_bind_guide." + key))
         self.family.setAccessibleName(t("port_bind_guide.family_label"))
         self.protocol.setAccessibleName(t("port_bind_guide.protocol_label"))

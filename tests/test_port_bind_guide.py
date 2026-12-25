@@ -218,7 +218,7 @@ def _natural_height(label):
         ref.deleteLater()
 
 
-def _fit_reach(app, scroll, control, label=False):
+def _fit_reach(app, scroll, control, label=False, semantic=()):
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
     previous = None
@@ -226,14 +226,29 @@ def _fit_reach(app, scroll, control, label=False):
         app.processEvents(); QTest.qWait(3)
         viewport = scroll.viewport()
         w, h = control.width(), control.height()
-        assert 0 < w <= viewport.width() and 0 < h <= viewport.height()
+        try:
+            natural = _natural_height(control) if label and w > 0 else 0
+            measured = control.heightForWidth(w) if label and w > 0 else 0
+        except AssertionError as exc:
+            raise AssertionError(("bind reference HFW measurement", semantic,
+                                  "actual", (w,h), "viewport",
+                                  (viewport.width(),viewport.height()), "minimum", control.minimumHeight())) from exc
+        assert 0 < w <= viewport.width() and 0 < h <= viewport.height(), (
+            "bind reference control size", semantic, "actual", (w, h),
+            "viewport", (viewport.width(), viewport.height()), "natural HFW", natural,
+            "own HFW", measured, "minimum", control.minimumHeight())
         center = control.mapTo(scroll.widget(), QPoint(w//2, h//2))
         scroll.ensureVisible(center.x(), center.y(), (w+1)//2, (h+1)//2)
         app.processEvents(); QTest.qWait(3)
         top = control.mapTo(viewport, QPoint(0, 0))
         bottom = control.mapTo(viewport, QPoint(control.width()-1, control.height()-1))
-        natural = _natural_height(control) if label else 0
-        measured = control.heightForWidth(control.width()) if label else 0
+        try:
+            natural = _natural_height(control) if label else 0
+            measured = control.heightForWidth(control.width()) if label else 0
+        except AssertionError as exc:
+            raise AssertionError(("bind reference HFW measurement after scroll", semantic,
+                                  "actual", (control.width(),control.height()), "viewport",
+                                  (viewport.width(),viewport.height()), "minimum", control.minimumHeight())) from exc
         sample = (w, h, natural, measured, control.minimumHeight(),
                   top.x(), top.y(), bottom.x(), bottom.y(), viewport.width(), viewport.height())
         valid = (control.isVisible() and viewport.rect().contains(top) and viewport.rect().contains(bottom)
@@ -243,7 +258,8 @@ def _fit_reach(app, scroll, control, label=False):
                 assert control.wordWrap() and control.textFormat() == Qt.TextFormat.PlainText
             return sample
         previous = sample if valid else None
-    raise AssertionError(("bind reference geometry", control.objectName(), sample))
+    raise AssertionError(("bind reference geometry", semantic,
+                          "actual w/h, natural HFW, own HFW, minimum, corners, viewport", sample))
 
 
 def _apply_large(controls):
@@ -288,12 +304,19 @@ def test_actual_main_bilingual_natural_overflow_and_dialog_geometry(tmp_path, mo
             assert dialog is app.activeModalWidget()
             dialog.resize(420,300); app.processEvents()
             assert dialog.size() == QSize(420,300)
-            labels = (dialog.intro, dialog.error13, dialog.error48, dialog.error49,
-                      dialog.family_label, dialog.protocol_label, dialog.required,
-                      dialog.active_label, dialog.active_command, dialog.persistent_label,
-                      dialog.persistent_command, dialog.dynamic, dialog.interpretation,
-                      dialog.failure, dialog.caution)
+            label_keys = (
+                "intro", "intro_scope", "intro_no_io", "error13", "error13_limit",
+                "error48", "error48_limit", "error49", "error49_limit",
+                "family_label", "protocol_label", "required", "active_label", "active_command",
+                "persistent_label", "persistent_command", "dynamic", "dynamic_limit",
+                "interpretation", "interpretation_limit", "failure", "failure_consult",
+                "caution", "caution_limit", "caution_protect",
+            )
+            labels = tuple(getattr(dialog, key) for key in label_keys)
             all_controls = (*labels, dialog.family, dialog.protocol, dialog.close_button)
+            for key, label in zip(label_keys, labels):
+                if key not in ("active_command", "persistent_command"):
+                    assert label.text() == i18n.t("port_bind_guide." + key)
             styles, heights = None, None
             try:
                 if large:
@@ -301,30 +324,35 @@ def test_actual_main_bilingual_natural_overflow_and_dialog_geometry(tmp_path, mo
                     app.processEvents()
                     assert all(QFontMetrics(c.font()).height() > h for c, h in zip(all_controls, heights))
                 _empty(dialog)
-                for control in (dialog.intro, dialog.error13, dialog.error48, dialog.error49,
-                                dialog.family_label, dialog.family, dialog.protocol_label,
-                                dialog.protocol, dialog.required, dialog.dynamic, dialog.interpretation,
-                                dialog.failure, dialog.caution):
-                    _fit_reach(app, dialog.scroll, control, isinstance(control, QLabel))
+                for key in ("intro", "intro_scope", "intro_no_io", "error13", "error13_limit",
+                            "error48", "error48_limit", "error49", "error49_limit",
+                            "family_label", "family", "protocol_label", "protocol", "required",
+                            "dynamic", "dynamic_limit", "interpretation", "interpretation_limit",
+                            "failure", "failure_consult", "caution", "caution_limit", "caution_protect"):
+                    control = getattr(dialog, key)
+                    _fit_reach(app, dialog.scroll, control, isinstance(control, QLabel),
+                               (lang, large, "dialog", key, "unset"))
                 for family_i, family in ((1,"ipv4"),(2,"ipv6")):
                     for protocol_i, protocol in ((1,"tcp"),(2,"udp")):
                         dialog.family.setCurrentIndex(family_i); dialog.protocol.setCurrentIndex(protocol_i)
                         app.processEvents(); _selected(dialog, family, protocol)
-                        for control in (dialog.active_label, dialog.active_command, dialog.persistent_label,
-                                        dialog.persistent_command):
-                            _fit_reach(app, dialog.scroll, control, True)
+                        for key in ("active_label", "active_command", "persistent_label", "persistent_command"):
+                            _fit_reach(app, dialog.scroll, getattr(dialog, key), True,
+                                       (lang, large, "dialog", key, family, protocol))
                 assert dialog.scroll.verticalScrollBar().maximum() > 0
                 assert dialog.scroll.horizontalScrollBar().maximum() == 0
                 close = dialog.close_button
                 assert close.isVisible() and dialog.rect().contains(close.mapTo(dialog, QPoint(0,0)))
                 assert dialog.rect().contains(close.mapTo(dialog, QPoint(close.width()-1,close.height()-1)))
                 dialog.protocol.setCurrentIndex(0); _empty(dialog)
-                _fit_reach(app, dialog.scroll, dialog.required, True)
+                _fit_reach(app, dialog.scroll, dialog.required, True,
+                           (lang, large, "dialog", "required", "cleared"))
             finally:
                 if styles is not None:
                     _restore_styles(all_controls, styles); app.processEvents()
                     assert all(QFontMetrics(c.font()).height() == h for c, h in zip(all_controls, heights))
-                    _fit_reach(app, dialog.scroll, dialog.required, True)
+                    _fit_reach(app, dialog.scroll, dialog.required, True,
+                               (lang, large, "dialog", "required", "font restored"))
             seen.append((lang,large))
             dialog.close_button.click(); assert not dialog.isVisible()
         except BaseException as exc:
@@ -344,7 +372,8 @@ def test_actual_main_bilingual_natural_overflow_and_dialog_geometry(tmp_path, mo
                         assert all(QFontMetrics(c.font()).height() > h for c,h in zip(controls,heights))
                     window.resize(1440,900); app.processEvents()
                     assert window.size() == QSize(1440,900)
-                    _fit_reach(app,scroll,panel.hint,True); _fit_reach(app,scroll,panel.btn_guide)
+                    _fit_reach(app,scroll,panel.hint,True,(lang,large,"main","hint","wide"))
+                    _fit_reach(app,scroll,panel.btn_guide,False,(lang,large,"main","button","wide"))
                     window.resize(1080,700); app.processEvents()
                     assert window.size() == QSize(1080,700)
                     prior = scroll.widget().minimumWidth()
@@ -355,12 +384,14 @@ def test_actual_main_bilingual_natural_overflow_and_dialog_geometry(tmp_path, mo
                             assert scroll.widget().width() > scroll.viewport().width()
                         else:
                             assert scroll.widget().minimumWidth() == prior
-                        _fit_reach(app,scroll,panel.hint,True); _fit_reach(app,scroll,panel.btn_guide)
+                        mode = "overflow" if overflow else "natural"
+                        _fit_reach(app,scroll,panel.hint,True,(lang,large,"main","hint",mode))
+                        _fit_reach(app,scroll,panel.btn_guide,False,(lang,large,"main","button",mode))
                         full = panel.hint.text()
                         panel.hint.setText("Short")
-                        shorter = _fit_reach(app,scroll,panel.hint,True)
+                        shorter = _fit_reach(app,scroll,panel.hint,True,(lang,large,"main","hint",mode,"short"))
                         panel.hint.setText(full)
-                        restored = _fit_reach(app,scroll,panel.hint,True)
+                        restored = _fit_reach(app,scroll,panel.hint,True,(lang,large,"main","hint",mode,"restored"))
                         assert panel.hint.text() == full == i18n.t("port_bind_guide.hint")
                         if shorter[2] < restored[2]:
                             assert shorter[1] < restored[1] and shorter[4] < restored[4]
@@ -375,7 +406,7 @@ def test_actual_main_bilingual_natural_overflow_and_dialog_geometry(tmp_path, mo
                     if styles is not None:
                         _restore_styles(controls,styles); app.processEvents()
                         assert all(QFontMetrics(c.font()).height() == h for c,h in zip(controls,heights))
-                        _fit_reach(app,scroll,panel.hint,True)
+                        _fit_reach(app,scroll,panel.hint,True,(lang,large,"main","hint","font restored"))
         assert shrink_languages == {"zh","en"}
         assert seen == [("zh",False),("zh",True),("en",False),("en",True)]
         assert not window._runner.busy and not window._pending_kind
