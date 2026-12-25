@@ -10,11 +10,12 @@
 """
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QTextOption
 from PySide6.QtWidgets import (
-    QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget,
+    QDialog, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget, QWidgetItem,
 )
+from shiboken6 import delete as _delete_layout_item, isValid as _valid_layout_item
 
 from core.i18n import t
 from core.destination_lookup import LookupResult
@@ -55,6 +56,128 @@ from app.ui.pages.ip_interface_route_preferences import RoutePreferencePanel
 from app.ui.pages.dns_registration_config import DnsRegistrationPanel
 from app.ui.pages.port_bind_guide import PortBindGuidePanel
 from app.ui.pages.wifi_manual_guide import WifiManualGuideButton
+
+
+def _dispose_button_items(items, delete_item=_delete_layout_item, valid_item=_valid_layout_item) -> None:
+    # QLayout owns the transferred items, not their QWidget instances.
+    # Drain just the Python list; this can run after the layout's native
+    # object is invalid, so do not call any QObject or widget methods here.
+    while items:
+        item = items.pop()
+        if valid_item(item):
+            delete_item(item)
+
+
+class _ResponsiveButtonRow(QLayout):
+    """A small button-only row that stacks at its real content width.
+
+    Keep the widgets and their focus/signal identities unchanged. Qt owns
+    their layout items; no visibility, font, or parent changes are needed.
+    """
+
+    def __init__(self, spacing: int) -> None:
+        super().__init__()
+        self._items = []
+        # A plain QWidgetItem has a non-owning widget pointer and no widget
+        # cache cleanup in its destructor (Qt 6.12). The destroyed callback
+        # retains only the item list, never the layout or its buttons.
+        self.destroyed.connect(lambda _object=None, items=self._items: _dispose_button_items(items))
+        self.setContentsMargins(0, 0, 0, 0)
+        self.setSpacing(spacing)
+
+    def __del__(self, dispose=_dispose_button_items):
+        # Fallback for Python-owned/uninstalled layouts; idempotent with
+        # the native destroyed signal and safe on an invalid layout wrapper.
+        dispose(getattr(self, "_items", []))
+
+    def addWidget(self, widget) -> None:  # noqa: N802
+        self.addChildWidget(widget)
+        self.addItem(QWidgetItem(widget))
+
+    def addItem(self, item) -> None:  # noqa: N802
+        self._items.append(item)
+        self.invalidate()
+
+    def count(self) -> int:
+        return len(self._items)
+
+    def itemAt(self, index):  # noqa: N802
+        return self._items[index] if 0 <= index < self.count() else None
+
+    def takeAt(self, index):  # noqa: N802
+        if 0 <= index < self.count():
+            # Qt/caller now owns this item; parent/children are untouched.
+            item = self._items.pop(index)
+            if _valid_layout_item(self):
+                self.invalidate()
+            return item
+        return None
+
+    def expandingDirections(self):  # noqa: N802
+        return Qt.Orientation.Horizontal
+
+    def hasHeightForWidth(self) -> bool:  # noqa: N802
+        return True
+
+    def _natural(self):
+        # Recompute after text/style/font/size-policy changes, rather than
+        # keeping measurements from a previous locale or geometry.
+        return [(item, item.minimumSize().expandedTo(item.sizeHint()))
+                for item in self._items if not item.isEmpty()]
+
+    def minimumSize(self) -> QSize:  # noqa: N802
+        natural = self._natural()
+        m = self.contentsMargins()
+        return QSize(max((s.width() for _, s in natural), default=0) + m.left() + m.right(),
+                     max((s.height() for _, s in natural), default=0) + m.top() + m.bottom())
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        natural = self._natural()
+        m = self.contentsMargins()
+        width = sum(s.width() for _, s in natural) + max(0, len(natural) - 1) * self.spacing()
+        return QSize(width + m.left() + m.right(),
+                     max((s.height() for _, s in natural), default=0) + m.top() + m.bottom())
+
+    def _placement(self, width: int):
+        natural = self._natural()
+        m = self.contentsMargins()
+        available = max(0, width - m.left() - m.right())
+        gap = self.spacing()
+        if not natural:
+            return [], m.top() + m.bottom()
+        required = sum(s.width() for _, s in natural) + (len(natural) - 1) * gap
+        placements = []
+        if available >= required:
+            # Preserve equal distribution of surplus in the horizontal row.
+            extra, remainder = divmod(available - required, len(natural))
+            height = max(s.height() for _, s in natural)
+            x = m.left()
+            for index, (item, size) in enumerate(natural):
+                item_width = size.width() + extra + int(index < remainder)
+                y = m.top() + (height - size.height()) // 2
+                placements.append((item, QRect(x, y, item_width, size.height())))
+                x += item_width + gap
+        else:
+            height = sum(s.height() for _, s in natural) + (len(natural) - 1) * gap
+            y = m.top()
+            for item, size in natural:
+                # The declared minimum width normally prevents a narrower
+                # assignment. Do not squeeze a button below its natural size.
+                placements.append((item, QRect(m.left(), y, max(available, size.width()), size.height())))
+                y += size.height() + gap
+        return placements, height + m.top() + m.bottom()
+
+    def heightForWidth(self, width: int) -> int:  # noqa: N802
+        return self._placement(width)[1]
+
+    def minimumHeightForWidth(self, width: int) -> int:  # noqa: N802
+        return self.heightForWidth(width)
+
+    def setGeometry(self, rect: QRect) -> None:  # noqa: N802
+        super().setGeometry(rect)
+        placements, _ = self._placement(rect.width())
+        for item, target in placements:
+            item.setGeometry(target.translated(rect.topLeft()))
 
 
 class _SmbHintLabel(QLabel):
@@ -383,8 +506,7 @@ class ScenarioPage(QWidget):
         self.jump_hint.setWordWrap(True)
         self.jump_hint.setTextFormat(Qt.TextFormat.PlainText)
         jump_layout.addWidget(self.jump_hint)
-        jump_row = QHBoxLayout()
-        jump_row.setSpacing(6)
+        jump_row = _ResponsiveButtonRow(6)
         self.btn_jump_proxy = QPushButton("")
         self.btn_jump_lan = QPushButton("")
         self.btn_jump_dns = QPushButton("")
@@ -392,7 +514,7 @@ class ScenarioPage(QWidget):
             button.setObjectName("Ghost")
             button.setAutoDefault(False)
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            jump_row.addWidget(button, 1)
+            jump_row.addWidget(button)
         self.btn_jump_proxy.clicked.connect(
             lambda: self._jump_to(self.btn_jump_proxy, self.proxy_env_hint, self.btn_proxy_env))
         self.btn_jump_lan.clicked.connect(
@@ -530,7 +652,7 @@ class ScenarioPage(QWidget):
         self.adapter_counter_hint = QLabel("")
         self.adapter_counter_hint.setWordWrap(True)
         observation.body.addWidget(self.adapter_counter_hint)
-        counter_buttons = QHBoxLayout()
+        counter_buttons = _ResponsiveButtonRow(12)
         self.btn_adapter_counter = QPushButton("")
         self.btn_adapter_counter.setObjectName("Ghost")
         self.btn_adapter_counter.setAutoDefault(False)
