@@ -47,6 +47,7 @@ from core.wired_link_rates import WiredSnapshot, WiredReadResult, read_owned_wir
 from core.adapter_power_config import PowerSnapshot, PowerReadResult, read_owned_power_config, valid_result as valid_power_snapshot
 from core.ipv6_default_neighbor import NeighborSnapshot, NeighborReadResult, read_owned_default_neighbor, valid_result as valid_neighbor_snapshot
 from core.dns_client_service import DnsClientServiceSnapshot, DnsClientServiceReadResult, read_owned_dns_client_service, valid_result as valid_dns_client_snapshot
+from core.mtu_store_observation import MtuStoreSnapshot, MtuStoreReadResult, read_owned_mtu_store, valid_result as valid_mtu_store_snapshot
 from core.tcpip_conflict_history import ConflictSnapshot, ConflictReadResult, read_owned_conflict_history, valid_result as valid_conflict_snapshot
 from core.proxy_autodetect import WpadSnapshot, WpadReadResult, read_owned_wpad_config, valid_result as valid_wpad_snapshot
 from core.connection_cost import CostSnapshot, CostReadResult, read_owned_connection_cost, valid_result as valid_cost_snapshot
@@ -143,6 +144,7 @@ class MainWindow(QMainWindow):
         self._power_owner: object | None = None
         self._neighbor_owner: object | None = None
         self._dns_client_owner: object | None = None
+        self._mtu_store_owner: object | None = None
         self._conflict_owner: object | None = None
         self._wpad_owner: object | None = None
         self._cost_owner: object | None = None
@@ -409,6 +411,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.default_neighbor_stop_requested.connect(self._on_default_neighbor_stop_requested)
         self.scenario_page.dns_client_service_requested.connect(self._on_dns_client_service_requested)
         self.scenario_page.dns_client_service_stop_requested.connect(self._on_dns_client_service_stop_requested)
+        self.scenario_page.mtu_store_requested.connect(self._on_mtu_store_requested)
+        self.scenario_page.mtu_store_stop_requested.connect(self._on_mtu_store_stop_requested)
         self.scenario_page.conflict_history_requested.connect(self._on_conflict_history_requested)
         self.scenario_page.conflict_history_stop_requested.connect(self._on_conflict_history_stop_requested)
         self.scenario_page.wpad_config_requested.connect(self._on_wpad_config_requested)
@@ -1207,6 +1211,50 @@ class MainWindow(QMainWindow):
             result = None
         self.scenario_page.finish_dns_client_service(owner, result)
 
+    def _on_mtu_store_requested(self) -> None:
+        runner, page = self._runner, self.scenario_page
+        pending, prior_owner = self._pending_kind, self._mtu_store_owner
+        if self._closing or runner.busy or pending or prior_owner is not None:
+            self.toast.show_message(t("mtu_store.busy"))
+            return
+        owner = object()
+        if not page.begin_mtu_store(owner):
+            return
+        # Rendering can reject a modal and synchronously reenter another
+        # admission or close callback. Do not overwrite the new task owner.
+        if (self._closing or self._runner is not runner or self.scenario_page is not page
+                or runner.busy or self._pending_kind != pending or self._mtu_store_owner is not prior_owner
+                or page._mtu_store_owner is not owner):
+            if page._mtu_store_owner is owner:
+                page.finish_mtu_store(owner, None)
+            return
+        self._mtu_store_owner = owner
+        self._pending_kind = "mtu_store"
+        if not runner.run(read_owned_mtu_store, owner=owner):
+            if self._mtu_store_owner is owner and self._pending_kind == "mtu_store":
+                self._pending_kind = ""
+                self._finish_mtu_store(None, failed=True)
+
+    def _on_mtu_store_stop_requested(self) -> None:
+        if self._pending_kind == "mtu_store" and self._runner.cancel():
+            self.scenario_page.stop_mtu_store(self._mtu_store_owner)
+
+    def _finish_mtu_store(self, value, *, failed: bool = False) -> None:
+        owner, self._mtu_store_owner = self._mtu_store_owner, None
+        if owner is None:
+            return
+        if self._closing:
+            result = None
+        elif type(value) is MtuStoreReadResult and value.owner is owner and valid_mtu_store_snapshot(value.snapshot):
+            result = value.snapshot
+        elif failed:
+            result = MtuStoreSnapshot()
+        elif value is not None:
+            result = MtuStoreSnapshot("malformed")
+        else:
+            result = None
+        self.scenario_page.finish_mtu_store(owner, result)
+
     def _on_conflict_history_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("conflict_history.busy"))
@@ -1811,6 +1859,9 @@ class MainWindow(QMainWindow):
         if kind == "dns_client_service":
             self._finish_dns_client_service(value)
             return
+        if kind == "mtu_store":
+            self._finish_mtu_store(value)
+            return
         if kind == "conflict_history":
             self._finish_conflict_history(value)
             return
@@ -1988,6 +2039,8 @@ class MainWindow(QMainWindow):
             self._finish_default_neighbor(None)
         if kind == "dns_client_service":
             self._finish_dns_client_service(None)
+        if kind == "mtu_store":
+            self._finish_mtu_store(None)
         if kind == "conflict_history":
             self._finish_conflict_history(None)
         if kind == "wpad_config":
@@ -2070,6 +2123,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "dns_client_service":
             self._finish_dns_client_service(None, failed=True)
+            return
+        if kind == "mtu_store":
+            self._finish_mtu_store(None, failed=True)
             return
         if kind == "conflict_history":
             self._finish_conflict_history(None, failed=True)

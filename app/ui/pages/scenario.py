@@ -41,6 +41,7 @@ from core.wired_link_rates import WiredSnapshot, valid_result as valid_wired_sna
 from core.adapter_power_config import PowerSnapshot, valid_result as valid_power_snapshot, display_lines as power_lines, status_key as power_status_key
 from core.ipv6_default_neighbor import NeighborSnapshot, valid_result as valid_neighbor_snapshot, display_lines as neighbor_lines, status_key as neighbor_status_key
 from core.dns_client_service import DnsClientServiceSnapshot, valid_result as valid_dns_client_snapshot, display_lines as dns_client_lines, status_key as dns_client_status_key
+from core.mtu_store_observation import MtuStoreSnapshot, valid_result as valid_mtu_store_snapshot, display_lines as mtu_store_lines, status_key as mtu_store_status_key
 from core.tcpip_conflict_history import ConflictSnapshot, valid_result as valid_conflict_snapshot, display_lines as conflict_lines, status_key as conflict_status_key
 from core.proxy_autodetect import WpadSnapshot, valid_result as valid_wpad_snapshot, display_lines as wpad_lines, status_key as wpad_status_key
 from core.connection_cost import CostSnapshot, valid_result as valid_cost_snapshot, display_lines as cost_lines, status_key as cost_status_key
@@ -254,6 +255,8 @@ class ScenarioPage(QWidget):
     default_neighbor_stop_requested = Signal()
     dns_client_service_requested = Signal()
     dns_client_service_stop_requested = Signal()
+    mtu_store_requested = Signal()
+    mtu_store_stop_requested = Signal()
     conflict_history_requested = Signal()
     conflict_history_stop_requested = Signal()
     wpad_config_requested = Signal()
@@ -340,6 +343,10 @@ class ScenarioPage(QWidget):
         self._dns_client_owner = None
         self._dns_client_state = "idle"
         self._dns_client_dialog: QDialog | None = None
+        self._mtu_store = None
+        self._mtu_store_owner = None
+        self._mtu_store_state = "idle"
+        self._mtu_store_dialog: QDialog | None = None
         self._conflict_history = None
         self._conflict_owner = None
         self._conflict_state = "idle"
@@ -883,6 +890,27 @@ class ScenarioPage(QWidget):
         lay.addWidget(neighbor, 0, Qt.AlignmentFlag.AlignLeft)
         self._fit_bounded_panels()
 
+        mtu_store = Panel()
+        self.mtu_store_hint = _WlanHistoryResultLabel()
+        mtu_store.body.addWidget(self.mtu_store_hint)
+        self.btn_mtu_store = QPushButton("")
+        self.btn_mtu_store_stop = QPushButton("")
+        self.btn_mtu_store_details = QPushButton("")
+        self.btn_mtu_store_clear = QPushButton("")
+        for button in (self.btn_mtu_store, self.btn_mtu_store_stop, self.btn_mtu_store_details, self.btn_mtu_store_clear):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            mtu_store.body.addWidget(button)
+        self.btn_mtu_store.clicked.connect(self.mtu_store_requested.emit)
+        self.btn_mtu_store_stop.clicked.connect(self.mtu_store_stop_requested.emit)
+        self.btn_mtu_store_details.clicked.connect(self._view_mtu_store)
+        self.btn_mtu_store_clear.clicked.connect(self.clear_mtu_store)
+        self.mtu_store_status = _WlanHistoryResultLabel()
+        mtu_store.body.addWidget(self.mtu_store_status)
+        self._mtu_store_panel = mtu_store
+        lay.addWidget(mtu_store, 0, Qt.AlignmentFlag.AlignLeft)
+        self._fit_bounded_panels()
+
         wired = Panel()
         self.wired_rates_hint = QLabel("")
         self.wired_rates_hint.setWordWrap(True)
@@ -1345,6 +1373,8 @@ class ScenarioPage(QWidget):
             self._neighbor_panel.setMaximumWidth(width)
         if hasattr(self, "_dns_client_panel"):
             self._dns_client_panel.setMaximumWidth(width)
+        if hasattr(self, "_mtu_store_panel"):
+            self._mtu_store_panel.setMaximumWidth(width)
         if hasattr(self, "_conflict_panel"):
             self._conflict_panel.setMaximumWidth(width)
         if hasattr(self, "_wpad_panel"):
@@ -2193,6 +2223,82 @@ class ScenarioPage(QWidget):
         self.dns_client_service_status.setText(text)
         self.dns_client_service_status.setVisible(bool(text))
 
+    def begin_mtu_store(self, owner: object) -> bool:
+        if owner is None or self._mtu_store_owner is not None:
+            return False
+        self._mtu_store_owner = owner
+        self._mtu_store = None
+        self._mtu_store_state = "reading"
+        self._render_mtu_store()
+        return True
+
+    def stop_mtu_store(self, owner: object) -> None:
+        if owner is self._mtu_store_owner and owner is not None:
+            self._mtu_store_state = "stopping"
+            self._render_mtu_store()
+
+    def finish_mtu_store(self, owner: object, result: MtuStoreSnapshot | None) -> None:
+        if owner is not self._mtu_store_owner or owner is None:
+            return
+        self._mtu_store_owner = None
+        if self._mtu_store_state == "stopping" or result is None:
+            self._mtu_store = None
+            self._mtu_store_state = "cancelled"
+        else:
+            self._mtu_store = result if valid_mtu_store_snapshot(result) else MtuStoreSnapshot("malformed")
+            self._mtu_store_state = "result"
+        self._render_mtu_store()
+
+    def clear_mtu_store(self) -> None:
+        if self._mtu_store_owner is not None:
+            return
+        self._mtu_store = None
+        self._mtu_store_state = "idle"
+        self._render_mtu_store()
+
+    def _view_mtu_store(self) -> None:
+        if self._mtu_store_dialog is not None or self._mtu_store_owner is not None or self._mtu_store is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("mtu_store.details"))
+        layout = QVBoxLayout(dialog)
+        details = QPlainTextEdit()
+        details.setReadOnly(True)
+        details.setTabChangesFocus(True)
+        details.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        details.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        details.setAccessibleName(t("mtu_store.details"))
+        details.setPlainText("\n".join(mtu_store_lines(self._mtu_store)))
+        layout.addWidget(details, 1)
+        close = QPushButton(t("btn.close"))
+        close.setAutoDefault(False)
+        close.clicked.connect(dialog.reject)
+        layout.addWidget(close)
+        dialog.resize(570, 400)
+        self._mtu_store_dialog = dialog
+        try:
+            dialog.exec()
+        finally:
+            if self._mtu_store_dialog is dialog:
+                self._mtu_store_dialog = None
+            dialog.deleteLater()
+
+    def _render_mtu_store(self) -> None:
+        if self._mtu_store_dialog is not None:
+            self._mtu_store_dialog.reject()
+        self._fit_bounded_panels()
+        busy = self._mtu_store_owner is not None
+        self.btn_mtu_store.setEnabled(not busy)
+        self.btn_mtu_store_stop.setEnabled(self._mtu_store_state == "reading")
+        self.btn_mtu_store_details.setEnabled(not busy and self._mtu_store is not None)
+        self.btn_mtu_store_clear.setEnabled(not busy and self._mtu_store_state != "idle")
+        key = self._mtu_store_state
+        if key == "result":
+            key = mtu_store_status_key(self._mtu_store)
+        text = "" if key == "idle" else t("mtu_store." + key)
+        self.mtu_store_status.setText(text)
+        self.mtu_store_status.setVisible(bool(text))
+
     def begin_conflict_history(self, owner: object) -> bool:
         if owner is None or self._conflict_owner is not None:
             return False
@@ -2618,6 +2724,12 @@ class ScenarioPage(QWidget):
         self.btn_dns_client_details.setText(t("dns_client_service.details"))
         self.btn_dns_client_clear.setText(t("dns_client_service.clear"))
         self._render_dns_client_service()
+        self.mtu_store_hint.setText(t("mtu_store.hint"))
+        self.btn_mtu_store.setText(t("mtu_store.read"))
+        self.btn_mtu_store_stop.setText(t("mtu_store.stop"))
+        self.btn_mtu_store_details.setText(t("mtu_store.details"))
+        self.btn_mtu_store_clear.setText(t("mtu_store.clear"))
+        self._render_mtu_store()
         self.conflict_history_hint.setText(t("conflict_history.hint"))
         self.btn_conflict_history.setText(t("conflict_history.read"))
         self.btn_conflict_stop.setText(t("conflict_history.stop"))
