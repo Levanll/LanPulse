@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.53-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.53-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.54-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.54-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -106,6 +106,7 @@ Click **Restart as administrator** in the bottom-left, accept the UAC prompt, op
 **14 checks · 7 scenarios · 9 root-cause rules · 15 registered actions (persistent MTU writes and both full stack resets paused, including automatic restoration)**
 
 - **Symptom-first entry**: pick “slow internet”, not “check DNS” — only relevant checks run
+- **Diagnostic display filters**: view results by status, with matched and total counts; filtering does not change reports, scoring or repair suggestions.
 - **Root cause analysis**: collapses several anomalies into 1-3 findings with confidence, evidence chain, and what was already ruled out
 - **Three deep checks**: layered web timing (which stage stalls), DNS tampering comparison, latency under load
 - **Backup and review**: supported repairs are backed up first; restoration can be attempted for supported settings, but not every change is reversible
