@@ -1,0 +1,28 @@
+# QA branch only: no product integration, main CI, PR trigger or release.
+name: WLAN radio SDK ABI compile-only QA
+
+on:
+  push:
+    branches: [qa/wlan-radio-sdk-abi-20261226]
+    paths:
+      - .github/workflows/wlan-radio-sdk-abi-qa.yml
+      - tools/qa_wlan_radio_abi.cpp
+      - tools/qa_wlan_radio_abi.ps1
+
+permissions:
+  contents: read
+
+jobs:
+  compile-only:
+    name: Pinned x64 SDK ABI static assertions (compile only)
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact pushed QA commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify official installed SDK and compile unlinked static assertions
+        shell: pwsh
+        run: .\tools\qa_wlan_radio_abi.ps1
