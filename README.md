@@ -45,8 +45,8 @@ LanPulse 是一款 Windows 上的网络诊断与修复工具：打开就自动�
 
 | 产物 | 适用 |
 |---|---|
-| `LanPulse-1.7.55-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
-| `LanPulse-1.7.55-win64-portable.zip` | 绿色版，解压即用，无需安装 |
+| `LanPulse-1.7.56-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
+| `LanPulse-1.7.56-win64-portable.zip` | 绿色版，解压即用，无需安装 |
 
 安装或解压前，从**同一版本的官方 Release** 下载 `SHA256SUMS.txt`。在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath ".\文件名"`（把文件名替换为实际下载的 EXE 或 ZIP 名称），对照校验文件中同名条目。校验缺失或不匹配就不要使用。
 
@@ -195,6 +195,8 @@ DHCP 续租后仅在原网卡唯一确认、原首个规范非链路本地单播
 遇到 IP 冲突、DHCP/APIPA 或单地址族异常时，可主动查看 Windows 报告的 IPv4/IPv6 当前单播地址状态计数及 Duplicate 记录接口索引。仅观察默认网络隔离区 ActiveStore，可能包含虚拟或环回接口；零记录或 Preferred 不代表无冲突或联网成功，不显示实际 IP 或设备名称、不自动禁用 DAD 或修复。参考[微软 Get-NetIPAddress](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netipaddress)。
 
 网卡与 IP 检测同时展示当前所选首个 IPv4 地址的 Windows 状态事实；仅在地址与接口索引严格匹配时采用报告状态。已知非 Preferred 不再仅依据地址格式显示正向判断，不改变主网卡选择、评分或修复建议。此状态不证明实际出站地址或网络可达。
+
+IP 配置检测中性区分所选首个 IPv4 的 RFC1918 私有、RFC6598 共享、其他 IPv4（仍可能为特殊用途）和未确认地址空间；不凭此推断 NAT、运营商 CGNAT、公网端点、实际路径或外部可达。新观察不评分，原健康分和修复建议不变；历史原观察和兼容 private 布尔值不重分类。
 
 ### 根因分析 · 把多个异常合成一句人话
 
