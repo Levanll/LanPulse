@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.55-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.55-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.56-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.56-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -198,6 +198,8 @@ After DHCP renewal, address-layer verification passes only if the original adapt
 For suspected IP conflicts, DHCP/APIPA or single-family problems, explicitly inspect Windows-reported active unicast IPv4/IPv6 address state counts and Duplicate interface indices. This covers returned ActiveStore records in the default network compartment, potentially including virtual or loopback interfaces. Zero records or Preferred do not establish no conflict or reachability; no IPs or device names shown, no DAD disabling or automatic repair. See [Microsoft Get-NetIPAddress](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netipaddress).
 
 Adapter and IP checks show the Windows-reported state of the first selected IPv4 address only when its record and interface index can be strictly bound. Known non-Preferred states no longer receive a positive address-format indicator alone; primary adapter selection, scoring and repair suggestions remain unchanged. This state does not establish the actual source address or network reachability.
+
+The IP configuration check neutrally distinguishes the selected first IPv4 address as RFC1918 private, RFC6598 shared, other IPv4 (which may still be special-use), or unconfirmed. This does not establish NAT, carrier-grade NAT, a public endpoint, actual traffic path or external reachability. The new observation is unscored; existing health scores and repair suggestions remain unchanged. Historical observations and the compatible private boolean are not reclassified.
 
 ### Root cause analysis · several anomalies, one plain-language finding
 
