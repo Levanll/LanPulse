@@ -46,6 +46,8 @@ from core.dns_registration_config import (DnsRegistrationReadResult, DnsRegistra
     normalize_index as normalize_dns_reg_index, read_owned_dns_registration, valid_result as valid_dns_registration)
 from core.dns_cache_observation import (DnsCacheReadResult, DnsCacheSnapshot,
     normalize_cache_entry, read_owned_dns_cache, valid_result as valid_dns_cache)
+from core.dhcp_client_service import (DhcpClientServiceReadResult, DhcpClientServiceSnapshot,
+    read_owned_dhcp_client_service, valid_result as valid_dhcp_client_service)
 from core.network_discovery_services import DiscoveryServiceSnapshot, DiscoveryReadResult, read_owned_discovery_services, valid_result as valid_discovery_services
 from core.protocol_bindings import BindingSnapshot, BindingReadResult, read_owned_bindings, valid_result as valid_binding_snapshot
 from core.ipv6_global_policy import IPv6PolicySnapshot, IPv6PolicyReadResult, read_owned_ipv6_policy, valid_result as valid_ipv6_policy
@@ -147,6 +149,7 @@ class MainWindow(QMainWindow):
         self._route_pref_owner: object | None = None
         self._dns_reg_owner: object | None = None
         self._dns_cache_owner: object | None = None
+        self._dhcp_client_service_owner: object | None = None
         self._discovery_owner: object | None = None
         self._binding_owner: object | None = None
         self._ipv6_policy_owner: object | None = None
@@ -414,6 +417,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.dns_registration.stop_requested.connect(self._on_dns_reg_stop_requested)
         self.scenario_page.dns_cache.requested.connect(self._on_dns_cache_requested)
         self.scenario_page.dns_cache.stop_requested.connect(self._on_dns_cache_stop_requested)
+        self.scenario_page.dhcp_client_service.requested.connect(self._on_dhcp_client_service_requested)
+        self.scenario_page.dhcp_client_service.stop_requested.connect(self._on_dhcp_client_service_stop_requested)
         self.scenario_page.discovery_services_requested.connect(self._on_discovery_services_requested)
         self.scenario_page.discovery_services_stop_requested.connect(self._on_discovery_services_stop_requested)
         self.scenario_page.protocol_bindings_requested.connect(self._on_protocol_bindings_requested)
@@ -1142,6 +1147,56 @@ class MainWindow(QMainWindow):
         else:
             result = None
         self.scenario_page.dns_cache.finish(owner, result, render=not self._closing)
+
+    def _on_dhcp_client_service_requested(self) -> None:
+        runner, page = self._runner, self.scenario_page
+        panel = page.dhcp_client_service
+        pending, prior_owner = self._pending_kind, self._dhcp_client_service_owner
+        if self._closing:
+            return
+        if runner.busy or pending or prior_owner is not None:
+            self.toast.show_message(t("dhcp_client_service.busy"))
+            return
+        owner = object()
+        if not panel.begin(owner):
+            return
+        # Rendering can reenter another admission. Recheck owner and task.
+        if (self._closing or self._runner is not runner or self.scenario_page is not page
+                or page.dhcp_client_service is not panel or runner.busy or self._pending_kind != pending
+                or self._dhcp_client_service_owner is not prior_owner or panel._owner is not owner
+                or not panel._valid or panel._dialog is not None):
+            if panel._owner is owner:
+                panel.finish(owner, None, render=not self._closing)
+            return
+        self._dhcp_client_service_owner = owner
+        self._pending_kind = "dhcp_client_service"
+        if not runner.run(read_owned_dhcp_client_service, owner=owner):
+            if self._dhcp_client_service_owner is owner and self._pending_kind == "dhcp_client_service":
+                self._pending_kind = ""
+                self._finish_dhcp_client_service(None, failed=True)
+
+    def _on_dhcp_client_service_stop_requested(self) -> None:
+        runner, panel, owner = self._runner, self.scenario_page.dhcp_client_service, self._dhcp_client_service_owner
+        if (not self._closing and self._pending_kind == "dhcp_client_service"
+                and owner is not None and panel._owner is owner and runner.cancel()):
+            if self._runner is runner and self._pending_kind == "dhcp_client_service" and self._dhcp_client_service_owner is owner:
+                panel.stop(owner)
+
+    def _finish_dhcp_client_service(self, value, *, failed: bool = False) -> None:
+        owner, self._dhcp_client_service_owner = self._dhcp_client_service_owner, None
+        if owner is None:
+            return
+        if self._closing:
+            result = None
+        elif type(value) is DhcpClientServiceReadResult and value.owner is owner and valid_dhcp_client_service(value.snapshot):
+            result = value.snapshot
+        elif failed:
+            result = DhcpClientServiceSnapshot()
+        elif value is not None:
+            result = DhcpClientServiceSnapshot("malformed")
+        else:
+            result = None
+        self.scenario_page.dhcp_client_service.finish(owner, result, render=not self._closing)
 
     def _on_smb_policy_requested(self) -> None:
         if self._closing or self._runner.busy:
@@ -2070,6 +2125,9 @@ class MainWindow(QMainWindow):
         if kind == "dns_cache":
             self._finish_dns_cache(value)
             return
+        if kind == "dhcp_client_service":
+            self._finish_dhcp_client_service(value)
+            return
         if kind == "smb_policy":
             self._finish_smb_policy(value)
             return
@@ -2264,6 +2322,8 @@ class MainWindow(QMainWindow):
             self._finish_dns_reg(None)
         if kind == "dns_cache":
             self._finish_dns_cache(None)
+        if kind == "dhcp_client_service":
+            self._finish_dhcp_client_service(None)
         if kind == "smb_policy":
             self._finish_smb_policy(None)
 
@@ -2355,6 +2415,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "dns_cache":
             self._finish_dns_cache(None, failed=True)
+            return
+        if kind == "dhcp_client_service":
+            self._finish_dhcp_client_service(None, failed=True)
             return
         if kind == "smb_policy":
             self._finish_smb_policy(None, failed=True)

@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2691 条双语文案 / 1277 项测试（当前 DHCP Client 服务 V3 候选核心源码静态预期，新增 4 主用例尚未通过正式 CI；公开 v1.7.69 的 DNS 缓存正式 Windows PR 与合并主分支 CI 已通过 1273 主用例、192 子测试、零跳过，两语言各 2691 键及全部门禁；未执行真实系统提供程序或网络操作）。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2728 条双语文案 / 1282 项测试（当前 DHCP Client 服务 V4 界面集成候选静态预期，正式 CI 尚未运行；V3 核心 formal Windows PR 已通过 1277 主用例、192 子测试、零跳过，各 2691 键及全部门禁，仅合成/模拟，未合并核心；未执行真实服务提供程序、系统或网络操作）。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1277 个静态主用例；当前源码预期，以实际结果为准）
+# 全量测试（1282 个静态主用例；当前源码预期，以实际结果为准）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1277 项（当前源码静态主用例数量）
+├── tests/                     1282 项（当前源码静态主用例数量）
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1277 项（当前核心候选静态数量，须正式 Windows CI 核实） |
+| 单元 | `pytest tests -q` | 1282 项（当前界面集成候选静态数量，须正式 Windows CI 核实） |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1248,4 +1248,10 @@ V1 源码独立审核未执行实际测试或远程，核心范围/固定本机�
 
 一次独立隔离诊断 run52015632029/job160827903475，实际 checkout `99de8fb0a427b9f38b3a3b40e3eadd35a63d9d01`，精确树 `140f74e0efaba92841de29ff34ce5c4933a87ddd`，唯一父 V2 head，严格原产品核心/测试和两条诊断新增路径不变见证通过，诊断-only 工作流成功。复制原 V2 detached New-Row 仅一组合成行，实际 48 条固定标记名称/顺序与预期完全一致：44 probes 38 TRUE、6 FALSE、0 ERROR。六个 FALSE 为 ROW_PSBASE_GETTYPE、SYSTEM_PSBASE_CLASS_STRING、SYSTEM_PSBASE_NS_STRING、STRING_LITERAL_PSBASE_GETTYPE、NAME_PSBASE_PROPERTY_CLR_TYPE、NAME_PSBASE_VALUE_CLR_STRING；实际 CimInstance sealed、row -is CimInstance、直接和 BaseObject/CLR type、PSBase 原始元数据/集合/属性/CimType/值访问及 PSBase.Replace 全为 TRUE，诊断反射 getter 也均 TRUE。由此定位组合 witness 失败为 PSBase.GetType() 比较得到对象视图而非真实预期 CLR 类型，非原始成员不存在；诊断仅分离 MMI，不证明真实 WMI 兼容或产品通过，没有 WMI/服务/网络查询。诊断分支不合并，不在生产使用反射。
 
-V3 窄修正：保持 V2 PSBase 的原始元数据、属性集合、CimProperty 原始 CimType/Value 和原始命名空间字符串 Replace 读取、固定精确本机命令及参数，不从适配成员取身份/字段。以实际 PowerShell -is/-isnot 区分封闭 CLR CimInstance 和 String（sealed CLR 类型，拒绝伪 ETS 名称），CimProperty 实际 CLR 可赋值类型仍严格要求；移除仅已被实际诊断证明失败的 PSBase.GetType 比较，不用反射、字符串强制转换或非标准回退。合成测试原四主用例继续保留原生 PowerShell AST、原真实类型/属性和值见证改为 -is 与实际枚举类型/值、sealed 类型见证、V2 分离 MMI 同名字段碰撞正负、伪 PSCustomObject/ETS 类型名反例和固定适配暴露标记（EXPOSED/BASE_PRECEDENCE，仅在实际暴露时宣称），生产委托始终未包含在执行 fixture。其余字段/范围/错误/隐私/无写入/无网络等原样保持，无新测试数、翻译、UI 或功能集成，正式 Windows 1277 主用例、192 子测试、各 2691 键、零跳过和全门禁待独立复核、运行；V3 尚未测试，不合并孤立核心或发布。
+V3 窄修正：保持 V2 PSBase 的原始元数据、属性集合、CimProperty 原始 CimType/Value 和原始命名空间字符串 Replace 读取、固定精确本机命令及参数，不从适配成员取身份/字段。以实际 PowerShell -is/-isnot 区分封闭 CLR CimInstance 和 String（sealed CLR 类型，拒绝伪 ETS 名称），CimProperty 实际 CLR 可赋值类型仍严格要求；移除仅已被实际诊断证明失败的 PSBase.GetType 比较，不用反射、字符串强制转换或非标准回退。合成测试原四主用例继续保留原生 PowerShell AST、原真实类型/属性和值见证改为 -is 与实际枚举类型/值、sealed 类型见证、V2 分离 MMI 同名字段碰撞正负、伪 PSCustomObject/ETS 类型名反例和固定适配暴露标记（EXPOSED/BASE_PRECEDENCE，仅在实际暴露时宣称），生产委托始终未包含在执行 fixture。其余字段/范围/错误/隐私/无写入/无网络等原样保持，无新测试数、翻译、UI 或功能集成，正式 Windows 1277 主用例、192 子测试、各 2691 键、零跳过和全门禁待独立复核、运行；V3 当时尚未测试，不合并孤立核心或发布。
+
+#365 V3 第一次 formal Windows PR 52016351197/job160830186628 成功，head `30619ca13e4cadf7b0d1f5a04cb2c7a59b70486e`，实际 checkout `1cda12080703d4a7a6ec8eb445eb90e8c6243863`，精确树 `e0663abd3e4d43de6dda8b6fa4374c1315daef96`，父提交 `060eb373445f8b7101276ab5d618133f7a42a6a2` 与 V3 head。1277 passed、281 warnings、192 subtests、零跳过，317.50 秒，各语言 2691 键及一致性、i18n、隐私、站点、字节编译全部成功。实际 PowerShell AST 与分离合成 MMI fixture 正反例、封闭 CLR 类型/原始成员/枚举值、碰撞字段和伪 ETS 类型、含有固定允许值的适配暴露标记和合成投影 PASS 标记的断言均通过；pytest -q 未单独输出 EXPOSED 或 BASE_PRECEDENCE 的实际值，不声称实际观察到普通 accessor 遮蔽。生产提供程序委托未包含在执行 fixture，未执行真实服务查询、网络或系统写入；核心仍暂不单独合并，不是可用产品入口或实际提供程序兼容性证明。
+
+V4 界面集成在上述精确 V3 head 上，仅增加固定结果的本地化显示与独立场景页“DHCP Client 服务（只读状态和配置启动模式）”面板，位于现有 DNS Client 服务面板之后；保留 V3 原始 PowerShell 投影、模块限定命令、固定范围、CLR 类型、wire、helper/错误边界和四合成主测试，既有核心读取代码从 _PROJECT_PS 起原样，仅导入 i18n 与追加状态/详情格式函数。无用户输入、无自动读取（启动、切换场景或语言均不发起），只有用户显式读取按钮；显示固定当前服务状态和配置启动模式独立报告值，零行/多行/不可用/未确认结果独立，观测部分或全部未确认与确切已知独立，不显示原始服务、账号、依赖、路径、进程、网卡、IP、租约或错误，不保存到设置、日志、报告或导出，不增加评分、修复动作或自动修复建议。固定明确“丢弃读取/Discard read”按钮（丢弃不是停止服务），等待原本地读取排空，清除、关闭及晚发结果以 owner 身份和有效性隔离；共享 runner 保留 busy/其他任务，重译/渲染同步回调、模态和 stale owner 均不重新发起或覆盖结果。不启动、停止、重启或修改任何服务或设置，不发起 DHCP 流量、释放/续租或网络探测。运行中不证明功能健康，已停止/禁用不证明故障，配置模式独立于运行状态，不读取延迟/触发启动、依赖或实际策略，不推断服务不存在（零行）、服务器、租约、地址、路由或互联网，受管理设备咨询 IT 核实预期配置。
+
+新增 37 个双语键、五个 Qt 主测试：真实 MainWindow 1080×700 双语正常/放大字体及人工溢出下原生按钮真实自然尺寸、独立自然 HFW 与完整滚动、570×460/420×300 模态详情及所有显示状态值/配置组合；实际共享 runner 显式键盘读取、禁止重复、清除和丢弃排空、旧 owner/错误 owner、关闭；模态同步 reentry 保留 DNS 缓存、DNS 注册、本机监听、报告三格式和设置审计；重译/渲染同步回调及读取开始前失效；独立 813×700 双语 1.0/1.4/1.6 倍样式字体即时无横向滚动、810×700/570×700 及新控制完整文本和滚动可达。原 #358 所有原生按钮/卡片、恢复前后门禁逐字保留，额外明确验证新增 DHCP 面板在同一 scroll surface 直系唯一、紧随现有 DNS Client 面板，其四个原生按钮顺序与同一全局自然尺寸/文本矩形/滚动门禁实际包含关系。所有提供程序和网络调用模拟或禁止；这些是离屏 Qt 合成样式/数据，不等同于实际系统 DPI、真实服务或网络验证。预计 1282 主用例、192 子测试、各 2728 键、零跳过，正式 Windows 全门禁及独立审核待完成，未修改版本/发布、未合并或部署。本地核心孤立版本不得单独合并。历史动作覆盖 8/15 非本次验证。

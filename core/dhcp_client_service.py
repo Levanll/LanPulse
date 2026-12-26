@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import json
 
 from . import platform_win as pw
+from .i18n import t
 
 _SERVICE_STATES = frozenset(("stopped", "start_pending", "stop_pending", "running",
                              "continue_pending", "pause_pending", "paused", "unknown"))
@@ -173,3 +174,30 @@ def read_owned_dhcp_client_service(*, owner: object) -> DhcpClientServiceReadRes
         return DhcpClientServiceReadResult(owner, value)
     except Exception:
         return DhcpClientServiceReadResult(owner, DhcpClientServiceSnapshot())
+
+
+def status_key(value: DhcpClientServiceSnapshot) -> str:
+    if not valid_result(value):
+        return "malformed"
+    if value.state != "observed":
+        return value.state
+    if value.service_state == value.start_mode == "unknown":
+        return "unknown"
+    if "unknown" in (value.service_state, value.start_mode):
+        return "partial"
+    return "result"
+
+
+def display_lines(value: DhcpClientServiceSnapshot) -> list[str]:
+    key = status_key(value)
+    lines = [t("dhcp_client_service." + key)]
+    if key in ("result", "partial", "unknown"):
+        lines.append(t("dhcp_client_service.status_row",
+                       state=t("dhcp_client_service.status." + value.service_state)))
+        lines.append(t("dhcp_client_service.mode_row",
+                       mode=t("dhcp_client_service.mode." + value.start_mode)))
+    lines.extend(t("dhcp_client_service." + key) for key in (
+        "scope", "state_caution", "mode_caution", "network_caution",
+        "protect", "no_io", "stop_caution",
+    ))
+    return lines
