@@ -1,0 +1,110 @@
+name: Paired scenario geometry diagnostic (isolated)
+on:
+  push:
+    branches:
+      - qa/scenario-paired-geometry-v2-20261227
+
+permissions:
+  contents: read
+
+jobs:
+  paired:
+    if: github.repository == 'Levanll/LanPulse' && github.ref == 'refs/heads/qa/scenario-paired-geometry-v2-20261227'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONIOENCODING: utf-8
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+    steps:
+      - name: Checkout isolated diagnostic source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          path: qa
+          persist-credentials: false
+      - name: Checkout exact v1.7.66 base
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 3efe1be4987dab634ef592ba86f096b3bbaa4f43
+          path: base
+          persist-credentials: false
+      - name: Checkout exact held responsive candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: 80b4653c4fd2cd75ea018064f75f2cba9aa83f7a
+          path: responsive
+          persist-credentials: false
+      - name: Checkout exact held skip-count candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a19996432a3ae3fa30021fc77f61d63c4f93db98
+          path: skip
+          persist-credentials: false
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Exact scope and checkout gates
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          @'
+          import os, subprocess, ast
+          from pathlib import Path
+          def git(path,*args):
+              return subprocess.check_output(["git","-C",path,*args])
+          refs={"qa":os.environ["GITHUB_SHA"],"base":"3efe1be4987dab634ef592ba86f096b3bbaa4f43","responsive":"80b4653c4fd2cd75ea018064f75f2cba9aa83f7a","skip":"a19996432a3ae3fa30021fc77f61d63c4f93db98"}
+          for path,ref in refs.items():
+              assert git(path,"rev-parse","HEAD").decode().strip()==ref
+              assert not git(path,"status","--porcelain")
+          assert git("qa","show","-s","--format=%P","HEAD").decode().strip()==refs["base"]
+          expected={".github/qa/scenario-paired-geometry.py",".github/workflows/qa-scenario-paired-geometry.yml"}
+          def paths(extra):
+              return set(git("qa","diff-tree","--no-commit-id","--name-only","-r",*extra,"HEAD").decode().splitlines())
+          assert paths([])==expected and paths(["--diff-filter=A"])==expected
+          for p in expected:
+              raw=git("qa","show","HEAD:"+p)
+              assert b"\r" not in raw
+              local=(Path("qa")/p).read_bytes()
+              assert local==raw or local==raw.replace(b"\n",b"\r\n")
+          ast.parse((Path("qa")/".github/qa/scenario-paired-geometry.py").read_text(encoding="utf-8"))
+          print("QA_LAN_GEOM_EXACT_SCOPE=PASS")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install exact previous Qt and pytest
+        shell: powershell
+        run: |
+          python -m pip install PySide6==6.12.1 pytest==9.2.0
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run paired standalone diagnostic without actual provider
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $root=[IO.Path]::Combine($env:RUNNER_TEMP,'lan-paired-geometry-'+[Guid]::NewGuid().ToString('N'))
+          [IO.Directory]::CreateDirectory($root) | Out-Null
+          $file=[IO.Path]::Combine($root,'widths.json')
+          try {
+              $script=Join-Path $env:GITHUB_WORKSPACE 'qa/.github/qa/scenario-paired-geometry.py'
+              $base=@(& python $script base (Join-Path $env:GITHUB_WORKSPACE 'base'))
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              $base | ForEach-Object { Write-Output $_ }
+              $maps=@($base | Where-Object { $_.StartsWith('QA_LAN_BASE_WIDTHS=') })
+              if ($maps.Count -ne 1 -or @($base | Where-Object { $_ -ceq 'QA_LAN_GEOM_ROLE=base;NO_PROVIDER=PASS' }).Count -ne 1) { throw 'base diagnostic receipt' }
+              [IO.File]::WriteAllText($file,$maps[0].Substring('QA_LAN_BASE_WIDTHS='.Length),[Text.UTF8Encoding]::new($false))
+              foreach ($role in @('responsive','skip')) {
+                  $checkout=Join-Path $env:GITHUB_WORKSPACE $role
+                  if ($role -eq 'responsive') { $lines=@(& python $script $role $checkout $file) }
+                  else { $lines=@(& python $script $role $checkout) }
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  $lines | ForEach-Object { Write-Output $_ }
+                  if (@($lines | Where-Object { $_ -ceq ('QA_LAN_GEOM_ROLE='+$role+';NO_PROVIDER=PASS') }).Count -ne 1) { throw 'candidate diagnostic receipt' }
+              }
+          } finally {
+              if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file }
+              Remove-Item -LiteralPath $root
+              if (Test-Path -LiteralPath $root) { throw 'diagnostic temp cleanup' }
+          }
+          Write-Output 'QA_LAN_GEOM_DIAGNOSTIC_ONLY=PASS;PRODUCT_ACCEPTANCE=NO'
