@@ -2265,7 +2265,7 @@ CATALOG: dict[str, str] = {
     "dns_policy.caution": "Policy presence, including an all-name entry, can be intentional and may persist after VPN disconnect. These are returned rows, not unique rules. This does not establish which policy an application used, whether a VPN left a rule behind, or why a name failed. No names or server addresses are shown or saved. No policy changes or DNS queries are made. Read again to refresh.",
     "dns_policy.next": "If work or school names fail, use the approved VPN's troubleshooting guidance or ask IT to review the effective policy. Do not infer that a policy should be removed from these counts.",
     "ip_states.hint": "IP address conflict, DHCP/APIPA or only one address family works? Check Windows' reported address states.",
-    "ip_states.button": "Check IP address states",
+    "ip_states.button": "IP address states",
     "ip_states.reading": "Reading local IP address state counts…",
     "ip_states.busy": "Wait for the current task to finish before reading address states.",
     "ip_states.unavailable": "Could not evaluate address states. No conclusion can be drawn about missing addresses or conflicts.",
