@@ -34,6 +34,7 @@ def test_quick_jumps_no_actions_preserve_results(language, monkeypatch):
         page.resize(810, 640)
         page.show()
         app.processEvents()
+        assert (page.width(), page.height()) == (810, 640)
         scroll = page._scenario_scroll
         spies = [QSignalSpy(getattr(page, name)) for name in (
             "scenario_chosen", "diagnostics_requested", "wlan_history_requested",
@@ -55,6 +56,7 @@ def test_quick_jumps_no_actions_preserve_results(language, monkeypatch):
                    (page.btn_jump_dns, page.dns_policy_hint, page.btn_dns_policy, "dns"))
         rendered = (page.proxy_env_result.text(), page.lan_route_result.text(), page.dns_policy_result.text())
         assert all(rendered)
+        assert (page.width(), page.height()) == (810, 640)
         for action in ("keyboard", "mouse"):
             for button, hint, target, key in targets:
                 assert button.isVisible() and button.isEnabled()
