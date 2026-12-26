@@ -16,12 +16,11 @@ function Read-DhcpClientString($row,[string]$field) {
     try {
         $p=$row.PSBase.CimInstanceProperties[$field]
         if ($null -eq $p -or $p -isnot [Microsoft.Management.Infrastructure.CimProperty] -or
-            -not [Microsoft.Management.Infrastructure.CimProperty].IsAssignableFrom($p.PSBase.GetType()) -or
             $p.PSBase.CimType -ne [Microsoft.Management.Infrastructure.CimType]::String) {
             return $null
         }
         $value=$p.PSBase.Value
-        if ($null -ne $value -and $value.PSBase.GetType() -eq [string]) {
+        if ($null -ne $value -and $value -is [string]) {
             return $value
         }
     } catch {}
@@ -32,18 +31,18 @@ function Project-DhcpClientService([object[]]$rows) {
     if ($rows.Count -eq 0) { return @{state='none'} }
     if ($rows.Count -ne 1) { return @{state='multiple'} }
     $row=$rows[0]
-    # Use the original CLR object view, never adapted/extended lookalikes.
-    if ($null -eq $row -or $row -isnot [Microsoft.Management.Infrastructure.CimInstance] -or
-        $row.PSBase.GetType() -ne [Microsoft.Management.Infrastructure.CimInstance]) {
+    # CimInstance and String are sealed CLR types: -is checks the real
+    # type, not ETS type names. PSBase is for raw member access, not GetType.
+    if ($null -eq $row -or $row -isnot [Microsoft.Management.Infrastructure.CimInstance]) {
         return @{state='malformed'}
     }
     $system=$row.PSBase.CimSystemProperties
     $className=$system.PSBase.ClassName
     $namespace=$system.PSBase.Namespace
     $name=Read-DhcpClientString $row 'Name'
-    if ($null -eq $className -or $className.PSBase.GetType() -ne [string] -or
-        $null -eq $namespace -or $namespace.PSBase.GetType() -ne [string] -or
-        $null -eq $name -or $name.PSBase.GetType() -ne [string] -or
+    if ($null -eq $className -or $className -isnot [string] -or
+        $null -eq $namespace -or $namespace -isnot [string] -or
+        $null -eq $name -or $name -isnot [string] -or
         $name -cnotmatch '\A[A-Za-z]{4}\z' -or
         -not [string]::Equals($className,'Win32_Service',[StringComparison]::OrdinalIgnoreCase) -or
         -not [string]::Equals($namespace.PSBase.Replace('\','/'),'root/cimv2',[StringComparison]::OrdinalIgnoreCase) -or

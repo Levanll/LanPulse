@@ -138,6 +138,9 @@ function New-Row {
  }
  $row
 }
+if(-not [Microsoft.Management.Infrastructure.CimInstance].IsSealed -or -not [string].IsSealed){
+ throw 'Expected sealed CLR types'
+}
 $known=@{'Stopped'='stopped';'Start Pending'='start_pending';'Stop Pending'='stop_pending';
          'Running'='running';'Continue Pending'='continue_pending';'Pause Pending'='pause_pending';
          'Paused'='paused';'Unknown'='unknown'}
@@ -145,14 +148,16 @@ $modes=@{'Auto'='auto';'Manual'='manual';'Disabled'='disabled'}
 foreach($state in $known.Keys){
  foreach($mode in $modes.Keys){
   $row=New-Row -Name 'DHCP' -State $state -StartMode $mode
-  if($row.PSBase.GetType() -ne [Microsoft.Management.Infrastructure.CimInstance] -or
+  if($row -isnot [Microsoft.Management.Infrastructure.CimInstance] -or
+     $row.PSBase.CimSystemProperties.PSBase.ClassName -isnot [string] -or
+     $row.PSBase.CimSystemProperties.PSBase.Namespace -isnot [string] -or
      $row.PSBase.CimSystemProperties.PSBase.ClassName -cne 'Win32_Service' -or
-     $row.PSBase.CimSystemProperties.PSBase.Namespace.Replace('\','/') -ine 'root/cimv2'){throw 'Base identity witness'}
+     $row.PSBase.CimSystemProperties.PSBase.Namespace.PSBase.Replace('\','/') -ine 'root/cimv2'){throw 'Base identity witness'}
   foreach($field in @('Name','State','StartMode')){
    $p=$row.PSBase.CimInstanceProperties[$field]
-   if($null -eq $p -or -not [Microsoft.Management.Infrastructure.CimProperty].IsAssignableFrom($p.PSBase.GetType()) -or
-      $p.PSBase.CimType.ToString() -cne 'String' -or $null -eq $p.PSBase.Value -or
-      $p.PSBase.Value.PSBase.GetType() -ne [string]){throw 'Synthetic String witness'}
+   if($null -eq $p -or $p -isnot [Microsoft.Management.Infrastructure.CimProperty] -or
+      $p.PSBase.CimType -isnot [Microsoft.Management.Infrastructure.CimType] -or $p.PSBase.CimType -ne [Microsoft.Management.Infrastructure.CimType]::String -or $null -eq $p.PSBase.Value -or
+      $p.PSBase.Value -isnot [string]){throw 'Synthetic String witness'}
   }
   $z=Project-DhcpClientService @($row)
   if($z.state -cne 'observed' -or $z.Count -ne 3 -or
@@ -169,12 +174,12 @@ foreach($field in @('State','StartMode','Name')){
    'null' {
     $row=New-Row -NullField $field
     $p=$row.PSBase.CimInstanceProperties[$field]
-    if($null -eq $p -or $p.PSBase.CimType.ToString() -cne 'String' -or $null -ne $p.PSBase.Value){throw 'Null witness'}
+    if($null -eq $p -or $p.PSBase.CimType -isnot [Microsoft.Management.Infrastructure.CimType] -or $p.PSBase.CimType -ne [Microsoft.Management.Infrastructure.CimType]::String -or $null -ne $p.PSBase.Value){throw 'Null witness'}
    }
    'wrong' {
     $row=New-Row -BadField $field
     $p=$row.PSBase.CimInstanceProperties[$field]
-    if($null -eq $p -or $p.PSBase.CimType.ToString() -cne 'UInt32' -or $p.PSBase.Value.PSBase.GetType() -ne [uint32]){throw 'Wrong type witness'}
+    if($null -eq $p -or $p.PSBase.CimType -isnot [Microsoft.Management.Infrastructure.CimType] -or $p.PSBase.CimType -ne [Microsoft.Management.Infrastructure.CimType]::UInt32 -or $p.PSBase.Value -isnot [uint32]){throw 'Wrong type witness'}
    }
   }
   $z=Project-DhcpClientService @($row)
@@ -214,7 +219,7 @@ function Add-CollisionFields($row) {
  foreach($field in @('CimInstanceProperties','CimSystemProperties','GetType')){
   [void]$row.PSBase.CimInstanceProperties.Add([Microsoft.Management.Infrastructure.CimProperty]::Create($field,'PRIVATE-SHADOW','String',$f))
   $p=$row.PSBase.CimInstanceProperties[$field]
-  if($null -eq $p -or $p.PSBase.CimType.ToString() -cne 'String' -or
+  if($null -eq $p -or $p.PSBase.CimType -isnot [Microsoft.Management.Infrastructure.CimType] -or $p.PSBase.CimType -ne [Microsoft.Management.Infrastructure.CimType]::String -or
      $p.PSBase.Value -cne 'PRIVATE-SHADOW'){throw 'Detached collision witness missing'}
  }
 }
@@ -239,7 +244,7 @@ $fake=[pscustomobject]@{
 }
 $fake.PSObject.TypeNames.Insert(0,'Microsoft.Management.Infrastructure.CimInstance')
 if($fake.PSObject.TypeNames[0] -cne 'Microsoft.Management.Infrastructure.CimInstance' -or
-   $fake.PSBase.GetType() -eq [Microsoft.Management.Infrastructure.CimInstance]){throw 'Spoof witness missing'}
+   $fake -is [Microsoft.Management.Infrastructure.CimInstance]){throw 'Spoof witness missing'}
 $z=Project-DhcpClientService @($fake)
 if($z.state -cne 'malformed' -or $z.Count -ne 1){throw 'ETS type spoof accepted'}
 $exposed=($actual.CimInstanceProperties -is [string] -and $actual.CimInstanceProperties -ceq 'PRIVATE-SHADOW') -or
