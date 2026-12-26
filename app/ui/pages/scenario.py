@@ -57,6 +57,7 @@ from app.ui.pages.local_udp_endpoint import LocalUdpEndpointPanel
 from app.ui.pages.ip_interface_route_preferences import RoutePreferencePanel
 from app.ui.pages.dns_registration_config import DnsRegistrationPanel
 from app.ui.pages.dns_cache_observation import DnsCachePanel
+from app.ui.pages.dhcp_client_service import DhcpClientServicePanel
 from app.ui.pages.port_bind_guide import PortBindGuidePanel
 from app.ui.pages.wifi_manual_guide import WifiManualGuideButton
 
@@ -1060,6 +1061,8 @@ class ScenarioPage(QWidget):
         dns_client.body.addWidget(self.dns_client_service_status)
         self._dns_client_panel = dns_client
         lay.addWidget(dns_client, 0, Qt.AlignmentFlag.AlignLeft)
+        self.dhcp_client_service = DhcpClientServicePanel()
+        lay.addWidget(self.dhcp_client_service, 0, Qt.AlignmentFlag.AlignLeft)
         self._fit_bounded_panels()
 
         doh = Panel()
@@ -1658,6 +1661,8 @@ class ScenarioPage(QWidget):
             self.dns_registration.setMaximumWidth(width)
         if hasattr(self, "dns_cache"):
             self.dns_cache.setMaximumWidth(width)
+        if hasattr(self, "dhcp_client_service"):
+            self.dhcp_client_service.setMaximumWidth(width)
         if hasattr(self, "_ip_states_panel"):
             self._ip_states_panel.setMaximumWidth(width)
         if hasattr(self, "port_bind_guide"):
@@ -2989,6 +2994,7 @@ class ScenarioPage(QWidget):
         self.route_preferences.retranslate()
         self.dns_registration.retranslate()
         self.dns_cache.retranslate()
+        self.dhcp_client_service.retranslate()
         self.port_bind_guide.retranslate()
         self.discovery_services_hint.setText(t("discovery_services.hint"))
         self.btn_discovery_services.setText(t("discovery_services.read"))
