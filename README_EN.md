@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.68-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.68-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.69-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.69-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -208,6 +208,8 @@ Web samples also show the first parsed HTTP status token (such as 401/403/407 or
 Layered web timing describes LanPulse’s own sample requests, not the browser path. Certificate errors or slow DNS/TLS do not independently establish a cause or automatically recommend DNS changes or disabling protection; ask IT to review managed certificate, proxy and security policies.
 
 If some names fail after using a VPN, explicitly inspect counts from Windows’ effective name-resolution policy (NRPT). Only exact all-name '.' entries, other namespace text, and unconfirmed records are counted. No names or server addresses are shown, no DNS query or policy changes are made. Legitimate policies may remain after VPN disconnect; counts do not prove an application's actual resolution path or the cause of failure. See [Microsoft Get-DnsClientNrptPolicy](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientnrptpolicy).
+
+For suspected name-resolution differences after VPN reconnects, explicitly enter one dotted ASCII DNS name without a trailing root dot (use already-encoded Punycode for internationalized names) in the read-only Exact DNS cache entry observation. It counts only matching local Windows cache rows reported as Success, NotExist, NoRecords or unconfirmed, without a full-cache query, echoing names, IPs, TTL, records or errors, or saving them in reports/logs (Windows command auditing may record the input). No matching rows is not NXDOMAIN; statuses do not establish actual resolver paths, cache validity or reachability. No new DNS query, automatic flush or settings change. Ask IT on managed networks. See [Microsoft Get-DnsClientCache](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientcache).
 
 After DHCP renewal, address-layer verification passes only if the original adapter is uniquely confirmed and Windows reports its canonical first non-link-local unicast IPv4 as Preferred. This is not an Internet reachability test. The backup records the old address and gateway; rollback does not automatically restore a DHCP lease.
 
