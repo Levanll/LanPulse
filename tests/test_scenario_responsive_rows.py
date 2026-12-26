@@ -510,6 +510,21 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
                    for button in dhcp_buttons)
         dhcp_children = [dhcp.body.itemAt(i).widget() for i in range(dhcp.body.count())]
         assert tuple(child for child in dhcp_children if child in dhcp_buttons) == dhcp_buttons
+        # Both IPv4 neighbor inputs and all native actions belong to the new
+        # independent panel, and every action enters the existing full gate.
+        neighbor = page.ipv4_neighbor
+        assert sum(item is neighbor for item in panels) == 1
+        assert next(i for i, item in enumerate(panels) if item is neighbor) == (
+            next(i for i, item in enumerate(panels) if item is dhcp) + 1)
+        assert neighbor.parentWidget() is inner and neighbor.layout() is neighbor.body
+        neighbor_buttons = (neighbor.btn_read, neighbor.btn_stop, neighbor.btn_details, neighbor.btn_clear)
+        assert len(set(neighbor_buttons)) == 4
+        assert all(button.parentWidget() is neighbor and sum(item is button for item in buttons) == 1
+                   for button in neighbor_buttons)
+        children = [neighbor.body.itemAt(i).widget() for i in range(neighbor.body.count())]
+        inputs = (neighbor.entry_input, neighbor.index_input)
+        assert inputs[0] is not inputs[1] and all(widget.parentWidget() is neighbor for widget in inputs)
+        assert tuple(child for child in children if child in inputs+neighbor_buttons) == inputs+neighbor_buttons
         for button in buttons:
             preferred = button.minimumSizeHint().expandedTo(button.sizeHint())
             assert button.width() >= preferred.width() and button.height() >= preferred.height(), button.text()
