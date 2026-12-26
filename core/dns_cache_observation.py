@@ -208,8 +208,12 @@ def display_lines(value: DnsCacheSnapshot) -> list[str]:
     lines = [t("dns_cache." + key)]
     if key == "result":
         lines.append(t("dns_cache.total", value=value.total))
-        lines.extend(t("dns_cache.count_" + name, value=count)
-                     for name, count in zip(_KEYS, value.counts))
+        lines.extend((
+            t("dns_cache.count_success", value=value.counts[0]),
+            t("dns_cache.count_not_exist", value=value.counts[1]),
+            t("dns_cache.count_no_records", value=value.counts[2]),
+            t("dns_cache.count_unknown", value=value.counts[3]),
+        ))
     lines.extend(t("dns_cache." + key) for key in (
         "scope", "status_caution", "none_caution", "resolver_caution",
         "protect", "no_io", "audit", "stop_caution",
