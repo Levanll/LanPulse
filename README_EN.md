@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.67-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.67-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.68-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.68-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -211,7 +211,7 @@ If some names fail after using a VPN, explicitly inspect counts from Windows’ 
 
 After DHCP renewal, address-layer verification passes only if the original adapter is uniquely confirmed and Windows reports its canonical first non-link-local unicast IPv4 as Preferred. This is not an Internet reachability test. The backup records the old address and gateway; rollback does not automatically restore a DHCP lease.
 
-For suspected IP conflicts, DHCP/APIPA or single-family problems, explicitly inspect Windows-reported active unicast IPv4/IPv6 address state counts and Duplicate interface indices. This covers returned ActiveStore records in the default network compartment, potentially including virtual or loopback interfaces. Zero records or Preferred do not establish no conflict or reachability; no IPs or device names shown, no DAD disabling or automatic repair. See [Microsoft Get-NetIPAddress](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netipaddress).
+For suspected IP conflicts, DHCP/APIPA or single-family problems, explicitly inspect Windows-reported active unicast IPv4/IPv6 address state counts and Duplicate interface indices. This covers returned ActiveStore records in the default network compartment, potentially including virtual or loopback interfaces. Zero records or Preferred do not establish no conflict or reachability; no IPs or device names shown, no DAD disabling or automatic repair. Reported SkipAsSource enabled, disabled and unconfirmed row counts for IPv4/IPv6 are independent of address states; they do not establish the actual source address, DNS registration, routing or reachability. No extra query or settings change. See [Microsoft Get-NetIPAddress](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netipaddress).
 
 Adapter and IP checks show the Windows-reported state of the first selected IPv4 address only when its record and interface index can be strictly bound. Known non-Preferred states no longer receive a positive address-format indicator alone; primary adapter selection, scoring and repair suggestions remain unchanged. This state does not establish the actual source address or network reachability.
 
