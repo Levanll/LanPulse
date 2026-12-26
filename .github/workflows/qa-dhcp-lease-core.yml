@@ -1,0 +1,66 @@
+name: DHCP lease core synthetic QA (isolated)
+on:
+  push:
+    branches:
+      - qa/dhcp-lease-core-v3-20261227
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-only:
+    if: github.repository == 'Levanll/LanPulse' && github.ref == 'refs/heads/qa/dhcp-lease-core-v3-20261227'
+    runs-on: windows-2022
+    timeout-minutes: 8
+    env:
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONIOENCODING: utf-8
+    steps:
+      - name: Checkout exact isolated source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Verify exact isolated scope
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          @'
+          import os, subprocess
+          from pathlib import Path
+          def git(*args):
+              return subprocess.check_output(["git",*args])
+          assert git("rev-parse","HEAD").decode().strip()==os.environ["GITHUB_SHA"]
+          assert git("show","-s","--format=%P","HEAD").decode().strip()=="3efe1be4987dab634ef592ba86f096b3bbaa4f43"
+          expected={
+              "core/dhcp_lease_observation.py","tests/test_dhcp_lease_observation.py",
+              ".github/qa/dhcp-lease-synthetic.ps1",".github/qa/dhcp-lease-ast-guard.ps1",
+              ".github/qa/dhcp-lease-qa.py",".github/workflows/qa-dhcp-lease-core.yml",
+          }
+          def paths(extra):
+              return set(git("diff-tree","--no-commit-id","--name-only","-r",*extra,"HEAD").decode().splitlines())
+          assert paths([])==expected and paths(["--diff-filter=A"])==expected
+          for p in expected:
+              raw=git("show","HEAD:"+p)
+              assert b"\r" not in raw
+              actual=Path(p).read_bytes()
+              assert actual==raw or actual==raw.replace(b"\n",b"\r\n")
+          print("QA_DHCP_LEASE_ISOLATED_SCOPE=PASS")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install only pinned pytest
+        shell: powershell
+        run: |
+          python -m pip install pytest==8.3.5
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Run isolated synthetic boundaries and AST-only provider review
+        shell: powershell
+        run: |
+          python .github/qa/dhcp-lease-qa.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
