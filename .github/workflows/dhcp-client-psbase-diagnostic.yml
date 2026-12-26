@@ -1,0 +1,62 @@
+name: DHCP Client PSBase detached diagnostic
+
+on:
+  push:
+    branches:
+      - qa/dhcp-client-psbase-diagnostic-20261227
+
+permissions:
+  contents: read
+
+jobs:
+  detached-diagnostic:
+    name: Detached MMI diagnostic (Windows PowerShell 5.1)
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact isolated commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify immutable product base and diagnostic-only paths
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $head=(git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $head -cne '${{ github.sha }}') { throw 'Diagnostic checkout mismatch' }
+          $parent=(git rev-parse 'HEAD^').Trim()
+          if ($LASTEXITCODE -ne 0 -or $parent -cne '86b58194d6c1ad6f8d7a3752244a3e36a683323f') { throw 'Diagnostic parent mismatch' }
+          $baseTree=(git rev-parse ($parent+'^{tree}')).Trim()
+          if ($LASTEXITCODE -ne 0 -or $baseTree -cne '702566a99cf8e2a2d7bdc2d6b7fd7a91cdd7c52d') { throw 'Diagnostic base tree mismatch' }
+          $changes=@(git diff --name-status 'HEAD^' HEAD)
+          if ($LASTEXITCODE -ne 0 -or $changes.Count -ne 2 -or
+              $changes[0] -cne "A`t.github/workflows/dhcp-client-psbase-diagnostic.yml" -or
+              $changes[1] -cne "A`ttools/qa_dhcp_client_psbase_diagnostic.ps1") { throw 'Diagnostic path mismatch' }
+          $core=(git rev-parse 'HEAD:core/dhcp_client_service.py').Trim()
+          if ($LASTEXITCODE -ne 0 -or $core -cne 'd9bdb56c355e51884f7a01f350ba022dceb3b469') { throw 'Product core mismatch' }
+          $fixture=(git rev-parse 'HEAD:tests/test_dhcp_client_service.py').Trim()
+          if ($LASTEXITCODE -ne 0 -or $fixture -cne '7105de1ccb5c73c1a038dabdff85aee742914c53') { throw 'Product fixture mismatch' }
+          Write-Host 'QA_DHCP_PSBASE_IMMUTABLE_BASE=PASS'
+      - name: Run fixed detached synthetic probes only
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $exe=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Windows PowerShell unavailable' }
+          $raw=@(& $exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File 'tools/qa_dhcp_client_psbase_diagnostic.ps1' 2>&1)
+          $rc=$LASTEXITCODE
+          foreach ($line in $raw) {
+            if ($line -isnot [string] -or $line -cnotmatch '\AQA_DHCP_PSBASE_[A-Z0-9_]+=(TRUE|FALSE|ERROR|DETACHED|DIAGNOSTIC_ONLY)\z') {
+              Write-Host 'QA_DHCP_PSBASE_EXECUTION=HOLD'
+              exit 1
+            }
+          }
+          foreach ($line in $raw) { Write-Host $line }
+          if ($rc -ne 0 -or $raw.Count -ne 46 -or $raw[0] -cne 'QA_DHCP_PSBASE_SETUP=DETACHED' -or
+              $raw[-1] -cne 'QA_DHCP_PSBASE_END=DIAGNOSTIC_ONLY') { exit 1 }
+          $probeLines=@($raw[1..44])
+          if (@($probeLines | Where-Object { $_ -cnotmatch '\AQA_DHCP_PSBASE_[A-Z0-9_]+=(TRUE|FALSE|ERROR)\z' }).Count -ne 0) { exit 1 }
+          $probeNames=@($probeLines | ForEach-Object { ($_ -split '=')[0] } | Sort-Object -Unique)
+          if ($probeNames.Count -ne 44) { exit 1 }
+          Write-Host 'QA_DHCP_PSBASE_RECEIPT=DIAGNOSTIC_ONLY'
