@@ -327,6 +327,7 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
     from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QStyle, QStyleOptionButton
     from app.ui.pages.scenario import (
         ScenarioCard, ScenarioPage, _AdapterCounterStartButton, _ScenarioWifiManualGuideButton,
+        _ResponsiveButtonRow,
     )
     from app.ui.theme import QSS
     from core import resume_comparison as rc
@@ -372,14 +373,31 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
         _settle(app)
         assert scroll.horizontalScrollBar().maximum() == 0
 
-        for panel_index, row_index, buttons in (
-            (4, 1, (page.btn_observation, page.btn_observation_stop)),
-            (8, 1, (page.btn_portal_hint, page.btn_portal_hint_stop)),
-            (11, 6, (page.btn_lan_route, page.btn_lan_route_cancel)),
-            (22, 1, (page.btn_network_profiles, page.btn_network_profiles_stop, page.btn_network_profiles_clear)),
+        # Resolve each exact known action by owner, not by its panel's
+        # absolute position in the scroll layout (new panels can shift it).
+        # Require a unique direct panel, shared button parent, original row
+        # slot, responsive layout type and the same ordered action widgets.
+        panels = [inner.layout().itemAt(i).widget() for i in range(inner.layout().count())]
+        seen = []
+        previous_panel_index = -1
+        for row_index, buttons in (
+            (1, (page.btn_observation, page.btn_observation_stop)),
+            (1, (page.btn_portal_hint, page.btn_portal_hint_stop)),
+            (6, (page.btn_lan_route, page.btn_lan_route_cancel)),
+            (1, (page.btn_network_profiles, page.btn_network_profiles_stop, page.btn_network_profiles_clear)),
         ):
-            panel = inner.layout().itemAt(panel_index).widget()
+            panel = buttons[0].parentWidget()
+            assert panel is not None and sum(item is panel for item in panels) == 1
+            assert all(item is not panel for item in seen)
+            seen.append(panel)
+            panel_index = next(i for i, item in enumerate(panels) if item is panel)
+            assert panel_index > previous_panel_index
+            previous_panel_index = panel_index
+            assert panel.parentWidget() is inner
+            assert all(button.parentWidget() is panel for button in buttons)
+            assert panel.layout() is panel.body and panel.body.count() > row_index
             row = panel.body.itemAt(row_index).layout()
+            assert type(row) is _ResponsiveButtonRow
             assert row.spacing() == 12
             mode = _fit(row, buttons)
             if language == "en":
@@ -463,6 +481,20 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
                    if button.isVisible() and not isinstance(button, ScenarioCard)]
         assert page.wifi_manual_guide in buttons and page.btn_network_profiles in buttons
         assert adapter in buttons and page.btn_conflict_details in buttons
+        # The added DNS cache panel is directly in this scroll surface and
+        # all four distinct controls must be covered by the same native
+        # text-size/visibility/scroll reach checks, before and after resume.
+        cache = page.dns_cache
+        assert sum(item is page.dns_registration for item in panels) == sum(item is cache for item in panels) == 1
+        assert next(i for i, item in enumerate(panels) if item is cache) == (
+            next(i for i, item in enumerate(panels) if item is page.dns_registration) + 1)
+        assert cache.parentWidget() is inner and cache.layout() is cache.body
+        cache_buttons = (cache.btn_read, cache.btn_stop, cache.btn_details, cache.btn_clear)
+        assert len(set(cache_buttons)) == 4
+        assert all(button.parentWidget() is cache and sum(item is button for item in buttons) == 1
+                   for button in cache_buttons)
+        cache_children = [cache.body.itemAt(i).widget() for i in range(cache.body.count())]
+        assert tuple(child for child in cache_children if child in cache_buttons) == cache_buttons
         for button in buttons:
             preferred = button.minimumSizeHint().expandedTo(button.sizeHint())
             assert button.width() >= preferred.width() and button.height() >= preferred.height(), button.text()
