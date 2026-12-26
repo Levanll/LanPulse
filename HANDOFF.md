@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2728 条双语文案 / 1282 项测试（#365 DHCP Client 服务只读界面正式 Windows PR 和合并主分支 CI 已通过 1282 主用例、192 子测试、零跳过，两语言各 2728 键及全部门禁；未执行真实服务提供程序、系统或网络操作；v1.7.70 仅准备版本元数据，正式发布及站点部署尚待独立核验）。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2728 条双语文案 / 1286 项测试（v1.7.70 已发布及部署并独立核验；以下 IPv4 邻居缓存孤立核心候选新增四个预期主用例，正式 Windows 全部门禁尚待，未读取真实提供程序或网络）。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1282 个静态主用例；当前源码预期，以实际结果为准）
+# 全量测试（1286 个静态主用例；当前源码预期，以实际结果为准）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1282 项（当前源码静态主用例数量）
+├── tests/                     1286 项（当前源码静态主用例数量）
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1282 项（正式 Windows PR 与合并主分支 CI 均通过） |
+| 单元 | `pytest tests -q` | 1286 项（孤立核心候选预期；v1.7.70 实际 1282 主用例全通过） |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1261,3 +1261,13 @@ V4 界面集成在上述精确 V3 head 上，仅增加固定结果的本地化�
 #365 V4 完整 UI 集成第一次 formal Windows PR 52017688202/job160834467139 成功，head `165b30bfce249fad74f6feb5105bb32626d7bd62`，实际 checkout `75ae95f717e855c1317d131fd0ad5096867a98e5`，精确树 `4320e6cd867cb34c0e9c6808b5bed6021251a973`，父提交 `060eb373445f8b7101276ab5d618133f7a42a6a2` 与上述 V4 head。1282 passed、302 warnings、192 subtests、零跳过，346.37 秒，两语言各 2728 键，一致性、i18n 无缺失/重复、隐私、站点及字节编译全部通过。原 V3 四核心合成/模拟用例保持，分离 MMI 原始 CLR/属性/类型/名称、适配碰撞与伪 ETS negatives 及允许标记断言通过；pytest -q 未显示实际 EXPOSED/BASE_PRECEDENCE 分支，不宣称已观察普通适配 accessor 遮蔽。新增五实际 Qt 主用例、双语正常/放大字体、固定现场控件尺寸及全部四原生按钮被原 #358 全局几何门禁明确覆盖、恢复前后回归、显式读取/丢弃排空、旧 owner/其他任务/设置/三种报告隔离均通过。没有执行真实服务提供程序或任何 DHCP 事务，合成/离屏测试不证明真实提供程序兼容性、服务健康、租约或网络现实状态及所有系统 DPI。
 
 #365 仅完整 UI 集成 V4 squash 合并主分支 `acd6cf8a394fdae6d59165f015ba484dcf9fef3d`，同精确树，唯一父 `060eb373445f8b7101276ab5d618133f7a42a6a2`。第一次 postmerge Windows CI 52018582454/job160837333509 成功，实际 checkout 同一主分支提交，1282 passed、302 warnings、192 subtests、零跳过，341.47 秒，各语言 2728 键，全部一致性、i18n、隐私、站点及字节编译门禁成功。明确本机固定 DHCP Client 服务的报告时点状态与配置启动模式仅作为辅助观察；无输入、用户主动读取、无自动读取，无依赖、服务控制、原始数据、持久化、报告/导出、评分或自动修复建议，不发起 DHCP 流量、释放/续租、网络探测或系统写入。未返回匹配行不证明服务不存在；状态或模式不证明服务器、租约、实际地址、路由、互联网可达、故障，丢弃读取不停止服务。v1.7.70 仅准备标准 12 路径元数据，旧更新清单结构保留，正式发布/三标准资产/SHA256SUMS/Pages 实际部署仍须独立核验，不把候选元数据当作公开发布。最后已经独立核实正式版是 v1.7.69；旧孤立诊断/核心候选不单独合并。历史覆盖 8/15 不是本次原生系统验证。
+
+### 2026-12-27 IPv4 私网邻居缓存只读观察（孤立核心 V1 候选，未集成界面）
+
+v1.7.70 正式公开版本：最终主分支 `ce3ab788f0db8ffdd8874298ffd7fab0e0517d8a`、树 `d7c60c17dbd8288eca1c1cde0c1bced73fc1547e`，Windows 主 CI 52020658714/job160844006886 实际 1282 passed、302 warnings、192 subtests、零跳过、302.07 秒，两语言各 2728 键及全部门禁。标签创建 52021501158，正式 Release 52021697544/job160847369133 实际标签 checkout 同一提交、1282 主用例/192 子测试/零跳过、338.65 秒，各 2728 键；公开稳定 release498956219，三项标准资产及独立校验清单核实。发布后 Pages 52022636133（build160850296642、deploy160850387837）同一提交成功，独立 HTTPS 核验中英下载页与旧格式 latest.json 实际 Git blob 唯一吻合，版本 1.7.70，各页正式链接完整；已发送正式版消息。没有下载或执行发行二进制。
+
+用户遇到 VPN、多网卡、虚拟机与私网主机通信异常，已有路由指向与 IPv6 默认邻居观察，但两者不读取用户指定私网 IPv4 与明确选择网卡的缓存状态。微软文档：[Get-NetNeighbor](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netneighbor?view=windowsserver2025-ps)、[MSFT_NetNeighbor](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/nettcpipprov/msft-netneighbor)、[ARP 缓存行为](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/address-resolution-protocol-arp-caching-behavior)。现象实例（非流行率、非病因证明）：[Amnezia #2581](https://github.com/amnezia-vpn/amnezia-client/issues/2581)、[Microsoft Q&A 私网虚拟机](https://learn.microsoft.com/en-gb/answers/questions/6019324/virtual-machine-connectivity-issues-arp-and-mac-ad)、[Windows 11 主机通信](https://learn.microsoft.com/en-us/answers/questions/4018280/windows-11-home-ping-and-ssh-works-after-reboot-th)。没有复制第三方代码，也不检查来宾系统路径。
+
+孤立 `core/ipv4_neighbor_cache.py` 拟接受精确 RFC1918 ASCII 规范 IPv4（不根据后缀猜测广播/网络地址，不支持 IPv6 或公共地址）及调用方明确选择的规范正整数网卡索引 1..4294967294；只有用户显式操作时才可调用（界面尚无）。Python、PowerShell 双重校验；固定本机默认 compartment、ActiveStore、IPv4、接口索引、精确目标、5 秒子进程等待、2 行哨兵检测歧义，并不保证提供程序内部工作或捕获内存上限。没有默认/自动选接口、枚举、实际查询、远程、回退、重试、路由或活动 ARP/网络探测、刷新/清理、服务或其他系统写入。接口索引可能变化或被重新使用，时点报告不证明永久接口身份、目标是否本地链路/广播、路径、网络可达、MAC 正确/冲突、设备状态、来宾路径、故障或互联网。未返回匹配行、重复、不可读、身份格式错误、已观察但状态未知分别独立；某个状态（包括 Reachable）仅为 Windows 报告的邻居缓存状态，不是连通性或安全性证明，不据此自动建议修复。
+
+严格真实 sealed CimInstance、PSBase 原始类/命名空间、CimProperty、CimType 与实际 CLR 类型，固定默认范围身份 AddressFamily UInt16=2、Store UInt8=1、InterfaceIndex UInt32 等于选择值、IPAddress String 与规范输入逐字符相等；只有 State UInt8 的 0..6 映射 Unreachable/Incomplete/Probe/Delay/Stale/Reachable/Permanent，缺失/错误/其他值为 unknown。不返回原始 IP/索引/MAC/网卡名/记录/输出/错误或任何其他属性；调用方 owner 独立，不进入报告、导出、评分或持久化。256 字符是捕获后 JSON 解析接受上限，不是进程输出内存上限；闭合 schema、重复键、非有限常量、过长或异常均拒绝。Windows 命令审计可能记录用户明确输入，应用不保存。四项新增测试覆盖精确输入与闭合状态、固定调用与 owner/隐私、实际 helper 的合成超时，以及 Windows PS AST 固定命令和脱离提供程序的 MMI 合成对象（含碰撞/伪 ETS 等）；后者不执行原生命令，没有读取真实邻居缓存。基础测试和旧门禁不改变，预期 1286 主用例、192 子测试、各语言 2728 键、零跳过，以实际正式 Windows 全门禁及独立审查为准；当前源码未单独合并、未执行测试、未连接实际提供程序、未集成 UI、未修改版本或发布。核心不得单独合并主分支。
