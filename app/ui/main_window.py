@@ -46,6 +46,8 @@ from core.dns_registration_config import (DnsRegistrationReadResult, DnsRegistra
     normalize_index as normalize_dns_reg_index, read_owned_dns_registration, valid_result as valid_dns_registration)
 from core.dns_cache_observation import (DnsCacheReadResult, DnsCacheSnapshot,
     normalize_cache_entry, read_owned_dns_cache, valid_result as valid_dns_cache)
+from core.ipv4_neighbor_cache import (IPv4NeighborReadResult, IPv4NeighborSnapshot,
+    normalize_index as normalize_neighbor_index, read_owned_ipv4_neighbor, valid_result as valid_ipv4_neighbor)
 from core.dhcp_client_service import (DhcpClientServiceReadResult, DhcpClientServiceSnapshot,
     read_owned_dhcp_client_service, valid_result as valid_dhcp_client_service)
 from core.network_discovery_services import DiscoveryServiceSnapshot, DiscoveryReadResult, read_owned_discovery_services, valid_result as valid_discovery_services
@@ -150,6 +152,7 @@ class MainWindow(QMainWindow):
         self._dns_reg_owner: object | None = None
         self._dns_cache_owner: object | None = None
         self._dhcp_client_service_owner: object | None = None
+        self._ipv4_neighbor_owner: object | None = None
         self._discovery_owner: object | None = None
         self._binding_owner: object | None = None
         self._ipv6_policy_owner: object | None = None
@@ -419,6 +422,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.dns_cache.stop_requested.connect(self._on_dns_cache_stop_requested)
         self.scenario_page.dhcp_client_service.requested.connect(self._on_dhcp_client_service_requested)
         self.scenario_page.dhcp_client_service.stop_requested.connect(self._on_dhcp_client_service_stop_requested)
+        self.scenario_page.ipv4_neighbor.requested.connect(self._on_ipv4_neighbor_requested)
+        self.scenario_page.ipv4_neighbor.stop_requested.connect(self._on_ipv4_neighbor_stop_requested)
         self.scenario_page.discovery_services_requested.connect(self._on_discovery_services_requested)
         self.scenario_page.discovery_services_stop_requested.connect(self._on_discovery_services_stop_requested)
         self.scenario_page.protocol_bindings_requested.connect(self._on_protocol_bindings_requested)
@@ -1147,6 +1152,60 @@ class MainWindow(QMainWindow):
         else:
             result = None
         self.scenario_page.dns_cache.finish(owner, result, render=not self._closing)
+
+    def _on_ipv4_neighbor_requested(self, entry: str, index: str) -> None:
+        runner, page = self._runner, self.scenario_page
+        panel = page.ipv4_neighbor
+        pending, prior_owner = self._pending_kind, self._ipv4_neighbor_owner
+        if self._closing:
+            return
+        if runner.busy or pending or prior_owner is not None:
+            self.toast.show_message(t("ipv4_neighbor.busy"))
+            return
+        if normalize_private_ipv4(entry) is None or normalize_neighbor_index(index) is None:
+            return
+        owner = object()
+        if not panel.begin(owner, entry, index):
+            return
+        # Rendering a dialog can reenter another admission. Recheck the owner and inputs.
+        if (self._closing or self._runner is not runner or self.scenario_page is not page
+                or page.ipv4_neighbor is not panel or runner.busy or self._pending_kind != pending
+                or self._ipv4_neighbor_owner is not prior_owner or panel._owner is not owner
+                or not panel._valid or panel._entry != entry or panel._index != index
+                or not panel._valid_inputs(entry, index) or panel.entry_input.toPlainText() != entry
+                or panel.index_input.toPlainText() != index):
+            if panel._owner is owner:
+                panel.finish(owner, None, render=not self._closing)
+            return
+        self._ipv4_neighbor_owner = owner
+        self._pending_kind = "ipv4_neighbor"
+        if not runner.run(read_owned_ipv4_neighbor, owner=owner, target=entry, index=index):
+            if self._ipv4_neighbor_owner is owner and self._pending_kind == "ipv4_neighbor":
+                self._pending_kind = ""
+                self._finish_ipv4_neighbor(None, failed=True)
+
+    def _on_ipv4_neighbor_stop_requested(self) -> None:
+        runner, panel, owner = self._runner, self.scenario_page.ipv4_neighbor, self._ipv4_neighbor_owner
+        if (not self._closing and self._pending_kind == "ipv4_neighbor"
+                and owner is not None and panel._owner is owner and runner.cancel()):
+            if self._runner is runner and self._pending_kind == "ipv4_neighbor" and self._ipv4_neighbor_owner is owner:
+                panel.stop(owner)
+
+    def _finish_ipv4_neighbor(self, value, *, failed: bool = False) -> None:
+        owner, self._ipv4_neighbor_owner = self._ipv4_neighbor_owner, None
+        if owner is None:
+            return
+        if self._closing:
+            result = None
+        elif type(value) is IPv4NeighborReadResult and value.owner is owner and valid_ipv4_neighbor(value.snapshot):
+            result = value.snapshot
+        elif failed:
+            result = IPv4NeighborSnapshot()
+        elif value is not None:
+            result = IPv4NeighborSnapshot("malformed")
+        else:
+            result = None
+        self.scenario_page.ipv4_neighbor.finish(owner, result, render=not self._closing)
 
     def _on_dhcp_client_service_requested(self) -> None:
         runner, page = self._runner, self.scenario_page
@@ -2125,6 +2184,9 @@ class MainWindow(QMainWindow):
         if kind == "dns_cache":
             self._finish_dns_cache(value)
             return
+        if kind == "ipv4_neighbor":
+            self._finish_ipv4_neighbor(value)
+            return
         if kind == "dhcp_client_service":
             self._finish_dhcp_client_service(value)
             return
@@ -2322,6 +2384,8 @@ class MainWindow(QMainWindow):
             self._finish_dns_reg(None)
         if kind == "dns_cache":
             self._finish_dns_cache(None)
+        if kind == "ipv4_neighbor":
+            self._finish_ipv4_neighbor(None)
         if kind == "dhcp_client_service":
             self._finish_dhcp_client_service(None)
         if kind == "smb_policy":
@@ -2415,6 +2479,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "dns_cache":
             self._finish_dns_cache(None, failed=True)
+            return
+        if kind == "ipv4_neighbor":
+            self._finish_ipv4_neighbor(None, failed=True)
             return
         if kind == "dhcp_client_service":
             self._finish_dhcp_client_service(None, failed=True)
