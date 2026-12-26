@@ -78,8 +78,23 @@ def test_raw_failures_and_closed_json(monkeypatch,caplog):
     monkeypatch.setattr(pw,"run_ps",Mock(side_effect=RuntimeError("PRIVATE secret.example")))
     assert dc.read_owned_dns_cache(owner=owner,entry="secret.example").snapshot==dc.DnsCacheSnapshot()
     assert "PRIVATE" not in caplog.text and "secret.example" not in caplog.text
+    # Exercise the real helper's timeout formatting under a mocked process.
+    # The embedded name can be in pw.run_cmd's local timeout text; only the
+    # generic result may escape this feature boundary.
+    monkeypatch.undo()
+    monkeypatch.setattr(pw,"IS_WINDOWS",True)
+    monkeypatch.setattr(pw,"_powershell_exe",lambda:"synthetic-powershell.exe")
+    process=Mock(side_effect=subprocess.TimeoutExpired(["synthetic-powershell.exe"],5))
+    monkeypatch.setattr(subprocess,"run",process)
+    result=dc.read_owned_dns_cache(owner=owner,entry="secret.example")
+    assert result.owner is owner and result.snapshot==dc.DnsCacheSnapshot()
+    process.assert_called_once()
+    args,kwargs=process.call_args
+    assert "secret.example" in args[0][-1] and kwargs["timeout"]==5.0
+    assert "secret.example" not in repr(result.snapshot) and "secret.example" not in caplog.text
 
 
+@pytest.mark.skipif(not pw.IS_WINDOWS, reason="Windows native synthetic PowerShell")
 def test_windows_synthetic_projection_and_command_ast():
     # Native PowerShell parser and detached MMI synthetic instances only.
     # Never load the production provider block into the execution fixture.
@@ -156,6 +171,10 @@ foreach($bad in @((New-Row -Class 'Wrong'),(New-Row -Namespace 'root/Other'),
  $z=Project-DnsCacheEntries @((New-Row),$bad) 'synthetic.example'
  if($z.state -cne 'malformed' -or $z.Count -ne 1){throw 'Wrong identity not rejected'}
 }
+$z=Project-DnsCacheEntries $null 'synthetic.example'
+if($z.state -cne 'malformed' -or $z.Count -ne 1){throw 'Null input not rejected'}
+$z=Project-DnsCacheEntries @($null) 'synthetic.example'
+if($z.state -cne 'malformed' -or $z.Count -ne 1){throw 'Null row not rejected'}
 $z=Project-DnsCacheEntries @() 'synthetic.example'
 if($z.state -cne 'none' -or $z.Count -ne 1){throw 'Empty mismatch'}
 $row=New-Row -Status 9003

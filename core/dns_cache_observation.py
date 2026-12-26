@@ -6,6 +6,7 @@ import json
 import re
 
 from . import platform_win as pw
+from .i18n import t
 
 _MAX_ROWS = 64
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
@@ -52,6 +53,7 @@ function Project-DnsCacheEntries([object[]]$rows,[object]$text) {
     $entry=Get-DnsCacheEntry $text
     # Bound the received rows before inspecting even one record. No claim
     # this bounds internal provider enumeration or establishes a match count.
+    if ($null -eq $rows) { return @{state='malformed'} }
     if ($rows.Count -gt 64) { return @{state='capped'} }
     if ($rows.Count -eq 0) { return @{state='none'} }
     $counts=@{success=0;not_exist=0;no_records=0;unknown=0}
@@ -193,3 +195,23 @@ def read_owned_dns_cache(*, owner: object, entry: str) -> DnsCacheReadResult:
         return DnsCacheReadResult(owner, value)
     except Exception:
         return DnsCacheReadResult(owner, DnsCacheSnapshot())
+
+
+def status_key(value: DnsCacheSnapshot) -> str:
+    if not valid_result(value):
+        return "malformed"
+    return "result" if value.state == "observed" else value.state
+
+
+def display_lines(value: DnsCacheSnapshot) -> list[str]:
+    key = status_key(value)
+    lines = [t("dns_cache." + key)]
+    if key == "result":
+        lines.append(t("dns_cache.total", value=value.total))
+        lines.extend(t("dns_cache.count_" + name, value=count)
+                     for name, count in zip(_KEYS, value.counts))
+    lines.extend(t("dns_cache." + key) for key in (
+        "scope", "status_caution", "none_caution", "resolver_caution",
+        "protect", "no_io", "audit", "stop_caution",
+    ))
+    return lines
