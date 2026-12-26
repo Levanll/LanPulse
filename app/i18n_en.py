@@ -3016,7 +3016,7 @@ CATALOG: dict[str, str] = {
     "mtu_store.persistent": "Reported PersistentStore: {n} bytes",
     "mtu_store.caution": "Two sequential local IPv4 records for one matching visible connected physical adapter, not an atomic snapshot. Not necessarily the adapter or path used by traffic; this does not measure VPN/WSL MTU, path MTU or a fault. A persistent-store value does not prove an explicit override or a recoverable rollback baseline. No probes or settings changes. Automatic MTU change and rollback remain unavailable.",
     "wifi_manual.title": "Wi-Fi networks missing: manual checklist",
-    "wifi_manual.open": "Can't find Wi-Fi networks?\nManual guide",
+    "wifi_manual.open": "Can't find Wi-Fi networks? Manual guide",
     "wifi_manual.description": "Open the manual Wi-Fi visibility checklist. No system read or change.",
     "wifi_manual.scope": "Windows lists a Wi-Fi adapter, but no networks appear?",
     "wifi_manual.scope_control": "Or is the Wi-Fi control missing?",

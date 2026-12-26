@@ -324,8 +324,10 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
     """Close every measured width binding without clipping action labels."""
     import re
     from PySide6.QtCore import QPoint, Qt
-    from PySide6.QtWidgets import QApplication, QPushButton, QStyle, QStyleOptionButton
-    from app.ui.pages.scenario import ScenarioPage, _AdapterCounterStartButton
+    from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QStyle, QStyleOptionButton
+    from app.ui.pages.scenario import (
+        ScenarioCard, ScenarioPage, _AdapterCounterStartButton, _ScenarioWifiManualGuideButton,
+    )
     from app.ui.theme import QSS
     from core import resume_comparison as rc
 
@@ -341,7 +343,6 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
         "dhcp_history.button": "View recent DHCP client events",
         "wifi_availability.button": "Check why Wi-Fi may be unavailable",
         "net_device_codes.button": "Check network device problem codes",
-        "wifi_manual.open": "Can't find Wi-Fi networks? Manual guide",
         "conflict_history.read": "Read recent address-conflict indications",
         "conflict_history.details": "View address-conflict indications (Tcpip 4199)",
         "connection_cost.read": "Read connection cost and data restrictions",
@@ -359,6 +360,7 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
     for key, original in original_english.items():
         assert i18n_en.CATALOG[key].replace("\n", " ") == original
         assert i18n_en.CATALOG[key].count("\n") == 1
+    assert i18n_en.CATALOG["wifi_manual.open"] == "Can't find Wi-Fi networks? Manual guide"
 
     def check_geometry(page, language):
         scroll = page._scenario_scroll
@@ -402,10 +404,63 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
         else:
             assert adapter._display_text() == adapter.text()
 
-        # Every currently visible scenario action, including disabled stop
-        # controls, must retain its full native style content rectangle and
-        # scroll into view with both horizontal and vertical edges intact.
-        buttons = [button for button in inner.findChildren(QPushButton) if button.isVisible()]
+        # Local manual-guide display may wrap, but shared text/accessibility
+        # and existing main-window natural geometry checks stay unchanged.
+        guide = page.wifi_manual_guide
+        assert isinstance(guide, _ScenarioWifiManualGuideButton)
+        assert guide.text() == i18n.t("wifi_manual.open")
+        assert guide.accessibleName() == guide.text()
+        assert guide._display_text().replace("\n", " ") == guide.text()
+
+        # ScenarioCard is a composite button with empty native text, icon
+        # and child labels. Its preferred width is intentionally shrinkable.
+        # Check every card against actual minimum/HFW and every child, not
+        # the native push-button's unwrapped preferred size.
+        cards = [button for button in inner.findChildren(ScenarioCard) if button.isVisible()]
+        assert len(cards) == len(page._cards) and set(cards) == set(page._cards)
+        for card in cards:
+            assert card.text() == ""
+            assert card.accessibleName() == card.title.text()
+            assert card.accessibleDescription() == card.desc.text()
+            assert card.title.wordWrap() and card.desc.wordWrap()
+            minimum = card.minimumSize().expandedTo(card.minimumSizeHint())
+            assert card.width() >= minimum.width() and card.height() >= minimum.height()
+            assert card.height() >= card.heightForWidth(card.width())
+            labels = card.findChildren(QLabel, options=Qt.FindChildOption.FindDirectChildrenOnly)
+            assert len(labels) == 5 and card.title in labels and card.desc in labels and card.count in labels
+            assert len([label for label in labels if label.text() == card.scenario.icon]) == 1
+            assert len([label for label in labels if label.text() == "›"]) == 1
+            for label in labels:
+                assert label.isVisible()
+                tl = label.mapTo(card, label.rect().topLeft())
+                br = label.mapTo(card, label.rect().bottomRight())
+                assert card.rect().contains(tl) and card.rect().contains(br)
+                if label in (card.title, card.desc):
+                    assert label.height() >= label.heightForWidth(label.width()) > 0
+                else:
+                    assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
+                    assert label.height() >= label.fontMetrics().height()
+            # Even a card taller than the viewport must expose both edges
+            # independently; simultaneous fit is required whenever possible.
+            assert card.width() <= viewport.width()
+            for y in (0, card.height() - 1):
+                center = card.mapTo(inner, QPoint(card.width() // 2, y))
+                scroll.ensureVisible(center.x(), center.y(), (card.width() + 1) // 2, 4)
+                _settle(app)
+                assert viewport.rect().contains(card.mapTo(viewport, QPoint(0, y)))
+                assert viewport.rect().contains(card.mapTo(viewport, QPoint(card.width() - 1, y)))
+            if card.height() <= viewport.height():
+                center = card.mapTo(inner, QPoint(card.width() // 2, card.height() // 2))
+                scroll.ensureVisible(center.x(), center.y(), (card.width() + 1) // 2, (card.height() + 1) // 2)
+                _settle(app)
+                assert viewport.rect().contains(card.mapTo(viewport, card.rect().topLeft()))
+                assert viewport.rect().contains(card.mapTo(viewport, card.rect().bottomRight()))
+            assert scroll.horizontalScrollBar().maximum() == 0
+
+        # Native (non-composite) scenario actions, including disabled stop
+        # controls, retain full native style text bounds and scroll reach.
+        buttons = [button for button in inner.findChildren(QPushButton)
+                   if button.isVisible() and not isinstance(button, ScenarioCard)]
         assert page.wifi_manual_guide in buttons and page.btn_network_profiles in buttons
         assert adapter in buttons and page.btn_conflict_details in buttons
         for button in buttons:
@@ -414,9 +469,11 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
             assert button.width() <= viewport.width() and button.height() <= viewport.height(), button.text()
             option = QStyleOptionButton()
             button.initStyleOption(option)
-            if button is adapter:
-                option = adapter._display_option()
-            expected_text = adapter._display_text() if button is adapter else button.text()
+            if button in (adapter, guide):
+                option = button._display_option()
+                expected_text = button._display_text()
+            else:
+                expected_text = button.text()
             assert option.text == expected_text
             text_size = button.fontMetrics().size(Qt.TextFlag.TextShowMnemonic.value, expected_text)
             contents = button.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, button)

@@ -255,6 +255,79 @@ class _AdapterCounterStartButton(QPushButton):
             self.update()
 
 
+class _ScenarioWifiManualGuideButton(WifiManualGuideButton):
+    """Keep the shared manual-guide label and dialog behavior unchanged.
+
+    Only this scenario viewport uses native two-line display if required.
+    """
+
+    _ENGLISH = "Can't find Wi-Fi networks? Manual guide"
+    _WRAPPED = "Can't find Wi-Fi networks?\nManual guide"
+
+    def __init__(self, scroll: QScrollArea) -> None:
+        super().__init__()
+        self._scroll_ref = weakref.ref(scroll)
+        self._last_available = None
+
+    def _available_width(self) -> int | None:
+        scroll_ref = getattr(self, "_scroll_ref", None)
+        scroll = scroll_ref() if scroll_ref is not None else None
+        panel = self.parentWidget()
+        if scroll is None or not isinstance(panel, Panel):
+            return None
+        inner_widget = scroll.widget()
+        inner_layout = inner_widget.layout() if inner_widget is not None else None
+        if inner_layout is None:
+            return None
+        inner = inner_layout.contentsMargins()
+        body = panel.body.contentsMargins()
+        return max(0, scroll.viewport().width() - inner.left() - inner.right()
+                   - body.left() - body.right() - 2 * panel.frameWidth())
+
+    def _display_text(self) -> str:
+        text = self.text()
+        available = self._available_width()
+        if (text == self._ENGLISH and available is not None
+                and super().sizeHint().width() > available):
+            return self._WRAPPED
+        return text
+
+    def _display_option(self) -> QStyleOptionButton:
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.text = self._display_text()
+        return option
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        native = super().sizeHint()
+        text = self._display_text()
+        if text == self.text():
+            return native
+        option = self._display_option()
+        size = self.fontMetrics().size(Qt.TextFlag.TextShowMnemonic.value, text)
+        option.rect = QRect(0, 0, size.width(), size.height())
+        return self.style().sizeFromContents(QStyle.ContentsType.CT_PushButton, option, size, self)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self.sizeHint()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if self._display_text() == self.text():
+            super().paintEvent(event)
+            return
+        option = self._display_option()
+        painter = QStylePainter(self)
+        painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
+        painter.end()
+
+    def refresh_viewport(self) -> None:
+        available = self._available_width()
+        if available != self._last_available:
+            self._last_available = available
+            self.updateGeometry()
+            self.update()
+
+
 class _SmbHintLabel(QLabel):
     """Keep full wrapped guidance visible at the assigned width.
 
@@ -664,7 +737,7 @@ class ScenarioPage(QWidget):
         self.wifi_availability_result.setWordWrap(True)
         self.wifi_availability_result.setTextFormat(Qt.TextFormat.PlainText)
         history.body.addWidget(self.wifi_availability_result)
-        self.wifi_manual_guide = WifiManualGuideButton()
+        self.wifi_manual_guide = _ScenarioWifiManualGuideButton(scroll)
         history.body.addWidget(self.wifi_manual_guide, 0, Qt.AlignmentFlag.AlignLeft)
         self.net_device_codes_hint = QLabel("")
         self.net_device_codes_hint.setWordWrap(True)
@@ -1610,6 +1683,8 @@ class ScenarioPage(QWidget):
             self._fit_bounded_panels()
             if hasattr(self, "btn_adapter_counter"):
                 self.btn_adapter_counter.refresh_viewport()
+            if hasattr(self, "wifi_manual_guide"):
+                self.wifi_manual_guide.refresh_viewport()
         return super().eventFilter(watched, event)
 
     def _close_resume_dialog(self) -> None:
