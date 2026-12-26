@@ -10,10 +10,12 @@
 """
 from __future__ import annotations
 
+import weakref
+
 from PySide6.QtCore import QEvent, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QTextOption
 from PySide6.QtWidgets import (
-    QDialog, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget, QWidgetItem,
+    QDialog, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyleOptionButton, QStylePainter, QVBoxLayout, QWidget, QWidgetItem,
 )
 from shiboken6 import delete as _delete_layout_item, isValid as _valid_layout_item
 
@@ -178,6 +180,79 @@ class _ResponsiveButtonRow(QLayout):
         placements, _ = self._placement(rect.width())
         for item, target in placements:
             item.setGeometry(target.translated(rect.topLeft()))
+
+
+class _AdapterCounterStartButton(QPushButton):
+    """Preserve the canonical action label; wrap only if one line cannot fit.
+
+    Use Qt's native button style with an explicit two-line option, not
+    elision, a smaller font, or an undersized maximum width. At a normal
+    width/font the native QPushButton measurement and paint are unchanged.
+    """
+
+    _ENGLISH = "Observe adapter error and discard counters"
+    _WRAPPED = "Observe adapter error\nand discard counters"
+
+    def __init__(self, scroll: QScrollArea) -> None:
+        super().__init__("")
+        self._scroll_ref = weakref.ref(scroll)
+        self._last_available = None
+
+    def _available_width(self) -> int | None:
+        scroll = self._scroll_ref()
+        panel = self.parentWidget()
+        if scroll is None or not isinstance(panel, Panel):
+            return None
+        inner_layout = scroll.widget().layout()
+        if inner_layout is None:
+            return None
+        inner = inner_layout.contentsMargins()
+        body = panel.body.contentsMargins()
+        return max(0, scroll.viewport().width() - inner.left() - inner.right()
+                   - body.left() - body.right() - 2 * panel.frameWidth())
+
+    def _display_text(self) -> str:
+        text = self.text()
+        available = self._available_width()
+        if (text == self._ENGLISH and available is not None
+                and super().sizeHint().width() > available):
+            return self._WRAPPED
+        return text
+
+    def _display_option(self) -> QStyleOptionButton:
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.text = self._display_text()
+        return option
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        native = super().sizeHint()
+        text = self._display_text()
+        if text == self.text():
+            return native
+        option = self._display_option()
+        size = self.fontMetrics().size(Qt.TextFlag.TextShowMnemonic.value, text)
+        option.rect = QRect(0, 0, size.width(), size.height())
+        return self.style().sizeFromContents(QStyle.ContentsType.CT_PushButton, option, size, self)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self.sizeHint()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if self._display_text() == self.text():
+            super().paintEvent(event)
+            return
+        option = self._display_option()
+        painter = QStylePainter(self)
+        painter.drawControl(QStyle.ControlElement.CE_PushButton, option)
+        painter.end()
+
+    def refresh_viewport(self) -> None:
+        available = self._available_width()
+        if available != self._last_available:
+            self._last_available = available
+            self.updateGeometry()
+            self.update()
 
 
 class _SmbHintLabel(QLabel):
@@ -633,7 +708,7 @@ class ScenarioPage(QWidget):
         self.observation_hint = QLabel("")
         self.observation_hint.setWordWrap(True)
         observation.body.addWidget(self.observation_hint)
-        buttons = QHBoxLayout()
+        buttons = _ResponsiveButtonRow(12)
         self.btn_observation = QPushButton("")
         self.btn_observation.setObjectName("Ghost")
         self.btn_observation.setAutoDefault(False)
@@ -653,7 +728,7 @@ class ScenarioPage(QWidget):
         self.adapter_counter_hint.setWordWrap(True)
         observation.body.addWidget(self.adapter_counter_hint)
         counter_buttons = _ResponsiveButtonRow(12)
-        self.btn_adapter_counter = QPushButton("")
+        self.btn_adapter_counter = _AdapterCounterStartButton(scroll)
         self.btn_adapter_counter.setObjectName("Ghost")
         self.btn_adapter_counter.setAutoDefault(False)
         self.btn_adapter_counter.clicked.connect(self.adapter_counter_requested.emit)
@@ -761,7 +836,7 @@ class ScenarioPage(QWidget):
         self.portal_hint = QLabel("")
         self.portal_hint.setWordWrap(True)
         portal.body.addWidget(self.portal_hint)
-        buttons = QHBoxLayout()
+        buttons = _ResponsiveButtonRow(12)
         self.btn_portal_hint = QPushButton("")
         self.btn_portal_hint.setObjectName("Ghost")
         self.btn_portal_hint.setAutoDefault(False)
@@ -843,7 +918,7 @@ class ScenarioPage(QWidget):
         self.lan_route_input = QLineEdit()
         self.lan_route_input.textChanged.connect(self._clear_lan_route)
         destination.body.addWidget(self.lan_route_input)
-        route_buttons = QHBoxLayout()
+        route_buttons = _ResponsiveButtonRow(12)
         self.btn_lan_route = QPushButton("")
         self.btn_lan_route.setObjectName("Ghost")
         self.btn_lan_route.setAutoDefault(False)
@@ -1074,7 +1149,7 @@ class ScenarioPage(QWidget):
         self.network_profiles_hint.setWordWrap(True)
         self.network_profiles_hint.setTextFormat(Qt.TextFormat.PlainText)
         profiles.body.addWidget(self.network_profiles_hint)
-        buttons = QHBoxLayout()
+        buttons = _ResponsiveButtonRow(12)
         self.btn_network_profiles = QPushButton("")
         self.btn_network_profiles_stop = QPushButton("")
         self.btn_network_profiles_clear = QPushButton("")
@@ -1533,6 +1608,8 @@ class ScenarioPage(QWidget):
         if (hasattr(self, "_resume_panel") and watched is self._scenario_scroll.viewport()
                 and event.type() == QEvent.Type.Resize):
             self._fit_bounded_panels()
+            if hasattr(self, "btn_adapter_counter"):
+                self.btn_adapter_counter.refresh_viewport()
         return super().eventFilter(watched, event)
 
     def _close_resume_dialog(self) -> None:

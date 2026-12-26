@@ -318,3 +318,145 @@ def test_responsive_rows_actual_main_font_cycle(language, tmp_path, monkeypatch)
             window.deleteLater()
         i18n.set_language(previous)
         _settle(app)
+
+
+def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
+    """Close every measured width binding without clipping action labels."""
+    import re
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtWidgets import QApplication, QPushButton, QStyle, QStyleOptionButton
+    from app.ui.pages.scenario import ScenarioPage, _AdapterCounterStartButton
+    from app.ui.theme import QSS
+    from core import resume_comparison as rc
+
+    app = QApplication.instance() or QApplication(["scaled-action-fit", "-platform", "offscreen"])
+    forbidden = _forbid(monkeypatch)
+    i18n.register_all({"en": i18n_en.CATALOG, "zh": i18n_zh.CATALOG})
+    previous = i18n.get_language()
+
+    # These exact catalog changes insert line breaks only; action wording,
+    # translation keys, button identity and signals remain unchanged.
+    original_english = {
+        "wlan_history.button": "View recent Wi-Fi connection records",
+        "dhcp_history.button": "View recent DHCP client events",
+        "wifi_availability.button": "Check why Wi-Fi may be unavailable",
+        "net_device_codes.button": "Check network device problem codes",
+        "wifi_manual.open": "Can't find Wi-Fi networks? Manual guide",
+        "conflict_history.read": "Read recent address-conflict indications",
+        "conflict_history.details": "View address-conflict indications (Tcpip 4199)",
+        "connection_cost.read": "Read connection cost and data restrictions",
+        "connection_cost.details": "View preferred connection cost indicators",
+        "wpad_config.read": "Read active-connection proxy configuration",
+        "wpad_config.details": "View active-connection proxy configuration",
+        "resume.details": "View baseline / comparison details",
+        "protocol_bindings.read": "Read IPv4 / IPv6 protocol bindings",
+        "ipv6_global_policy.details": "View global IPv6 configuration details",
+        "firewall_profile.details": "View firewall profile policy details",
+        "port_bind_guide.open": "Bind error / excluded ranges guide",
+        "discovery_services.read": "Read Network discovery service states",
+        "discovery_services.details": "View Network discovery service details",
+    }
+    for key, original in original_english.items():
+        assert i18n_en.CATALOG[key].replace("\n", " ") == original
+        assert i18n_en.CATALOG[key].count("\n") == 1
+
+    def check_geometry(page, language):
+        scroll = page._scenario_scroll
+        viewport = scroll.viewport()
+        inner = scroll.widget()
+        # Immediate raw original HBAR gate before any layout/hint inspection.
+        assert (page.width(), page.height()) == (813, 700)
+        assert scroll.horizontalScrollBar().maximum() == 0
+        _settle(app)
+        assert scroll.horizontalScrollBar().maximum() == 0
+
+        for panel_index, row_index, buttons in (
+            (4, 1, (page.btn_observation, page.btn_observation_stop)),
+            (8, 1, (page.btn_portal_hint, page.btn_portal_hint_stop)),
+            (11, 6, (page.btn_lan_route, page.btn_lan_route_cancel)),
+            (22, 1, (page.btn_network_profiles, page.btn_network_profiles_stop, page.btn_network_profiles_clear)),
+        ):
+            panel = inner.layout().itemAt(panel_index).widget()
+            row = panel.body.itemAt(row_index).layout()
+            assert row.spacing() == 12
+            mode = _fit(row, buttons)
+            if language == "en":
+                assert not mode
+
+        (nav_row, nav), (counter_row, counter) = _rows(page)
+        _fit(nav_row, nav)
+        _fit(counter_row, counter)
+        _reach(page, app, nav, counter)
+        for button in nav:
+            assert button.accessibleName() == button.text()
+            assert page.rect().contains(button.mapTo(page, button.rect().topLeft()))
+            assert page.rect().contains(button.mapTo(page, button.rect().bottomRight()))
+
+        # The adapter button keeps its canonical text and normal-mode QSS.
+        # Only its actual display option may wrap at a narrow enlarged width.
+        adapter = page.btn_adapter_counter
+        assert isinstance(adapter, _AdapterCounterStartButton)
+        assert adapter.text() == i18n.t("adapter_counter.start")
+        if language == "en":
+            assert adapter._display_text() == "Observe adapter error\nand discard counters"
+        else:
+            assert adapter._display_text() == adapter.text()
+
+        # Every currently visible scenario action, including disabled stop
+        # controls, must retain its full native style content rectangle and
+        # scroll into view with both horizontal and vertical edges intact.
+        buttons = [button for button in inner.findChildren(QPushButton) if button.isVisible()]
+        assert page.wifi_manual_guide in buttons and page.btn_network_profiles in buttons
+        assert adapter in buttons and page.btn_conflict_details in buttons
+        for button in buttons:
+            preferred = button.minimumSizeHint().expandedTo(button.sizeHint())
+            assert button.width() >= preferred.width() and button.height() >= preferred.height(), button.text()
+            assert button.width() <= viewport.width() and button.height() <= viewport.height(), button.text()
+            option = QStyleOptionButton()
+            button.initStyleOption(option)
+            if button is adapter:
+                option = adapter._display_option()
+            expected_text = adapter._display_text() if button is adapter else button.text()
+            assert option.text == expected_text
+            text_size = button.fontMetrics().size(Qt.TextFlag.TextShowMnemonic.value, expected_text)
+            contents = button.style().subElementRect(QStyle.SubElement.SE_PushButtonContents, option, button)
+            assert contents.width() >= text_size.width() and contents.height() >= text_size.height(), button.text()
+            center = button.mapTo(inner, QPoint(button.width() // 2, button.height() // 2))
+            scroll.ensureVisible(center.x(), center.y(), (button.width() + 1) // 2, (button.height() + 1) // 2)
+            _settle(app)
+            assert viewport.rect().contains(button.mapTo(viewport, button.rect().topLeft())), button.text()
+            assert viewport.rect().contains(button.mapTo(viewport, button.rect().bottomRight())), button.text()
+            assert scroll.horizontalScrollBar().maximum() == 0
+
+    try:
+        for language in ("en", "zh"):
+            i18n.set_language(language)
+            for scale in (1.4, 1.6):
+                sentinel = object()
+                page = ScenarioPage(SimpleNamespace(report=sentinel))
+                try:
+                    page.setStyleSheet(re.sub(r"font-size: ([0-9.]+)pt",
+                        lambda m: f"font-size: {float(m[1]) * scale}pt", QSS))
+                    page.resize(813, 700)
+                    page.show()
+                    app.processEvents()
+                    check_geometry(page, language)
+                    before_owner = object()
+                    assert page.begin_resume("baseline", before_owner)
+                    page.finish_resume(before_owner, rc.ResumeSnapshot(((64, 0, 0),) * 4,
+                        "internet", (256, 250, 1, 1, 1, 1, 1, 1)))
+                    after_owner = object()
+                    assert page.begin_resume("after", after_owner)
+                    page.finish_resume(after_owner, rc.ResumeSnapshot(((0, 0, 64),) * 4,
+                        "not_reported", (256, 1, 250, 1, 1, 1, 1, 1)))
+                    app.processEvents()
+                    check_geometry(page, language)
+                    assert page.state.report is sentinel
+                    forbidden.assert_not_called()
+                finally:
+                    page.close()
+                    page.deleteLater()
+                    _settle(app)
+    finally:
+        i18n.set_language(previous)
+        _settle(app)
