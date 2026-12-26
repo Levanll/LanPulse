@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2661 条双语文案 / 1264 项测试（地址源使用标志计数正式 Windows PR 与合并主分支 CI 均通过 1264 主用例和 192 子测试、零跳过，两语言各 2661 键；未执行真实系统或网络操作）。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2691 条双语文案 / 1273 项测试（当前 DNS 缓存 V4 候选的源码静态预期，V4 正式 CI 未运行；公开 v1.7.68 已通过 1264 主用例和 192 子测试、零跳过，两语言各 2661 键。#362 V1 合成核心测试步骤通过 1268 主用例和 192 子测试、零跳过，但一致性失败；V2 1272 通过、1 失败、192 子测试，旧响应式用例的固定布局位置查找失败；V3 1273 主用例、192 子测试、零跳过及一致性通过，但 i18n 审计失败，后续隐私、站点和字节编译未运行。未执行真实系统或网络操作）。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1264 个静态主用例；当前源码预期，以实际结果为准）
+# 全量测试（1273 个静态主用例；当前源码预期，以实际结果为准）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1264 项（当前源码静态主用例数量）
+├── tests/                     1273 项（当前源码静态主用例数量）
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1264 项（正式 Windows PR 与合并主分支 CI 均通过） |
+| 单元 | `pytest tests -q` | 1273 项（当前候选静态数量，须正式 Windows CI 核实） |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1205,3 +1205,21 @@ V1 源审发现重译地址族模型期间的宽泛信号抑制可能遗漏同�
 #360 重基 V1 首次正式 Windows CI 51997175779/job160768659222（head `c54387129d0a622ba67a774cd29f43f4fb1e2109`）1263 passed、260 warnings、192 子测试、1 失败。原 #357 独立页面 810×640/570×460 及结果几何已推进至真实主窗 1080×700 的英语放大字体按钮断言：实际宽 759、原完整文字自然宽 736、sizeHint/minimumSizeHint 均 774，差 15 像素；既有 #358 回归无其他失败。不能以按钮文字自然宽恰可容纳代替原生控件自然尺寸和滚动可达，也不通过强制最大宽度、裁剪、缩小字号或放宽测试解决。V2 仅把英语同一操作入口文案 “Check IP address states” 精简为 “IP address states”，完整保留被检查对象 IP address states（按钮角色及同一引导语仍明确检查 Windows 报告的 IP 地址状态），不修改中文、翻译 key、其他文案、按钮属性、面板宽度、动作信号、按钮生命周期、核心/范围/安全、报告或源测试。尚未以实际字体证明新自然宽足够，必须再次通过原真机环境离屏主窗完整原生自然宽/高度/滚动断言、双语正常/放大/恢复字体、原独立页面尺寸及全部 #358 回归，1264+192/各 2661 键零跳过；V2 源候选当时尚未正式运行、未合并或发布。无真实网络操作或提供程序执行，旧 #357 HOLD。
 
 #360 V2 正式 Windows PR CI 51998727527/job160773660034 第一次运行成功，实际 checkout `46bfadc6141bffe4f6d331aad002e20889c9dab5`，精确树 `b64f563835067fb02ea39fd9ad9e95644af33494`，父提交 `eac8303bfad39196abe08c88e89b3bd417b2a8d3` 与 `185c9bbd06854de2acda31f0ae99245e997e6cdd`，1264 passed、260 warnings、192 subtests、零跳过，307.93 秒，两语言各 2661 键及一致性、站点、隐私、语法全部门禁通过。原 #357 及 #360 V1 的几何失败在保留原断言下通过：双语独立 810×640、570×460，主窗 1080×700 放大字体的完整原生尺寸和滚动、严格结果自然高度、报告隔离，以及 #358 原有响应式回归；实际 Windows PowerShell 合成 CIM 类型、范围及 256/257 边界与严格 Python wire 均通过，未执行真实提供程序。合并主分支 `04298ffac7aee57088717b7eb6a70a6d873a043e`，同树、唯一父 `eac8303bfad39196abe08c88e89b3bd417b2a8d3`，postmerge 正式 Windows CI 51999534109/job160776246499 第一次运行成功，实际 checkout 同一主分支提交，1264 passed、260 warnings、192 subtests、零跳过，270.46 秒，两语言各 2661 键及全部门禁通过；v1.7.68 当前仅准备版本元数据，正式发布、标准资产与 Pages 状态仍须独立核验。旧 #357 不单独合并。无真实系统或网络操作、实际配置或提供程序验证；历史覆盖 8/15 不是本次验证。
+
+### 2026-12-27 精确 DNS 缓存条目状态观察（#362 V2 源候选，未合并）
+
+公开实际痛点线索：[NetBird #5579](https://github.com/netbirdio/netbird/issues/5579) 重连后的旧 DNS， [Tailscale #21001](https://github.com/tailscale/tailscale/issues/21001) 解析路径差异及 [#19049](https://github.com/tailscale/tailscale/issues/19049) 断电后 DNS 异常；个案不证明该问题发生率、根因、清缓存有效或本产品造成。微软 [DNS Client troubleshooting](https://learn.microsoft.com/windows-server/networking/dns/troubleshoot/troubleshoot-dns-client) 区分本机缓存与新响应；[ipconfig](https://learn.microsoft.com/en-gb/windows-server/administration/windows-commands/ipconfig) 的完整缓存显示可能暴露其他域名。不增加全缓存枚举、主动 DNS 查询、复用数据包捕获或自动修复。依据 [Get-DnsClientCache](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientcache) 的本机默认与 Entry 参数不接受通配符、[MSFT_DNSClientCache](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/dnsclientcimprov/msft-dnsclientcache) 的提供程序类型和状态枚举。只允许显式输入一个点分 ASCII 域名（大小写按 ASCII 规范化、接受已编码 Punycode，不猜测 IDNA、无末尾点、单标签、数值/IP、URL、空白或通配符）。Python 与 PowerShell 双重完整校验，固定本机 DnsClient\\Get-DnsClientCache -Entry 参数及 5 秒进程等待，65 条哨兵/64 条接受上限；上限不证明提供程序内部枚举成本或进程捕获字节有界。严格匹配实际 CIM 类/命名空间、String Entry 与不区分 ASCII 大小写精确名称；任何错误身份全量拒绝，显式 null 输入集合或 null 行拒绝，零行与不可用/超过上限独立。仅独立投影实际 CIM UInt32/CLR uint32 Status 0 Success、9003 NotExist、9701 NoRecords，其他值/空值/缺失/错误类型为未确认；计数和等于返回行数（非不同记录数），不访问 Name/Data/TTL/Type/Section 等，也不返回输入、名称、IP、记录、原始状态值或错误。封闭 JSON 单对象、重复键/非有限数/超出 512 字符解析接受上限拒绝；上限在捕获后，非子进程输出内存上限。通用 helper 原样保留，超时/异常原始 helper 文字仅在功能边界内部，UI 只接收固定状态计数。
+
+场景页独立入口与同 runner 显式读取/停止丢弃/清除及滚动详情；输入不预填、不自动查询、不持久化，清除移除本机 UI 内存字段及结果，禁用输入撤销历史；仅完整有效粘贴才接受，非法粘贴全量清除而非截断接受。结果不回显输入；操作前可见 Windows 命令审计可能记录输入。所有任务 owner、输入 ABA、重译/渲染同步回调、模态及停止排空使用既有审查模式，结果不串到其他任务/报告/设置/日志/导出、不修改评分、修复、DNS/cache 或任何系统设置；无重试、回退、全缓存检查。没有匹配行不是 NXDOMAIN 或整个缓存为空；报告状态不证明真实解析/有效或陈旧缓存、浏览器/VPN/路径、可达性或故障原因；不据此清缓存或改配置，受管理环境咨询 IT。没有真实提供程序、网络、写入或 Windows UI 实机 DPI 验证。
+
+基线公开 v1.7.68 exact main `5c6e51810af9ac592b8b5a5e70e076de02c6b396`、树 `85d550f74e42f8dbc75ab1d7c043109247f1f80f`，正式 Windows postmerge 52001490413/job160782547382 成功 1264 主用例、192 子测试、零跳过、双语各 2661。正式 release build 52002532870/job160785923058、release id 498822409 与三项标准资产及 SHA256SUMS、postrelease Pages 52003438974/job160788809539（构建）/160788926859（部署）及实际双语站点/更新清单由发布门禁独立核实，用户已收到通知。#362 V1 仅核心及四主测试，head `9651eb23ce92b2a0456f86f7733fc7b8b578ff25`、正式 Windows PR 52004493325/job160792202031 第一次运行实际 checkout `ce52330dd55f49f9ef49436b763bbff8342ddc04`、精确树 `694af01f0f00705c43ef38beb8149771f2960874`、父提交为上述 main + V1 head。实际 Run tests 步骤通过 1268 passed、260 warnings、192 subtests、零跳过，273.46 秒：真实 PowerShell AST 与分离的合成 MMI/注入读取器、纯 Python wire/错误及边界模拟，未执行真实生产委托。但是整次 CI 失败：一致性步骤发现 HANDOFF 当前主用例声明仍 1264 != 实际静态 1268；其他该步骤检查含双语各 2661 成功，后续 i18n 审计、隐私审计、站点、字节编译均未执行。V1 不予整体批准、未合并或发布。
+
+V2 扩展已通过 V1 测试步骤的独立核心为可用 UI，同时修正当前 HANDOFF 静态数量，新增真实 helper 在假 subprocess.TimeoutExpired 下的原始错误遮蔽、显式 null 集合/行拒绝、非 Windows 仅原生 PowerShell 合成测试允许跳过（正式 Windows 必须有 PowerShell且零跳过），其余既有四用例均保留。新增五个 Qt 主测试：真实 MainWindow 英中正常/放大字体 1080×700 和人工溢出下原生按钮真实尺寸、独立自然 HFW、完整滚动及 570×460/420×300 模态详情；直接非法/合法完整粘贴及长名边界；实际 runner admission/输入 ABA、停止排空、关闭；重译与渲染同步回调、跨任务/报告三格式/注册、路由等隔离及本机测试目录无输入持久化；独立场景页 813×700 英中 1.0/1.4/1.6 倍样式字体读取前后无横向滚动和完整控制可达，810×700/570×700 正常字体、旧 #358/#360 全部回归。所有提供程序/网络读取严格模拟或禁止；这些是 Qt 离屏样式与合成数据，不等同于实际 Windows DPI/提供程序或网络修复验收。预计总计 1273 主用例、192 子测试、双语各 2691 键、零跳过，必须正式 Windows CI 全部门禁成功；V2 当时源码候选尚未跑正式 CI、未合并、未发布，无版号、动作或元数据改变，历史覆盖 8/15 非本次验证。
+
+#362 V2 第一次正式 Windows PR CI 52005642780/job160795866063，head `5ae4902dcfe1afd9e022b5466e306daf837a0423`，实际 checkout `ccaf028ddc89ec42086b8abe6a478425d68d4432`，精确树 `b47ff47fc8706b5461beca7021603e627a836149`，父提交 `5c6e51810af9ac592b8b5a5e70e076de02c6b396` 与上述 V2 head。实际 1272 passed、1 failed、281 warnings、192 subtests、零跳过，226.90 秒；唯一失败既有 `tests/test_scenario_responsive_rows.py::test_scaled_scenario_action_labels_before_and_after_resume` 第 383 行 `row.spacing()`，NoneType AttributeError。新增 DNS 缓存的四核心用例及五 Qt 用例均通过（全部收集总数及唯一失败名确认）；正式一致性、i18n、隐私、站点及编译门禁未执行，整次 CI 失败，不合并。旧用例实际第一次英语、1.4 倍场景的恢复前调用已通过 813×700 的即时尺寸、横向滚动 0、settle 后横向滚动 0，后续查找失败，不能宣称原全局几何或恢复后测试通过。源码对照：V2 新 DNS 面板紧随 DNS 注册面板且位于原 network-profiles 面板之前，原固定总布局索引 4/8/11 不变，原 profiles 索引 22 移到 23，原 wired 面板进入索引 22；旧测试把新索引 22 的错误面板 body 第 1 项作为 profiles 响应式行，得到 None。系已新增功能使旧绝对位置定位失效的证据，不是裁剪/原生尺寸失败的证据。
+
+V3 仅更新上述既有几何测试及本交接文档，不更改生产代码、核心、UI、新测试、翻译、版本/发布或现有几何断言。四个原测试动作组仍为 observation、portal、LAN route、profiles 的同一确切现有按钮及原 body 行位置 1/1/6/1；用首个已知按钮的直接 parentWidget 定位面板，严格验证直接属于同一 scroll inner、在 inner 布局中唯一、四面板互异且仍按原相对顺序、组内所有按钮同一 parent、真实 body 与面板布局相同、原行是确切 _ResponsiveButtonRow，原 spacing=12、原 _fit 对应的按钮顺序/自然尺寸/纵排/高度/可达及其余断言全部逐字保留。额外验证 DNS 缓存面板同一 scroll inner 内直系唯一且紧随注册面板，其四个各不相同的原生按钮按原创建顺序属于该 body，并均出现在既有全部可见原生按钮筛选中、执行完全相同的自然尺寸、样式文本矩形、滚动可达与无横向滚动门禁；恢复前后均执行。保持 V2 已运行新增测试、原 813×700 即时/settle 无横向滚动、原四响应式行、所有原生按钮/复合卡片、导航键盘与恢复前后测试，不删减或改宽度/字号/相对布局，只精准定位对应对象，不因增加面板要求额外稳定绝对索引。V3 当时仍仅源码候选，预计 1273 主用例、192 子测试、各 2691 键、零跳过，必须正式 Windows CI 全部门禁通过，不合并/发布。无真实系统、网络、提供程序执行。
+
+#362 V3 第一次正式 Windows PR CI 52006662885/job160799122199，head `183bfc1fb623378a43c5b804d799493eb741f140`，实际 checkout `f9b9a10d2a983cebabb0d98af6b934f43930579e`，精确树 `20bdf89c787ed178e9fb321d9cb528675bbd31e1`，父提交 `5c6e51810af9ac592b8b5a5e70e076de02c6b396` 与上述 V3 head。实际 Run tests 通过 1273 passed、281 warnings、192 subtests、零跳过，306.08 秒；保留既有 #358 响应式四行、全部原生按钮与卡片恢复前后几何，及新 DNS 缓存全部合成/Qt 用例，本次原 #358 用例通过；一致性全部通过，两语言各 2691 键。整次 CI 仍失败：后续 `tools/audit_i18n.py` 把 `t("dns_cache.count_" + name, value=count)` 的动态拼接前缀 `dns_cache.count_` 当作完整翻译键，英中各报缺失同一个前缀；真实四个完整状态计数键均存在。本次隐私审计、站点及字节编译门禁未执行，不能视为全部通过、未合并或发布。
+
+V4 仅将已验证的四个计数输出改为四个明确的完整翻译键：`dns_cache.count_success`、`dns_cache.count_not_exist`、`dns_cache.count_no_records`、`dns_cache.count_unknown`，严格对应既有 `_KEYS` 顺序和已验证固定四整数 tuple 索引 0/1/2/3。保持输出顺序、文案、变量、计数、总数、状态/无效结果/限制、owner、UI、翻译目录、审计工具及全部既有测试完全不变；不添加伪前缀键、不放宽审计门禁。仅 core 显示行及本交接文档变化。当前 V4 为未执行正式 CI 的源码候选，预计 1273 主用例、192 子测试、各 2691 键、零跳过，全部 Windows 正式门禁必须成功方可独立审核合并。无真实 Windows 提供程序、网络、系统写入或版本发布。
