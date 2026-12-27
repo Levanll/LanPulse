@@ -376,7 +376,10 @@ class _SmbHintLabel(QLabel):
 
 
 class _WlanHistoryResultLabel(_SmbHintLabel):
-    """Measure WLAN text without retaining the previous owned minimum."""
+    """Measure wrapped guidance without retaining the previous owned minimum.
+
+    Originally WLAN; also used by selected read-only observation panels.
+    """
 
     def __init__(self) -> None:
         self._fit_revision = 0
@@ -1284,7 +1287,7 @@ class ScenarioPage(QWidget):
         self._fit_bounded_panels()
 
         smb = Panel()
-        self.smb_policy_hint = _SmbHintLabel()
+        self.smb_policy_hint = _WlanHistoryResultLabel()
         smb.body.addWidget(self.smb_policy_hint)
         self.btn_smb_policy = QPushButton("")
         self.btn_smb_stop = QPushButton("")
