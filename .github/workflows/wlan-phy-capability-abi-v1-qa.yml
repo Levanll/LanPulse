@@ -1,0 +1,47 @@
+# Isolated QA branch only. No product code, PR trigger, link, executable or WLAN call.
+name: WLAN PHY fixed capability ABI compile-only QA V1
+on:
+  push:
+    branches: [qa/wlan-phy-capability-abi-v1-20261228]
+permissions:
+  contents: read
+concurrency:
+  group: wlan-phy-capability-abi-v1
+  cancel-in-progress: false
+jobs:
+  compile-only:
+    if: github.repository == 'Levanll/LanPulse'
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact pushed QA commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact isolated source and sole parent
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'HEAD_HOLD' }
+          $parent = git show -s --format=%P HEAD
+          if ($LASTEXITCODE -ne 0 -or $parent -cne 'bf5e3b3a682e6594a64a59b5725dc5f2c7bf920d') { throw 'BASE_HOLD' }
+          $headTree = git rev-parse 'HEAD^{tree}'
+          if ($LASTEXITCODE -ne 0 -or $headTree -cnotmatch '\A[0-9a-f]{40}\z') { throw 'HEAD_TREE_HOLD' }
+          $parentTree = git rev-parse "$parent^{tree}"
+          if ($LASTEXITCODE -ne 0 -or $parentTree -cne 'd301a94f8d9d72d1d2317578495a3feef9ab9b98') { throw 'BASE_TREE_HOLD' }
+          $changed = @(git diff --name-only HEAD^ HEAD)
+          if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 3 -or
+              $changed[0] -cne '.github/workflows/wlan-phy-capability-abi-v1-qa.yml' -or
+              $changed[1] -cne 'tools/qa_wlan_phy_capability_abi_v1.cpp' -or
+              $changed[2] -cne 'tools/qa_wlan_phy_capability_abi_v1.ps1') { throw 'SCOPE_HOLD' }
+          $source = git hash-object tools/qa_wlan_phy_capability_abi_v1.cpp
+          if ($LASTEXITCODE -ne 0 -or $source -cne 'ebe6fff96b14a9fbcd9ee87ff3882153fd752a05') { throw 'CPP_HOLD' }
+          $script = git hash-object tools/qa_wlan_phy_capability_abi_v1.ps1
+          if ($LASTEXITCODE -ne 0 -or $script -cne '3cf769312ca662b000b9bfab0df5a17cbaeb049d') { throw 'SCRIPT_HOLD' }
+          Write-Output "WLAN_PHY_ABI_V1_SCOPE=PASS HEAD_TREE=$headTree"
+      - name: Direct pinned x64 compiler and fixed PHY capability ABI assertions
+        shell: pwsh
+        run: .\tools\qa_wlan_phy_capability_abi_v1.ps1
