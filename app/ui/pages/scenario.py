@@ -62,6 +62,7 @@ from app.ui.pages.dhcp_client_service import DhcpClientServicePanel
 from app.ui.pages.adapter_rsc_status import RscPanel
 from app.ui.pages.prefix_precedence import PrefixPrecedencePanel
 from app.ui.pages.wlan_radio_status import WlanRadioPanel
+from app.ui.pages.wlan_phy_capability import WlanPhyPanel
 from app.ui.pages.ipv4_neighbor_cache import IPv4NeighborPanel
 from app.ui.pages.port_bind_guide import PortBindGuidePanel
 from app.ui.pages.wifi_manual_guide import WifiManualGuideButton
@@ -764,6 +765,8 @@ class ScenarioPage(QWidget):
         lay.addWidget(history)
         self.wlan_radio = WlanRadioPanel()
         lay.addWidget(self.wlan_radio, 0, Qt.AlignmentFlag.AlignLeft)
+        self.wlan_phy = WlanPhyPanel()
+        lay.addWidget(self.wlan_phy, 0, Qt.AlignmentFlag.AlignLeft)
 
         conflict = Panel()
         self.conflict_history_hint = QLabel("")
@@ -1707,6 +1710,8 @@ class ScenarioPage(QWidget):
             self.rsc_status.setMaximumWidth(width)
         if hasattr(self, "wlan_radio"):
             self.wlan_radio.setMaximumWidth(width)
+        if hasattr(self, "wlan_phy"):
+            self.wlan_phy.setMaximumWidth(width)
         if hasattr(self, "_neighbor_panel"):
             self._neighbor_panel.setMaximumWidth(width)
         if hasattr(self, "_dns_client_panel"):
@@ -3027,6 +3032,7 @@ class ScenarioPage(QWidget):
         self.rsc_status.retranslate()
         self.prefix_precedence.retranslate()
         self.wlan_radio.retranslate()
+        self.wlan_phy.retranslate()
         self.ipv4_neighbor.retranslate()
         self.port_bind_guide.retranslate()
         self.discovery_services_hint.setText(t("discovery_services.hint"))

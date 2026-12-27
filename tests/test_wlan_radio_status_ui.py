@@ -6,7 +6,7 @@ from threading import Event
 from unittest.mock import Mock
 
 from app import i18n_en, i18n_zh
-from core import wlan_radio_status as svc, i18n, platform_win as pw
+from core import wlan_radio_status as svc, wlan_native_session as session, i18n, platform_win as pw
 from app.ui.pages.wlan_radio_status import display_lines, status_key
 
 _GUID="12345678-1234-1234-1234-123456789abc"
@@ -146,9 +146,9 @@ def _setup(tmp_path,monkeypatch):
     for obj,attr in ((pw,"run_ps"),(pw,"run_ps_json"),(pw,"run_cmd"),(pw,"collect_adapters"),
                      (socket,"socket"),(socket,"getaddrinfo"),(subprocess,"run"),(subprocess,"Popen")):
         monkeypatch.setattr(obj,attr,forbidden)
-    monkeypatch.setattr(svc,"_SEALED",False)
-    monkeypatch.setattr(svc,"_ABANDONED",None)
-    monkeypatch.setattr(svc,"_system_powershell",forbidden)
+    monkeypatch.setattr(session,"_SEALED",False)
+    monkeypatch.setattr(session,"_ABANDONED",None)
+    monkeypatch.setattr(session,"_system_powershell",forbidden)
     prefs=Settings(str(tmp_path/"prefs.json"),{"auto_scan_on_start":False,"allow_network_probe":False,"check_updates":False})
     state=st.AppState(settings=prefs)
     window=mw.MainWindow(state,settings=prefs,elevated=False)
@@ -224,7 +224,7 @@ def test_actual_radio_inputs_matrix_locale_and_details(tmp_path,monkeypatch):
     try:
         assert not panel.entry_input.toPlainText() and not panel.btn_read.isEnabled()
         assert not panel.entry_input.isUndoRedoEnabled() and not panel.entry_input.acceptDrops()
-        for bad in ("",_GUID.upper(),_GUID+"\n"," "+_GUID,"{"+_GUID+"}",svc._ZERO,
+        for bad in ("",_GUID.upper(),_GUID+"\n"," "+_GUID,"{"+_GUID+"}",session._ZERO,
                     _GUID+";exit",_GUID+"\n"+_OTHER_GUID,_GUID[:-1]+"g",_GUID.replace("1","１",1)):
             panel.entry_input.setPlainText(bad);assert not panel.btn_read.isEnabled()
             mime=QMimeData();mime.setText(bad);panel.entry_input.insertFromMimeData(mime)
@@ -297,7 +297,7 @@ def test_actual_radio_inputs_matrix_locale_and_details(tmp_path,monkeypatch):
                 _details(panel,app,lines)
             prime(value)
         token=object();assert panel.begin(token,_GUID)
-        monkeypatch.setattr(svc,"_SEALED",True)
+        monkeypatch.setattr(session,"_SEALED",True)
         timeout=svc.WlanRadioSnapshot("timeout");panel.finish(token,timeout)
         assert panel._snapshot==timeout and panel.status.text()==i18n.t("wlan_radio.timeout")
         assert not panel.btn_read.isEnabled() and not panel.entry_input.isEnabled()
@@ -320,7 +320,7 @@ def test_actual_radio_runner_aba_stop_discarded_timeout_latch(tmp_path,monkeypat
     def fake_read(*,owner,interface_guid):
         calls.append((owner,interface_guid));entered.set();assert release.wait(5)
         if supplied[0].state=="timeout":
-            svc._SEALED=True
+            session._SEALED=True
         return svc.WlanRadioReadResult(owner,supplied[0])
     monkeypatch.setattr(mw,"read_owned_wlan_radio",fake_read)
     done=QSignalSpy(window._runner.finished);cancelled=QSignalSpy(window._runner.cancelled)
@@ -523,7 +523,7 @@ def test_actual_radio_reentrant_render_input_and_latch_admission(tmp_path,monkey
         def on_latch(text):
             original(text)
             if events or text!=i18n.t("wlan_radio.reading"):return
-            events.append(True);svc._SEALED=True
+            events.append(True);session._SEALED=True
         with monkeypatch.context() as m:
             m.setattr(panel.status,"setText",on_latch);panel.btn_read.click()
         assert events==[True] and len(calls)==before and panel._owner is window._wlan_radio_owner is None
@@ -532,7 +532,7 @@ def test_actual_radio_reentrant_render_input_and_latch_admission(tmp_path,monkey
         panel.clear();panel.entry_input.setPlainText(_GUID);window._on_wlan_radio_requested(_GUID)
         assert svc.session_blocked() and len(calls)==before
         # Simulated fresh app session for independent active-close fixture.
-        monkeypatch.setattr(svc,"_SEALED",False);panel._render()
+        monkeypatch.setattr(session,"_SEALED",False);panel._render()
         start();assert not window.close();drain()
         assert window._closing and not window.isVisible() and panel._snapshot is None
         assert state.report is None and not prefs.get_bool("allow_network_probe")
@@ -553,9 +553,9 @@ def test_actual_radio_narrow_scaled_geometry_no_horizontal_regression(monkeypatc
     forbidden=Mock(side_effect=AssertionError("unexpected provider/network"))
     for obj,attr in ((pw,"run_ps"),(pw,"run_ps_json"),(pw,"run_cmd"),(pw,"collect_adapters"),
                      (socket,"socket"),(socket,"getaddrinfo"),(subprocess,"run"),(subprocess,"Popen"),
-                     (svc,"_system_powershell")):
+                     (session,"_system_powershell")):
         monkeypatch.setattr(obj,attr,forbidden)
-    monkeypatch.setattr(svc,"_SEALED",False)
+    monkeypatch.setattr(session,"_SEALED",False)
     app=QApplication.instance() or QApplication(["wlan-radio-scaled","-platform","offscreen"])
     i18n.register_all({"zh":i18n_zh.CATALOG,"en":i18n_en.CATALOG})
     old=i18n.get_language()

@@ -5,25 +5,14 @@ Only closed counts leave the isolated child. Provider runtime is unverified.
 """
 from __future__ import annotations
 
-import ctypes
 from dataclasses import dataclass
 import json
-import os
-import re
-import struct
-import subprocess
-import sysconfig
-import threading
 
-from . import platform_win as pw
+from .wlan_native_session import _read_fixed_child, session_blocked, valid_guid
 
-_GUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.ASCII)
-_ZERO = "00000000-0000-0000-0000-000000000000"
 _PROVIDER_STATES = ("none", "access_denied", "incompatible", "malformed", "unavailable")
 _OTHER = _PROVIDER_STATES + ("invalid_input", "timeout", "busy", "session_blocked")
 _MAX_OUTPUT = 512
-_TIMEOUT = 5.0
-_KILL_WAIT = 1.0
 
 _NATIVE_CS = r'''
 using System;
@@ -236,11 +225,6 @@ class WlanRadioReadResult:
     snapshot: WlanRadioSnapshot
 
 
-def valid_guid(value: object) -> bool:
-    """Canonical lowercase D form only, not zero; no trimming or coercion."""
-    return type(value) is str and _GUID.fullmatch(value) is not None and value != _ZERO
-
-
 def valid_result(value: object) -> bool:
     if type(value) is not WlanRadioSnapshot or type(value.state) is not str:
         return False
@@ -290,125 +274,9 @@ def _parse(output: object) -> WlanRadioSnapshot:
         return WlanRadioSnapshot("malformed")
 
 
-def _supported_process() -> bool:
-    return pw.IS_WINDOWS and struct.calcsize("P") == 8 and sysconfig.get_platform() == "win-amd64"
-
-
-def _system_powershell() -> str | None:
-    """Fixed OS Windows directory, never PATH or user environment root."""
-    try:
-        # Non-network local path lookup only. Search System32 for kernel32 itself.
-        kernel = ctypes.WinDLL("kernel32.dll", winmode=0x00000800)
-        get_dir = kernel.GetSystemWindowsDirectoryW
-        get_dir.argtypes = (ctypes.POINTER(ctypes.c_wchar), ctypes.c_uint32)
-        get_dir.restype = ctypes.c_uint32
-        buffer = ctypes.create_unicode_buffer(32768)
-        length = get_dir(buffer, len(buffer))
-        if type(length) is not int or not 1 <= length < len(buffer):
-            return None
-        root = buffer.value
-        drive, _ = os.path.splitdrive(root)
-        if (len(root) != length or not re.fullmatch(r"[A-Za-z]:", drive, re.ASCII)
-                or not os.path.isabs(root) or os.path.normpath(root) != root
-                or os.path.normcase(os.path.realpath(root)) != os.path.normcase(root)):
-            return None
-        exe = os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-        if (not os.path.isfile(exe) or os.path.islink(exe)
-                or os.path.normcase(os.path.realpath(exe)) != os.path.normcase(exe)):
-            return None
-        return exe
-    except Exception:
-        return None
-
-
-# No overlapping native attempts, including while timeout cleanup is in flight.
-# An unknown drain permanently seals this feature in the current app process.
-# Keep at most one abandoned Popen so its reader pipes cannot be closed/joined
-# on the caller's path; there is no broad process-tree kill or automatic retry.
-_LOCK = threading.Lock()
-_SEALED = False
-_ABANDONED = None
-
-
-def session_blocked() -> bool:
-    """Read the permanent app-session latch without launching or waiting."""
-    return _SEALED
-
-
-def _abandon(process) -> None:
-    global _SEALED, _ABANDONED
-    _SEALED = True
-    _ABANDONED = process
-    if process is not None:
-        try:
-            process.kill()  # This exact Popen's process handle only.
-        except Exception:
-            pass
-        try:
-            process.wait(timeout=_KILL_WAIT)
-        except Exception:
-            pass
-    # No communicate/close/join/context-manager wait here. A compiler child
-    # may keep a pipe open; its cleanup and native finally are not proven.
-    # The caller's bounded communicate and bounded wait are not guarantees
-    # about arbitrary OS process-creation latency or provider cancellation.
-
-
 def read_owned_wlan_radio(*, owner: object, interface_guid: object) -> WlanRadioReadResult:
-    global _SEALED
-    def result(state: str) -> WlanRadioReadResult:
-        return WlanRadioReadResult(owner, WlanRadioSnapshot(state))
-
-    if not valid_guid(interface_guid):
-        return result("invalid_input")
-    try:
-        if not _supported_process():
-            return result("incompatible")
-    except Exception:
-        return result("incompatible")
-    if not _LOCK.acquire(blocking=False):
-        return result("busy")
-    process = None
-    uncertain = False
-    try:
-        if _SEALED:
-            return result("session_blocked")
-        exe = _system_powershell()
-        if not exe:
-            return result("incompatible")
-        # Once construction is attempted, even an exception class alone does
-        # not prove the child was never created. Seal on any uncertain exit.
-        uncertain = True
-        process = subprocess.Popen(
-            [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", _READ_PS],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            creationflags=pw.CREATE_NO_WINDOW,
-        )
-        try:
-            # Exactly 37 ASCII bytes, well below the redirected pipe capacity.
-            output, _ = process.communicate((interface_guid + "\n").encode("ascii"), timeout=_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            _abandon(process)
-            return result("timeout")
-        code = process.returncode
-        if type(code) is not int or code != 0:
-            _abandon(process)
-            return result("unavailable")
-        uncertain = False  # A successful drain and exact zero exit are known.
-        return WlanRadioReadResult(owner, _parse(output))
-    except BaseException as exc:
-        # Preserve interrupts/SystemExit, but never reopen the launch gate
-        # while construction, drain, or exit evidence is still uncertain.
-        if uncertain and not _SEALED:
-            try:
-                _abandon(process)
-            except BaseException:
-                # A cleanup interrupt cannot unseal. If already handling
-                # an interrupt, keep the original rather than replacing it.
-                if isinstance(exc, Exception):
-                    raise
-        if isinstance(exc, Exception):
-            return result("unavailable")
-        raise
-    finally:
-        _LOCK.release()
+    return _read_fixed_child(
+        feature="radio", interface_guid=interface_guid,
+        on_state=lambda state: WlanRadioReadResult(owner, WlanRadioSnapshot(state)),
+        on_output=lambda output: WlanRadioReadResult(owner, _parse(output)),
+    )
