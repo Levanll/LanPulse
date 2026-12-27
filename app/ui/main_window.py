@@ -52,6 +52,8 @@ from core.ipv4_neighbor_cache import (IPv4NeighborReadResult, IPv4NeighborSnapsh
     normalize_index as normalize_neighbor_index, read_owned_ipv4_neighbor, valid_result as valid_ipv4_neighbor)
 from core.adapter_rsc_status import (RscReadResult, RscSnapshot, read_owned_rsc,
     valid_result as valid_rsc_status)
+from core.prefix_precedence import (PrefixPrecedenceReadResult, PrefixPrecedenceSnapshot,
+    read_owned_prefix_precedence, valid_result as valid_prefix_precedence)
 from core.wlan_radio_status import (WlanRadioReadResult, WlanRadioSnapshot, read_owned_wlan_radio,
     session_blocked as wlan_radio_session_blocked, valid_guid as valid_wlan_guid, valid_result as valid_wlan_radio)
 from core.dhcp_client_service import (DhcpClientServiceReadResult, DhcpClientServiceSnapshot,
@@ -165,6 +167,7 @@ class MainWindow(QMainWindow):
         self._discovery_owner: object | None = None
         self._binding_owner: object | None = None
         self._ipv6_policy_owner: object | None = None
+        self._prefix_precedence_owner: object | None = None
         self._firewall_owner: object | None = None
         self._wired_owner: object | None = None
         self._power_owner: object | None = None
@@ -435,6 +438,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.dhcp_client_service.stop_requested.connect(self._on_dhcp_client_service_stop_requested)
         self.scenario_page.rsc_status.requested.connect(self._on_rsc_status_requested)
         self.scenario_page.rsc_status.stop_requested.connect(self._on_rsc_status_stop_requested)
+        self.scenario_page.prefix_precedence.requested.connect(self._on_prefix_precedence_requested)
+        self.scenario_page.prefix_precedence.stop_requested.connect(self._on_prefix_precedence_stop_requested)
         self.scenario_page.wlan_radio.requested.connect(self._on_wlan_radio_requested)
         self.scenario_page.wlan_radio.stop_requested.connect(self._on_wlan_radio_stop_requested)
         self.scenario_page.ipv4_neighbor.requested.connect(self._on_ipv4_neighbor_requested)
@@ -1452,6 +1457,64 @@ class MainWindow(QMainWindow):
             result = None
         self.scenario_page.rsc_status.finish(owner, result, render=not self._closing)
 
+    def _on_prefix_precedence_requested(self) -> None:
+        runner, page = self._runner, self.scenario_page
+        panel = page.prefix_precedence
+        pending, prior_owner = self._pending_kind, self._prefix_precedence_owner
+        if self._closing:
+            return
+        if runner.busy or pending or prior_owner is not None:
+            self.toast.show_message(t("prefix_precedence.busy"))
+            return
+        owner = object()
+        if not panel.begin(owner):
+            return
+        # Rendering can synchronously stop, clear, close or admit another task.
+        if (self._closing or self._runner is not runner or self.scenario_page is not page
+                or page.prefix_precedence is not panel or runner.busy or self._pending_kind != pending
+                or self._prefix_precedence_owner is not prior_owner or panel._owner is not owner
+                or not panel._valid or panel._dialog is not None):
+            if panel._owner is owner:
+                panel.finish(owner, None, render=not self._closing)
+            return
+        self._prefix_precedence_owner = owner
+        self._pending_kind = "prefix_precedence"
+        if not runner.run(read_owned_prefix_precedence, owner=owner):
+            if self._prefix_precedence_owner is owner and self._pending_kind == "prefix_precedence":
+                self._pending_kind = ""
+                self._finish_prefix_precedence(None, failed=True)
+
+    def _on_prefix_precedence_stop_requested(self) -> None:
+        runner, panel, owner = self._runner, self.scenario_page.prefix_precedence, self._prefix_precedence_owner
+        if self._closing:
+            return
+        if owner is None:
+            # Stop may become enabled before begin's render returns.
+            provisional = panel._owner
+            if provisional is not None and panel._state == "reading":
+                panel.stop(provisional)
+            return
+        if (self._pending_kind == "prefix_precedence"
+                and panel._owner is owner and runner.cancel()):
+            if self._runner is runner and self._pending_kind == "prefix_precedence" and self._prefix_precedence_owner is owner:
+                panel.stop(owner)
+
+    def _finish_prefix_precedence(self, value, *, failed: bool = False) -> None:
+        owner, self._prefix_precedence_owner = self._prefix_precedence_owner, None
+        if owner is None:
+            return
+        if self._closing:
+            result = None
+        elif type(value) is PrefixPrecedenceReadResult and value.owner is owner and valid_prefix_precedence(value.snapshot):
+            result = value.snapshot
+        elif failed:
+            result = PrefixPrecedenceSnapshot()
+        elif value is not None:
+            result = PrefixPrecedenceSnapshot("malformed")
+        else:
+            result = None
+        self.scenario_page.prefix_precedence.finish(owner, result, render=not self._closing)
+
     def _on_smb_policy_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("smb_policy.busy"))
@@ -2391,6 +2454,9 @@ class MainWindow(QMainWindow):
         if kind == "rsc_status":
             self._finish_rsc_status(value)
             return
+        if kind == "prefix_precedence":
+            self._finish_prefix_precedence(value)
+            return
         if kind == "wlan_radio":
             self._finish_wlan_radio(value)
             return
@@ -2596,6 +2662,8 @@ class MainWindow(QMainWindow):
             self._finish_dhcp_client_service(None)
         if kind == "rsc_status":
             self._finish_rsc_status(None)
+        if kind == "prefix_precedence":
+            self._finish_prefix_precedence(None)
         if kind == "wlan_radio":
             self._finish_wlan_radio(None)
         if kind == "smb_policy":
@@ -2701,6 +2769,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "rsc_status":
             self._finish_rsc_status(None, failed=True)
+            return
+        if kind == "prefix_precedence":
+            self._finish_prefix_precedence(None, failed=True)
             return
         if kind == "wlan_radio":
             self._finish_wlan_radio(None, failed=True)

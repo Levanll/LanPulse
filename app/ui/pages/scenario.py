@@ -60,6 +60,7 @@ from app.ui.pages.dns_registration_config import DnsRegistrationPanel
 from app.ui.pages.dns_cache_observation import DnsCachePanel
 from app.ui.pages.dhcp_client_service import DhcpClientServicePanel
 from app.ui.pages.adapter_rsc_status import RscPanel
+from app.ui.pages.prefix_precedence import PrefixPrecedencePanel
 from app.ui.pages.wlan_radio_status import WlanRadioPanel
 from app.ui.pages.ipv4_neighbor_cache import IPv4NeighborPanel
 from app.ui.pages.port_bind_guide import PortBindGuidePanel
@@ -1172,6 +1173,8 @@ class ScenarioPage(QWidget):
         ipv6_policy.body.addWidget(self.ipv6_global_policy_status)
         self._ipv6_policy_panel = ipv6_policy
         lay.addWidget(ipv6_policy, 0, Qt.AlignmentFlag.AlignLeft)
+        self.prefix_precedence = PrefixPrecedencePanel()
+        lay.addWidget(self.prefix_precedence, 0, Qt.AlignmentFlag.AlignLeft)
         self._fit_bounded_panels()
 
         neighbor = Panel()
@@ -1692,6 +1695,8 @@ class ScenarioPage(QWidget):
             self._binding_panel.setMaximumWidth(width)
         if hasattr(self, "_ipv6_policy_panel"):
             self._ipv6_policy_panel.setMaximumWidth(width)
+        if hasattr(self, "prefix_precedence"):
+            self.prefix_precedence.setMaximumWidth(width)
         if hasattr(self, "_firewall_panel"):
             self._firewall_panel.setMaximumWidth(width)
         if hasattr(self, "_wired_panel"):
@@ -3020,6 +3025,7 @@ class ScenarioPage(QWidget):
         self.dns_cache.retranslate()
         self.dhcp_client_service.retranslate()
         self.rsc_status.retranslate()
+        self.prefix_precedence.retranslate()
         self.wlan_radio.retranslate()
         self.ipv4_neighbor.retranslate()
         self.port_bind_guide.retranslate()

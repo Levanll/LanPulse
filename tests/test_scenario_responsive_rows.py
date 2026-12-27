@@ -571,6 +571,20 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
         assert remote_inputs[0] is not remote_inputs[1] and all(widget.parentWidget() is remote for widget in remote_inputs)
         remote_children = [remote.body.itemAt(i).widget() for i in range(remote.body.count())]
         assert tuple(child for child in remote_children if child in remote_inputs+remote_buttons) == remote_inputs+remote_buttons
+        # Prefix precedence is independent of the IPv6 global registry policy
+        # panel. All four native actions enter this same before/after gate.
+        prefix = page.prefix_precedence
+        global_policy = page.btn_ipv6_global_policy.parentWidget()
+        assert sum(item is prefix for item in panels) == sum(item is global_policy for item in panels) == 1
+        assert next(i for i, item in enumerate(panels) if item is prefix) == (
+            next(i for i, item in enumerate(panels) if item is global_policy) + 1)
+        assert prefix.parentWidget() is inner and prefix.layout() is prefix.body
+        prefix_buttons = (prefix.btn_read, prefix.btn_stop, prefix.btn_details, prefix.btn_clear)
+        assert len(set(prefix_buttons)) == 4
+        assert all(button.parentWidget() is prefix and sum(item is button for item in buttons) == 1
+                   for button in prefix_buttons)
+        prefix_children = [prefix.body.itemAt(i).widget() for i in range(prefix.body.count())]
+        assert tuple(child for child in prefix_children if child in prefix_buttons) == prefix_buttons
         for button in buttons:
             preferred = button.minimumSizeHint().expandedTo(button.sizeHint())
             assert button.width() >= preferred.width() and button.height() >= preferred.height(), button.text()
