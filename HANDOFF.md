@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2827 条双语文案 / 1311 项测试（当前 WLAN 无线电完整 UI V4 候选预期；V2 核心正式 Windows PR 1306 主用例、192 子测试、零跳过，各 2792 键及全部门禁实际通过；五新增 Qt 用例和 35 双语键待正式 CI）。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2827 条双语文案 / 1311 项测试（当前 WLAN 无线电完整 UI V5 候选预期；V2 核心正式 Windows PR 1306 主用例、192 子测试、零跳过，各 2792 键及全部门禁实际通过；五新增 Qt 用例和 35 双语键待正式 CI）。
 
 ---
 
@@ -1333,7 +1333,7 @@ v1.7.71 正式公开版本：最终主分支 `01885ff24f0681a3601425816db1401507
 
 五新增静态主用例预期：严格 GUID/闭合 JSON/九格、系统路径与 x64 guard 模拟、固定启动和身份仅 stdin、超时/未知构造和排空/退出码/忙及禁止重试模拟（包括两种 BaseException 与清理中断）、Windows PS AST 与生产 C# 精确声明编译/反射及纯分离缓冲和假传输拥有权/清理（不实例化 NativeTransport，不调用真实 WLAN DLL/API；Windows 用例独立证明编译和合成行为，不证明提供程序）。全量预期 1306 主用例、192 子测试、各 2792 键、零跳过，实际结果须正式 CI 独立核验；核心不可单独合并，无 UI、版本或发行变化。
 
-### 2026-12-27 WLAN 无线电完整 UI V4 候选（未实际 UI 验证）
+### 2026-12-27 WLAN 无线电完整 UI V4/V5 候选（V4 实际 CI 未通过）
 
 V2 核心正式 #373 第一次 Windows PR run 52047250181/job160929669537 attempt1 全通过，head `84fca2318cfac74fcc4bc7173ceb6d46c3b49897`、实际 checkout `9e163cbc35f652a51d5cf1dc5a1ec0c698171e9f`，精确树 `c7442b20b678d158f4993e59563af052c4b2b3b0`，有序父 `0ce3f0864a79441c5020524decefcae352402848` 与上述 V2 head。1306 passed、345 warnings、192 subtests、零跳过、385.51 秒，各 2792 键及一致性、i18n、隐私、站点、字节编译全部成功；生产 C# 编译/固定 PInvoke 元数据的反射、纯分离缓冲/假传输所有权清理、PS AST 与启动/身份仅 stdin/未知进程状态锁止模拟测试实际通过（pytest -q 未单独显示 C# 终端 marker，不声称日志打印该 marker）；未实例化 NativeTransport 或调用实际 WLAN 提供程序。孤立核心不单独合并。
 
@@ -1342,3 +1342,7 @@ V3/V4 新增 Wi-Fi 历史和可用性面板之后的独立只读区域，保留�
 V3 源码审核发现 begin 的同步渲染可先启用 Stop，在主窗口尚未登记 owner/pending 时点击会被原入口忽略；V4 仅修正该入口，主窗口没有已登记 owner 时使仍处于 reading 的 provisional panel owner 失效，现有 post-begin guard 拒绝启动，保留已登记 owner 的 runner.cancel/排空路径。新增同一既有 Qt 用例中在 begin 状态 setText 同步点击真实 Stop 控件的回归，必须零启动、无 owner/pending、无 snapshot；未实际运行，其他 V3 路径和核心不改。
 
 新增五项实际 Qt 静态主用例：严格输入/整份粘贴拒绝、同步粘贴重入、全部九格和独立状态双语、超时/清除后的锁止及主窗/正常与放大字体/强制溢出和 570×460、420×300 详情完整自然 HFW；实际按键启动及 owner/ABA/停止/排空后丢弃超时仍锁止、无第二启动；modal/其他任务/报告三格式与设置审计隔离；语言切换和同步 render/clear/输入 ABA/锁止及活动关闭；独立场景 813×700（1.0/1.4/1.6）、810×700、570×700 全原生动作与输入可达，原 #358 全局恢复前后检查增加此 panel/输入/四按钮准确物理归属，不放宽其他断言。所有网络/提供程序/进程调用在 Qt 用例仅模拟或禁止。新增 35 双语键，预期 1311 主用例、192 子测试、各 2827 键、零跳过及全部门禁，以实际正式 CI 为准。当前未合并/未发布，正式公开仍为 v1.7.72。
+
+### 2026-12-27 WLAN 完整 UI V5 取消分发修正（待正式 CI）
+
+V4 #373 第一次完整 Windows PR run 52048762152/job160934551003 attempt1 实际失败，head `babe86570ea9f5e554ee9a772fb87ad6492b047f`、实际 checkout `cf94fa01469c91e94a414f839ab153c3746b55c6`，精确树 `3244d33adc093ccbec3c0c7abd714ea7c8d479f6`，有序父 `0ce3f0864a79441c5020524decefcae352402848` 与上述 V4 head。2 failed、1309 passed、361 warnings、192 subtests、387.29 秒；一致性、i18n、隐私、站点、字节编译因前序测试失败均跳过，不宣称整体通过。旧门禁和另外三个新增 UI 主用例未失败。两失败定位 `test_actual_radio_runner_aba_stop_discarded_timeout_latch` 第 342 行（实际停止丢弃超时后 drain）及 `test_actual_radio_reentrant_render_input_and_latch_admission` 第 465 行（此前同步 Stop、锁止检查已执行，活动关闭后 drain）；实际 runner busy False 而 panel/main owner 仍存在，不归因于测试时序。精确源码确认 MainWindow 已接成功与失败分发，但 `_on_task_cancelled` 缺 WLAN 分支。TaskRunner 实际结束后清 busy 并发 cancelled，主窗口没有释放 WLAN owner，符合两个失败。V5 只补在 RSC cancellation 后调用 `_finish_wlan_radio(None)`，不提前 return，继续既有关闭和状态收尾；原五新增测试及全部旧断言字节不变，原两失败直接验证丢弃超时锁止、活动关闭和 owner/pending 清理。保留所有 V4/V2 原生安全/隐私及会话锁止边界；没有复跑 V4、无实际提供程序、未合并/发布，正式公开仍为 v1.7.72。新精确 V5 完整 Windows CI 预期 1311 主用例、192 子测试、各 2827 双语键、零跳过及全部门禁，以实际结果为准。

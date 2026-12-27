@@ -2523,6 +2523,8 @@ class MainWindow(QMainWindow):
             self._finish_dhcp_client_service(None)
         if kind == "rsc_status":
             self._finish_rsc_status(None)
+        if kind == "wlan_radio":
+            self._finish_wlan_radio(None)
         if kind == "smb_policy":
             self._finish_smb_policy(None)
 
