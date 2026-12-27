@@ -555,6 +555,22 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
         assert radio.entry_input.parentWidget() is radio
         assert tuple(child for child in radio_children if child in (radio.entry_input,)+radio_buttons) == (
             radio.entry_input,)+radio_buttons
+        # The remote TCP input pair and all four native controls are owned
+        # by one distinct panel directly after local UDP, not a local bind test.
+        remote = page.remote_tcp
+        udp = page.local_udp
+        assert sum(item is remote for item in panels) == sum(item is udp for item in panels) == 1
+        assert next(i for i, item in enumerate(panels) if item is remote) == (
+            next(i for i, item in enumerate(panels) if item is udp) + 1)
+        assert remote.parentWidget() is inner and remote.layout() is remote.body
+        remote_buttons = (remote.btn_read, remote.btn_stop, remote.btn_details, remote.btn_clear)
+        assert len(set(remote_buttons)) == 4
+        assert all(button.parentWidget() is remote and sum(item is button for item in buttons) == 1
+                   for button in remote_buttons)
+        remote_inputs = (remote.entry_input, remote.port_input)
+        assert remote_inputs[0] is not remote_inputs[1] and all(widget.parentWidget() is remote for widget in remote_inputs)
+        remote_children = [remote.body.itemAt(i).widget() for i in range(remote.body.count())]
+        assert tuple(child for child in remote_children if child in remote_inputs+remote_buttons) == remote_inputs+remote_buttons
         for button in buttons:
             preferred = button.minimumSizeHint().expandedTo(button.sizeHint())
             assert button.width() >= preferred.width() and button.height() >= preferred.height(), button.text()
