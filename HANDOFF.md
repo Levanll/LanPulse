@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2827 条双语文案 / 1311 项测试（#373 WLAN 无线电完整 UI V5 正式 Windows PR 与合并主分支均通过 1311 主用例、192 子测试、零跳过、各 2827 键及全部门禁；未调用真实提供程序。v1.7.73 仅准备元数据，正式发布和部署待独立核验）。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2827 条双语文案 / 1315 项测试（当前仅精确远端 IPv4 TCP 状态核心候选预期；已独立核验公开 v1.7.73 正式 Windows Release 1311 主用例、192 子测试、零跳过、各 2827 键及全部门禁；新增四用例待正式 CI）。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1311 个静态主用例；当前源码预期，以实际结果为准）
+# 全量测试（1315 个静态主用例；当前源码预期，以实际结果为准）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1311 项（当前源码静态主用例数量）
+├── tests/                     1315 项（当前源码静态主用例数量）
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1311 项（#373 V5 正式 Windows PR 和合并主分支均通过） |
+| 单元 | `pytest tests -q` | 1315 项（当前精确远端 TCP 核心候选预期，未实测；v1.7.73 正式 Release 1311 项通过） |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1354,3 +1354,15 @@ V4 #373 第一次完整 Windows PR run 52048762152/job160934551003 attempt1 实�
 仅完整 UI V5 squash 合并精确主分支 `6a25c66681040257dd1222f5412702838adcaa49`、同精确树、唯一父 `0ce3f0864a79441c5020524decefcae352402848`。第一次 postmerge Windows CI 52050950175/job160941612189 attempt1 全通过，实际 checkout 同主分支提交，1311 passed、361 warnings、192 subtests、零跳过、412.60 秒，双语各 2827 键及全部一致性、i18n、隐私、站点、字节编译门禁成功。独立固定 x64 SDK ABI V2 的编译期断言/未链接对象及清理实际通过；正式用例编译生产 C#、检查 PS AST 和 PInvoke 元数据，仅分离合成固定缓冲/假传输和模拟进程，无真实 WLAN API 或设备状态读取。真实客户端提供程序兼容性未知，不声称实际无线电、故障或网络状态，亦不声称所有系统 DPI 实机验证。
 
 仅用户主动输入已核实的一个当前规范小写非全零 WLAN 接口 GUID 后点击读取，应用不自动枚举/选择/扫描/连接查询/请求位置权限/发包或切换无线电、飞行模式、设置、评分、自动修复；仅报告九格硬件/软件状态与返回 PHY 记录数，不代表实际故障、硬件损坏、开关位置或互联网可达。GUID 仅经子进程 stdin，应用不保存到设置/日志/报告/导出，本机仍可能审计。超时或不确定构造、排空、退出后当前应用进程锁止，不重试或杀进程树，Clear 不解锁，Stop 仅丢弃结果，不保证编译子进程、提供程序停止或强制终止后清理。v1.7.73 只准备标准 12 路径元数据，旧更新清单五字段/URL 与三标准资产链接保留；正式标签、发行资产/校验清单、发布后 Pages 与实际双语站点仍需独立核验。2026-12-27 UTC 只读核查 v1.7.73 标签及 Release 均 404，最新正式公开仍为 v1.7.72（Release 499089157）。历史 8/15 动作覆盖不是本次原生系统验证。
+
+### 2026-12-27 精确远端 IPv4 TCP 状态只读核心 V1 候选（未接 UI）
+
+当前公开 v1.7.73 已独立核验，精确主分支及轻量标签 `364ec7576584fa272e5e5417155db4e716c37e3a`、树 `a391e74be0553cce7363c3f6e876d70456459eba`。元数据 #374 正式 CI 52052496551/job160946605992 实际 1311+192/各2827 全门禁通过；最终 main 52053361155/job160949372173 实际相同 1311+192/各2827，全通过；官方标签 52054257254 成功。正式 Release 52054452081/job160952850045 attempt1 实际精确 checkout、1311 passed、361 warnings、192 subtests、零跳过、421.65 秒、各2827键及全部门禁，三标准公开资产与严格 CRLF/两空格/大写摘要校验清单一致，Release 499164521。发布后 Pages 52055427810/build160956020631/deploy160956096626 成功、同精确源，实际双语 HTTPS 页面和旧更新清单分别验证 HTTP200、完整 Git blob 字节哈希、三标准链接和五字段。此前 v1.7.73 未发布描述为历史状态。未调用真实 WLAN 提供程序。
+
+实际痛点（个案，非流行率或因果证明）：[Codex Windows 组件在系统代理正常时卡住 issue #69450](https://github.com/openai/codex/issues/69450) 2026-12-22 用户报告局部组件无法连接，用户自己的 netstat 样本观察到直接 TCP/443 的 SYN_SENT 而其他聊天可用；[NetBird Windows 短时断连 issue #5984](https://github.com/netbirdio/netbird/issues/5984) 有 TCP 尝试超时的用户个案。借鉴微软官方 [Sysinternals TCPView](https://learn.microsoft.com/sysinternals/downloads/tcpview) 区分本地/远端地址、端口与 TCP 状态的观察概念，不复制实现，不采用其全量端点列表、反向解析、进程标识或关闭连接。当前产品已有本地 TCP Listen 端口计数、UDP 端点、一般 TCP 主动测试及目标 DNS/路由提示，但没有手工指定远端字段的本机连接表状态计数。
+
+V1 仅接受用户明确提供一个已知规范点分 IPv4（首字节 1–223，允许环回供本机代理/私网/公网等已知目标；拒绝 0/8、224/4、240/4、IPv6、域名、通配符、前导零、范围、掩码、作用域和非规范形式）及规范正十进制端口 1–65535，不自动转换/查询/选择，不推断子网/广播/路由。固定本机 CimCmdlets Get-CimInstance 命名空间 root/StandardCimv2、精确 MSFT_NetTCPConnection、WQL 等值 RemoteAddress 和 RemotePort 过滤、-Shallow、仅请求 RemoteAddress/RemotePort/State；微软 [Get-CimInstance](https://learn.microsoft.com/en-us/powershell/module/cimcmdlets/get-ciminstance?view=powershell-5.1) 明确 -Property 仍可返回键属性，应用不访问/检查/输出其他字段，不声称提供程序没有返回。128 返回行接受上限（第129条超限哨兵，不显示部分结果），五秒子进程等待，不保证系统提供程序停止/内部工作或捕获内存有界。严格实际 sealed CimInstance 与原始 PSBase 元数据/类/命名空间、不强制类型转换；每行 RemoteAddress 实际 CIM String、CLR string 精确 ordinal 地址，RemotePort 实际 CIM UInt16、CLR uint16 相等才接受；任何身份不匹配全量拒绝。State 实际 CIM UInt8、CLR byte，严格依 [MSFT_NetTCPConnection](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/nettcpipprov/msft-nettcpconnection) 文档已命名 1–12 计数（Closed、Listen、SynSent、SynReceived、Established、FinWait1、FinWait2、CloseWait、Closing、LastAck、TimeWait、DeleteTCB），其他值/缺失/空/错类型独立未确认；cmdlet 文档也列 Bound，但上述类未给该状态数值，不猜测映射。计数和等于返回记录数，不代表独立连接/进程或全部系统连接；零、超限、不可用、不兼容、格式未确认、无效输入分别显示，拒绝未知 schema/重复键/超长输出，512 字符为捕获后解析门禁。
+
+不主动连接/发包、DNS/反向查找、不读 PID/进程/本地端点/时间/其他字段，不展示或保存远端地址、端口、原始记录/错误，不写设置、日志、报告、导出、评分或建议，不修改连接、路由、防护或自动修复。规范输入只作为固定 PowerShell 字面量，Windows 命令审计可能登记输入；应用不返回或持久化。时点 SYN_SENT 不证明超时或阻断，Established 不证明应用会话/TLS/可达性/互联网正常，无匹配不证明没有连接；不推断具体进程、代理/VPN 路径、故障原因或提供程序兼容性。文档声明最低客户端 Windows8，但真实 Windows 客户端提供程序未实测。本核心没有 UI/自动调用，不单独合并。
+
+四新增静态主用例拟验证严格地址和端口/闭合13计数及边界；模拟固定本机命令、精确 owner/原始输出隐私与失败；真实 helper 模拟进程超时不泄露输入；Windows PowerShell AST 固定命令/三属性/129哨兵及纯分离 MMI 实例的真实类型、所有12状态+未知、错误身份/类型/碰撞/伪 ETS/128与129边界和注入假 reader（不执行实际 Get-CimInstance 或网络提供程序）。全量预期 1315 主用例、192 子测试、各语言2827键、零跳过及全部门禁，以独立源码审核与正式 CI 实际结果为准。候选未集成 UI、未执行测试、未合并或版本变化。
