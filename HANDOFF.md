@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2763 条双语文案 / 1292 项测试（#367 IPv4 邻居缓存完整 UI 与 #369 SMB 指引自有最小高度修正均已合并；#369 正式 Windows PR、合并主分支 CI 实际 1292 主用例、192 子测试、零跳过、各 2763 键和全部门禁成功；未接触真实提供程序或网络。v1.7.71 仅准备重新基于新主分支的发行元数据 V2，公开发布与站点实际部署尚待独立核验，旧 #368 HOLD）。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2763 条双语文案 / 1296 项测试（v1.7.71 已正式发布与部署并独立核验；以下 RSC 配置与运行状态只读孤立核心候选新增四个预期主用例，正式 Windows 全部门禁尚待，未读取真实提供程序或网络）。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1292 个静态主用例；当前源码预期，以实际结果为准）
+# 全量测试（1296 个静态主用例；当前源码预期，以实际结果为准）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1292 项（当前源码静态主用例数量）
+├── tests/                     1296 项（当前源码静态主用例数量）
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1292 项（#369 正式 Windows PR 与合并主分支 CI 均通过） |
+| 单元 | `pytest tests -q` | 1296 项（RSC 孤立核心候选预期；v1.7.71 正式 1292 主用例全通过） |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1295,3 +1295,13 @@ v1.7.70 正式公开版本：最终主分支 `ce3ab788f0db8ffdd8874298ffd7fab0e0
 #369 最小 SMB 产品修正正式 Windows PR 52029932754/job160873678141 attempt1 成功，head `78aa5e57a7074a129a21dee0c71bb11f1720c4e2`，实际 checkout `9703ba3e012226a7635a6b7fdd6fe3d472550db0`，精确树 `7085d5e61f0905f78bc0fcc8ccc861f9420fda00`，父 `f6f2e9a0ae93dc7cc618b71088053b6e27af403e` 与上述 head。1292 passed、323 warnings、192 subtests、零跳过、376.65 秒，各语言 2763 键及一致性、i18n 无缺失/重复、隐私、站点、字节编译全部门禁成功。原 SMB 主窗最小尺寸、自然换行、滚动顶/底、双语、放大字体、强制横向溢出、读/取消/关闭及原全局恢复前后几何断言全保留且通过；独立 min0 QLabel 自然高度和新增实际 Qt 窄窗扩大时同文案的自有最小高度随自然高度缩小、两语言/字体复原及外部最小高度保留验证通过。正式测试不改变原诊断：曾独立证实 SMB 自有最小高度膨胀 75 像素，而旧 #368 的 y=-116 未在隔离诊断复现，不声明膨胀为该失败的直接或唯一原因。没有修改 SMB 文案、查询、网络、防护建议或其他面板，不调用真实邻居/SMB 提供程序，不证明真实网络、设备状态或全部系统 DPI。
 
 #369 squash 合并产品主分支 `12d3a33f6d93344c3102fa201127755a64b703b1`，同精确树，唯一父 `f6f2e9a0ae93dc7cc618b71088053b6e27af403e`。首次 postmerge Windows CI 52030817751/job160876589624 attempt1 成功，实际 checkout 同主分支提交，1292 passed、323 warnings、192 subtests、零跳过、376.29 秒，各语言 2763 键，所有一致性、i18n、隐私、站点及字节编译门禁成功。重新基于该确定主分支准备 v1.7.71 标准 12 路径元数据 V2，补充 SMB 指引尺寸变化后多余自有最小高度修正，保留原 IPv4 邻居只读手动双输入、时点缓存状态与所有网络/隐私/修复限制、旧更新清单五字段和三标准资产链接。当前公开发行仍 v1.7.70；2026-12-27 UTC 独立只读复核 v1.7.71 标签与 Release 均 404、latest v1.7.70。旧 #368 元数据候选不合并、不强制改写，新的独立元数据正式 PR 与合并 CI、标签、发布资产、SHA256SUMS、Pages 实际部署均须重新核验；不把源码或测试通过当作正式发布。历史 8/15 动作覆盖不是本次原生系统验证。
+
+### 2026-12-27 RSC 配置与运行状态只读观察（孤立核心 V1 候选，未集成界面）
+
+v1.7.71 正式公开版本：最终主分支 `01885ff24f0681a3601425816db14015074fb1ea`、树 `d3acb1844b9d0d45ed8859c9d6fb623fb01ecd2d`，正式主 CI 52033049151/job160883851057 attempt1 实际 1292 passed、323 warnings、192 subtests、零跳过、367.70 秒，各语言 2763 键及全部门禁。标签工作流 52034874488 成功，实际轻量标签 v1.7.71 指向同主分支；正式 Release 52035099898/job160890543467 attempt1 实际同标签 checkout、1292 主用例、323 warnings、192 子测试、零跳过、366.62 秒，各 2763 键及全部门禁；公开稳定 release499042439，三项标准资产及独立重建校验清单精确吻合。发布后 Pages 52036012979（build160893509766、deploy160893610097）实际同一提交与 artifact17946655900 成功，01:09:34 UTC 报告部署成功；独立实际 HTTPS 中英文页与旧格式 latest.json 精确对应源码 Git blob，版本 1.7.71、三类正式链接完整，已发送正式版消息。没有下载或执行发行二进制。原 #368 元数据候选已关闭未合并，后续 #370 新元数据正式门禁并合并，#369 SMB 修正独立确证，不重写旧失败历史。
+
+真实痛点来源：Windows/VPN 或虚拟机宿主下载很慢但上传正常，现有全局 TCP 检查 RSS/自动调节/ECN/时间戳及网卡速率、两次错误/丢弃计数、供电配置观察，未区分逐 RSC 返回记录中 IPv4/IPv6 配置与运行状态。微软 [Get-NetAdapterRsc](https://learn.microsoft.com/en-us/powershell/module/netadapter/get-netadapterrsc?view=windowsserver2025-ps) 描述默认本机可见 RSC-capable 网卡范围；[MSFT_NetAdapterRscSettingData](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/netadaptercimprov/msft-netadapterrscsettingdata) 类精确 Root/StandardCimv2，四字段为 Boolean；该类要求表仍标注 Minimum supported client: None supported，故 Windows 客户端真实兼容性未知、不可声称 Windows 10/11 一定可用。[微软 NIC 指南](https://learn.microsoft.com/en-us/windows-server/networking/technologies/network-subsystem/net-sub-choose-nic) 表明 RSC 有降低处理开销的用途而且工作负载/虚拟化场景有差异；[SonicWall 特定旧构建 GVC 分流慢速 KB](https://www.sonicwall.com/ja-jp/support/knowledge-base/kA1VN0000000LHO0A2) 与 [Broadcom Windows VM 配置组合案例](https://knowledge.broadcom.com/external/article/329062) 是具体情境，不是通用禁用依据。近期用户现象（非流行率/因果证明）：[Windows 11 VPN 下载明显变慢，2026-09-29](https://learn.microsoft.com/en-us/answers/questions/6019687/how-to-fix-decreased-internet-speed-when-connected) 仅有人建议查看 RSC，未验证解决；[VirtualBox 桥接症状 2026-08 用户反馈](https://github.com/VirtualBox/virtualbox/issues/200#issuecomment-5300750731) 与 [2026-12-18 不改善的反例](https://github.com/VirtualBox/virtualbox/issues/200#issuecomment-7849520827) 均为个案，不证明 RSC 导致其他机器故障或可由 LanPulse 修复。只借鉴观察配置与运行状态，未复制第三方代码。
+
+孤立 `core/adapter_rsc_status.py`：无输入且未来仅明确用户读取动作可调用，界面尚无。固定本机默认 `NetAdapter\Get-NetAdapterRsc -Name '*'`，星号为固定文档示例范围（非用户通配符）；不 IncludeHidden、不远程，不保证所有网卡、物理网卡、当前使用网卡、虚拟/来宾路径或提供程序内部工作。5 秒子进程等待、256 返回记录接受上限，第257项为超限哨兵，不显示部分结果；512 字符仅捕获后的 JSON 解析接受上限，不是进程输出内存上限。严格实际 sealed CimInstance、PSBase 原始 CimSystemProperties 的类/命名空间和真实 CimProperty/CimType.Boolean/CLR bool，拒绝身份或集合错误。仅对 IPv4Enabled、IPv4OperationalState、IPv6Enabled、IPv6OperationalState 四标志各自精确 yes/no/unknown（缺失、null、非实际 bool/错误类型独立 unknown），IPv4 与 IPv6 各 3×3 配置 yes/no/unknown × 报告运行 yes/no/unknown 矩阵，固定行优先顺序，两矩阵各九个非负整数之和等于实际接收记录数；包括部分未知、组合矛盾或重复返回行，不凭此去重/关联/猜测原因。只显示返回记录计数，不代表独立网卡数量；空、超限、不读/不可用、返回身份不符合固定类型或类/命名空间、格式未确认各区分，无真实客户端支持结论，空不代表不支持/缺失。
+
+不访问或返回网卡身份、名称、MAC、硬件能力、FailureReason、原始记录/错误，不读取/保存用户数据、设置/报告/导出/评分或自动建议，不发送探测包、不启停卸载、无任何系统或网络写入、远程或回退重试。配置和报告运行状态不等于实际某流的卸载、网速、CPU瓶颈、VPN/来宾路径或故障，不自动启用/禁用 RSC 或其他卸载/转发/防护。闭合 JSON schema、重复键、非有限常量、超长/异常拒绝。四新增测试拟验证所有矩阵单元与部分未知/总数边界、精确固定调用和 owner/隐私、实际 helper 合成超时、Windows PowerShell AST 和脱离提供程序的 MMI 真实类型/布尔值/错类/命名空间/碰撞/伪 ETS/边界257及模拟读，不执行真实 cmdlet。预期完整正式 Windows 1296 主用例、192 子测试、各语言 2763 键、零跳过，独立审核及全部门禁尚待；当前候选未集成 UI、未合并、未改版本、未运行测试，不得孤立核心单独合并主分支。
