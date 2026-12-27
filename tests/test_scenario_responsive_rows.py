@@ -539,6 +539,22 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
                    for button in rsc_buttons)
         rsc_children = [rsc.body.itemAt(i).widget() for i in range(rsc.body.count())]
         assert tuple(child for child in rsc_children if child in rsc_buttons) == rsc_buttons
+        # The manually entered WLAN GUID and its four native actions belong
+        # to a distinct panel directly after Wi-Fi history, with no auto-read.
+        radio = page.wlan_radio
+        history = page.btn_wifi_availability.parentWidget()
+        assert sum(item is radio for item in panels) == sum(item is history for item in panels) == 1
+        assert next(i for i, item in enumerate(panels) if item is radio) == (
+            next(i for i, item in enumerate(panels) if item is history) + 1)
+        assert radio.parentWidget() is inner and radio.layout() is radio.body
+        radio_buttons = (radio.btn_read, radio.btn_stop, radio.btn_details, radio.btn_clear)
+        assert len(set(radio_buttons)) == 4
+        assert all(button.parentWidget() is radio and sum(item is button for item in buttons) == 1
+                   for button in radio_buttons)
+        radio_children = [radio.body.itemAt(i).widget() for i in range(radio.body.count())]
+        assert radio.entry_input.parentWidget() is radio
+        assert tuple(child for child in radio_children if child in (radio.entry_input,)+radio_buttons) == (
+            radio.entry_input,)+radio_buttons
         for button in buttons:
             preferred = button.minimumSizeHint().expandedTo(button.sizeHint())
             assert button.width() >= preferred.width() and button.height() >= preferred.height(), button.text()
