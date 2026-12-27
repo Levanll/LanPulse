@@ -1,0 +1,35 @@
+# QA branch only. No product code, PR trigger, link, executable, or WLAN call.
+name: WLAN radio fixed ABI direct compile-only QA V2
+on:
+  push:
+    branches: [qa/wlan-radio-sdk-abi-v2-20261227]
+permissions:
+  contents: read
+jobs:
+  compile-only:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact pushed QA commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact isolated source and parent
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'HEAD_HOLD' }
+          $parent = git rev-parse HEAD^
+          if ($LASTEXITCODE -ne 0 -or $parent -cne '0ce3f0864a79441c5020524decefcae352402848') { throw 'BASE_HOLD' }
+          $changed = @(git diff --name-only HEAD^ HEAD)
+          if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 3 -or
+              $changed[0] -cne '.github/workflows/wlan-radio-sdk-abi-v2-qa.yml' -or
+              $changed[1] -cne 'tools/qa_wlan_radio_abi_v2.cpp' -or
+              $changed[2] -cne 'tools/qa_wlan_radio_abi_v2.ps1') { throw 'SCOPE_HOLD' }
+          Write-Output 'WLAN_ABI_V2_SCOPE=PASS'
+      - name: Direct pinned x64 compiler and fixed radio ABI assertions
+        shell: pwsh
+        run: .\tools\qa_wlan_radio_abi_v2.ps1
