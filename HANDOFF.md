@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2947 条双语文案 / 1339 项测试（#379 WLAN PHY 能力完整 UI 正式 Windows PR 与合并主分支均通过 1339 主用例、192 子测试、零跳过、双语各 2947 键及全部门禁；仅离屏、合成、mock 及独立 SDK ABI 编译，未调用真实 WLAN 提供程序。v1.7.75 正式发布并部署已核验；v1.7.76 仅准备标准元数据，正式发布和部署待独立核验）。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2947 条双语文案 / 1345 项测试（NCSI 固定三项探测配置独立核心候选新增六个主用例，尚待正式 Windows CI；不单独合并。历史 #379 WLAN PHY 完整 UI 与 #380 标准元数据正式 PR、主分支、Release 均通过 1339 主用例、192 子测试、零跳过、双语各 2947 键及全部门禁；未调用真实提供程序。v1.7.76 已正式发布并部署、线上内容独立核验）。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1339 个静态主用例；当前源码预期，以实际结果为准）
+# 全量测试（1345 个静态主用例；当前源码预期，以实际结果为准）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1339 项（当前源码静态主用例数量）
+├── tests/                     1345 项（当前源码静态主用例数量）
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1339 项（#379 WLAN PHY 能力完整 UI 正式 Windows PR 与合并主分支均通过；不等于真实系统提供程序或网络验证） |
+| 单元 | `pytest tests -q` | 1345 项（NCSI 独立核心候选预计；历史 #379 完整 UI 与 #380 标准元数据正式 Windows PR、主分支、Release 已通过；不等于真实系统提供程序或网络验证） |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1431,4 +1431,22 @@ V1 仅接受用户明确提供一个已知规范点分 IPv4（首字节 1–223�
 
 仅完整 UI squash 合并精确主分支 `6a09b32b56d706aa05f521437f1cec77f86eea0f`，同精确树 `5afe0a5d02cbc0c7b5961f6e5a56506022a53f1f`，唯一父 `bf5e3b3a682e6594a64a59b5725dc5f2c7bf920d`；首次实际 postmerge Windows CI 52168836576/job161318881337 attempt1 全通过，实际 checkout 同一精确提交，1339 passed、422 warnings、192 subtests、零跳过、485.64 秒，双语各 2947 键及一致性、i18n、隐私、站点、字节编译全部成功。 仅手动指定已核实的单个 WLAN GUID，读取固定已报告正计数及未确认正计数，不推定硬件、频段、实际连接标准、网络可见性、故障或修复。两 WLAN 读共享锁/不确定排空锁止，另一面板仅刷新呈现并保留独立旧快照，不混合输入或结果；清除不解锁。无真实 WLAN 提供程序、设备、网络、枚举、扫描、位置请求、设置写入、报告、日志、评分或修复验证。历史 8/15 动作覆盖非本次原生验证。
 
-v1.7.76 当前仅准备标准十二路径版本元数据，保留旧更新清单五字段、URL、mandatory=false 及规范三下载资产名称和网页 2/2/1 链接；双独立源码审核、正式元数据 CI、精确合并主分支 CI、正式标签、Release 三项资产及校验、发布后 Pages 与线上双语及更新清单实际核验均为待过门禁。尚未执行 v1.7.76 标签或公开发行；现行正式公开及部署版本仍是 v1.7.75。
+历史准备记录（2026-12-27 UTC，#380 元数据候选阶段）：仅准备标准十二路径版本元数据，保留旧更新清单五字段、URL、mandatory=false 及规范三下载资产名称和网页 2/2/1 链接。以下发布验收证据已更新此状态。
+
+### 2026-12-27 UTC v1.7.76 已正式发布并部署（实际验收）
+
+#380 标准十二路径元数据正式 Windows PR run 52170363775/job161323837774 attempt1 全通过；实际 checkout `86fc4df85d2c5dd879100d184bb4101eac457ea3`、精确树 `2a7f3603c07baad9644c853dea0752f9768117e8`，有序父 `6a09b32b56d706aa05f521437f1cec77f86eea0f` 和 `2b8519a3efd8de3c4fb43d2de64233cccf3bfbb9`；1339 passed、422 warnings、192 subtests、零跳过、482.83 秒，双语各 2947 键及全部门禁。squash 合并当前正式主分支 `72ad9d0c21a5e46d48784d025c36cb6b68350494`，同精确树，唯一父 `6a09b32b56d706aa05f521437f1cec77f86eea0f`；正式 postmerge Windows CI 52171779697/job161328329732 attempt1 成功，实际 checkout 同一提交，1339 passed、422 warnings、192 subtests、零跳过、552.38 秒，双语各 2947 键及全部门禁。发布前 Pages 52171779649 因未发布资产 HTTP404 正常扣留，部署跳过。
+
+正式 Prepare Tag 52173222782/job161332989884 成功，标签 `v1.7.76` 指向上述精确主提交。正式 Release 52173376711/job161333482635 成功，实际 checkout 同一提交，1339 passed、422 warnings、192 subtests、零跳过、434.84 秒，双语各 2947 键及一致性、隐私、站点和打包全通过。公开 stable/latest Release 500028133 于 2026-12-27 21:31:04 UTC 发布，发行正文按 LF 归一后 Git blob `9b07dbb34a4ec0b9da89a855384647bfac271eb4` 与批准 merged 文件完全一致。三项规范资产已公开核验：安装包 asset954552082、35763870 字节、SHA256 `fce25e39d43a4f19ace62c60c2fe5e4d933d3d17d2fc25ce8e626c48b8f7748a`；绿色版 asset954552077、51684084 字节、SHA256 `3db45c6641fee98a743a3526c7979b70741cd673ce5d6e5c430c6346b4c792f4`；SHA256SUMS.txt asset954552079、195 字节、SHA256 `60cfa88b40aea231964cd874f9a5e75066392d7692f3263aa6aaaf687ae305c7`。实际线上校验文件两行大写哈希、双空格、CRLF 与发布日志逐字一致。
+
+正式发布后自动 Pages 52174487925 构建161337109869/部署161337234809 均成功，同一精确源提交和部署版本；artifact 18002171221，1619774 字节 SHA256 `8e5652de9d4315f3f32eb6d97666f9a0bccbd62e760eafe9c831e6cd221ce0ef`。独立 Python urllib 实际线上中英文官网及 latest.json 均 HTTP200，原始字节/精确 Git blob 分别为中文16710B `f82acbe75820e101a3ea46d233b16f79da67e1ae`、英文17536B `cd88dec792e7dc8b679f24cab8be9c1f8b3b42cf`、更新清单5714B `5b8e0fe7b8da6e07e1d325ca52ca2f8e0033b14c`；双语规范链接各 2/2/1，清单旧五字段、version=1.7.76、URL/releases/latest、mandatory=false。现行正式公开及部署版本为 v1.7.76；不代表真实 WLAN 提供程序、硬件或网络修复验证。
+
+### NCSI 探测配置（独立核心候选，只读）
+
+主动调研 Windows 显示未联网但浏览器或部分应用可正常使用的情况，参阅 [微软 NCSI 概述](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-overview)、[微软 NCSI 排查指南](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/troubleshoot-ncsi-guidance)、[微软主动/被动探测配置说明](https://learn.microsoft.com/en-us/troubleshoot/windows-client/networking/internet-explorer-edge-open-connect-corporate-public-network) 和实际用户报告 [Windows-Dev-Performance #140](https://github.com/microsoft/Windows-Dev-Performance/issues/140)。公开用户报告仅说明可能存在状态与实际应用不一致现象，不代表发生频率或确定策略是原因。微软文档不建议禁用探测作为修复。精确主树中的 283 个相关源码/测试/工具/文档分别按 Git blob 及字节核验，原无三个固定 NCSI 策略名或 RegGetValueW。原场景 NCSI 连接状态、代理及门户只读指引不变。
+
+独立 SDK ABI 隔离 QA run 52174905519/job161338479340 attempt1 成功，实际 checkout `630839c6ff07a439ddbc77135c76d15fa557e600`、精确树 `2942e7d16cc2cbbe050e804f5227dd3d6240d503`、唯一父 `72ad9d0c21a5e46d48784d025c36cb6b68350494`。实际 hosted AST、scope、attempt1/push 入场通过；SDK 10.0.26100.0、MSVC 14.44.35207 x64，cl.exe 与 Windows.h 预先固定摘要编译前后完全一致，winreg.h、winerror.h、type_traits 首次实测摘要编译前后相同且实际 include 路径核验。直接 compile-only EXIT0、stdout24935、stderr0、239 个 include 含真实 winreg 与 winerror；实际 HKLM 预定义句柄宏展开、x64 符号扩展、DWORD/LSTATUS 承载与 WINAPI RegGetValueW 精确函数类型、REG_DWORD=4、固定标志 0x30010010 和错误码断言均通过，AMD64 未链接 COFF 对象559B、独立清理通过。仅 SDK 编译证据，无实际注册表调用、提供程序、网络或设备，隔离分支不合并主分支。
+
+当前核心候选在显式读取时仅访问固定本机 HKLM 的三个值：SYSTEM 管理的 EnableActiveProbing（本机主动探测配置）、SOFTWARE Policies 的 NoActiveProbe（禁止主动）与 DisablePassivePolling（禁止被动）。只使用固定 x64 Advapi32.dll 名称与 System32 搜索限制的 RegGetValueW，严格 DWORD-only、64 位视图、禁止扩展、失败清零，四字节缓冲区一次固定调用，每个值仅确认原始返回类型 DWORD 和长度4、成功后 0/1，其余 DWORD 未确认；本机项 0/1 为配置关闭/开启，两项禁止策略 0/1 为配置不禁止/禁止，均不等于有效状态；找不到指定值、拒绝访问、格式未确认及不可用独立表示，不输出原始值、错误、路径或非固定数据。非成功不读返回值/类型/长度；不扩大缓冲区、不重试、不枚举或读探测地址/内容。三项顺序时点，不能据此推定默认、有效 GPO、策略优先级、NCSI 当前工作、实际连接或故障；不会写注册表、调用 NCSI 探测、发包/DNS、改配置或防护、自动修复、日志、报告、导出、评分。真实 Windows 提供程序兼容性未验证。
+
+本机固定读取在独立 daemon 线程，私有非阻塞单槽；两秒只限制调用方等候，不保证原生调用、OS 内部工作、线程启动耗时或取消。超时无部分结果，保留槽至原工作者真实返回；尝试停止后续固定读取（不能保证中止已开始或竞态即将开始的调用），不得并发重试。Thread.start 不确定则当前应用该读取永久锁止，尚未取得启动回执的工作者不进入原生调用；结果绑定本次调用 owner，仅供后续独立 UI 验证丢弃及不跨任务，当前无 UI。新增六个主测试覆盖闭合结果与无有效策略推断、固定本机 ABI binding 模拟及 x64 guard、精确三次固定名称/四字节/错误分类、真实线程模拟超时/槽保持/后续读取抑制及排空/新 owner、线程构造与不确定启动锁止、工作者异常和无效结果不泄露数据。独立本地 Python AST 及六个合成测试体实际已通过（不等于 Windows formal、真实提供程序或 UI 验收）；预计 1345 主用例、192 子测试、双语各 2947 键、零跳过。当前仅独立核心源码候选，尚无 UI，须双独立审核及正式 Windows 全门禁，再独立完成 UI；不单独合并、升版或发布。
