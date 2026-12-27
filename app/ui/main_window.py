@@ -50,6 +50,8 @@ from core.ipv4_neighbor_cache import (IPv4NeighborReadResult, IPv4NeighborSnapsh
     normalize_index as normalize_neighbor_index, read_owned_ipv4_neighbor, valid_result as valid_ipv4_neighbor)
 from core.adapter_rsc_status import (RscReadResult, RscSnapshot, read_owned_rsc,
     valid_result as valid_rsc_status)
+from core.wlan_radio_status import (WlanRadioReadResult, WlanRadioSnapshot, read_owned_wlan_radio,
+    session_blocked as wlan_radio_session_blocked, valid_guid as valid_wlan_guid, valid_result as valid_wlan_radio)
 from core.dhcp_client_service import (DhcpClientServiceReadResult, DhcpClientServiceSnapshot,
     read_owned_dhcp_client_service, valid_result as valid_dhcp_client_service)
 from core.network_discovery_services import DiscoveryServiceSnapshot, DiscoveryReadResult, read_owned_discovery_services, valid_result as valid_discovery_services
@@ -155,6 +157,7 @@ class MainWindow(QMainWindow):
         self._dns_cache_owner: object | None = None
         self._dhcp_client_service_owner: object | None = None
         self._rsc_status_owner: object | None = None
+        self._wlan_radio_owner: object | None = None
         self._ipv4_neighbor_owner: object | None = None
         self._discovery_owner: object | None = None
         self._binding_owner: object | None = None
@@ -427,6 +430,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.dhcp_client_service.stop_requested.connect(self._on_dhcp_client_service_stop_requested)
         self.scenario_page.rsc_status.requested.connect(self._on_rsc_status_requested)
         self.scenario_page.rsc_status.stop_requested.connect(self._on_rsc_status_stop_requested)
+        self.scenario_page.wlan_radio.requested.connect(self._on_wlan_radio_requested)
+        self.scenario_page.wlan_radio.stop_requested.connect(self._on_wlan_radio_stop_requested)
         self.scenario_page.ipv4_neighbor.requested.connect(self._on_ipv4_neighbor_requested)
         self.scenario_page.ipv4_neighbor.stop_requested.connect(self._on_ipv4_neighbor_stop_requested)
         self.scenario_page.discovery_services_requested.connect(self._on_discovery_services_requested)
@@ -1261,6 +1266,73 @@ class MainWindow(QMainWindow):
         else:
             result = None
         self.scenario_page.dhcp_client_service.finish(owner, result, render=not self._closing)
+
+    def _on_wlan_radio_requested(self, entry: str) -> None:
+        runner, page = self._runner, self.scenario_page
+        panel = page.wlan_radio
+        pending, prior_owner = self._pending_kind, self._wlan_radio_owner
+        if self._closing:
+            return
+        if wlan_radio_session_blocked():
+            panel._render()
+            return
+        if runner.busy or pending or prior_owner is not None:
+            self.toast.show_message(t("wlan_radio.busy"))
+            return
+        if not valid_wlan_guid(entry):
+            return
+        owner = object()
+        if not panel.begin(owner, entry):
+            return
+        # Recheck the exact input, owner, latch and task after synchronous rendering.
+        if (self._closing or self._runner is not runner or self.scenario_page is not page
+                or page.wlan_radio is not panel or runner.busy or self._pending_kind != pending
+                or self._wlan_radio_owner is not prior_owner or panel._owner is not owner
+                or not panel._valid or panel._entry != entry or panel._dialog is not None
+                or wlan_radio_session_blocked() or not panel._valid_input(entry)
+                or panel.entry_input.toPlainText() != entry):
+            if panel._owner is owner:
+                panel.finish(owner, None, render=not self._closing)
+            return
+        self._wlan_radio_owner = owner
+        self._pending_kind = "wlan_radio"
+        if not runner.run(read_owned_wlan_radio, owner=owner, interface_guid=entry):
+            if self._wlan_radio_owner is owner and self._pending_kind == "wlan_radio":
+                self._pending_kind = ""
+                self._finish_wlan_radio(None, failed=True)
+
+    def _on_wlan_radio_stop_requested(self) -> None:
+        runner, panel, owner = self._runner, self.scenario_page.wlan_radio, self._wlan_radio_owner
+        if self._closing:
+            return
+        if owner is None:
+            # begin() can synchronously render an enabled Stop before main
+            # publishes its owner/pending lane. Invalidate that provisional
+            # owner; the post-begin guard then refuses to start the worker.
+            provisional = panel._owner
+            if provisional is not None and panel._state == "reading":
+                panel.stop(provisional)
+            return
+        if (self._pending_kind == "wlan_radio"
+                and panel._owner is owner and runner.cancel()):
+            if self._runner is runner and self._pending_kind == "wlan_radio" and self._wlan_radio_owner is owner:
+                panel.stop(owner)
+
+    def _finish_wlan_radio(self, value, *, failed: bool = False) -> None:
+        owner, self._wlan_radio_owner = self._wlan_radio_owner, None
+        if owner is None:
+            return
+        if self._closing:
+            result = None
+        elif type(value) is WlanRadioReadResult and value.owner is owner and valid_wlan_radio(value.snapshot):
+            result = value.snapshot
+        elif failed:
+            result = WlanRadioSnapshot()
+        elif value is not None:
+            result = WlanRadioSnapshot("malformed")
+        else:
+            result = None
+        self.scenario_page.wlan_radio.finish(owner, result, render=not self._closing)
 
     def _on_rsc_status_requested(self) -> None:
         runner, page = self._runner, self.scenario_page
@@ -2248,6 +2320,9 @@ class MainWindow(QMainWindow):
         if kind == "rsc_status":
             self._finish_rsc_status(value)
             return
+        if kind == "wlan_radio":
+            self._finish_wlan_radio(value)
+            return
         if kind == "smb_policy":
             self._finish_smb_policy(value)
             return
@@ -2548,6 +2623,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "rsc_status":
             self._finish_rsc_status(None, failed=True)
+            return
+        if kind == "wlan_radio":
+            self._finish_wlan_radio(None, failed=True)
             return
         if kind == "smb_policy":
             self._finish_smb_policy(None, failed=True)

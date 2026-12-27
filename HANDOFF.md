@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2792 条双语文案 / 1306 项测试（当前仅 WLAN 无线电核心候选预期；已独立核验公开 v1.7.72 的正式 Windows Release 1301 主用例、192 子测试、零跳过，各 2792 键及全部门禁；新增五用例待正式 CI）。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2827 条双语文案 / 1311 项测试（当前 WLAN 无线电完整 UI V4 候选预期；V2 核心正式 Windows PR 1306 主用例、192 子测试、零跳过，各 2792 键及全部门禁实际通过；五新增 Qt 用例和 35 双语键待正式 CI）。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1306 个静态主用例；当前源码预期，以实际结果为准）
+# 全量测试（1311 个静态主用例；当前源码预期，以实际结果为准）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1306 项（当前源码静态主用例数量）
+├── tests/                     1311 项（当前源码静态主用例数量）
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1306 项（当前核心候选预期，未实测；v1.7.72 正式 Release 1301 项通过） |
+| 单元 | `pytest tests -q` | 1311 项（当前完整 UI 候选预期；核心 V2 正式 Windows PR 1306 项通过） |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1332,3 +1332,13 @@ v1.7.71 正式公开版本：最终主分支 `01885ff24f0681a3601425816db1401507
 成功取得的拥有内存和句柄分别一次 Free/Close，即使尺寸或内容错误；异常/失败调用的非空输出不认定所有权，不解引用/尝试释放未知指针，已拥有句柄仍释放；清理失败拒绝之前结果，无重试。5 秒子进程 communicate 和超时后仅该 Popen 精确进程 kill/1 秒 wait；不二次 communicate、close/join、上下文管理器等待或杀进程树。V1 源码审核发现 Popen 尝试构造、通信或退出码读取时的 BaseException 可越过原有锁止，未提交或执行。V2 仅修正此路径：开始尝试构造后，即使 FileNotFoundError/PermissionError 也不凭异常类别认定未创建进程；未知构造/排空/退出永久锁止当前应用进程此功能、最多保留一个失联 Popen。先锁止再有限清理，KeyboardInterrupt/SystemExit 在可行时保留原异常传播，清理时再次中断不得重新开放启动门；只有已知完整排空且精确退出 0 才解除本次不确定性。启动前已知输入/路径不合格不会锁止。忙或锁止独立，不自动重试。Add-Type 可能使用编译子进程/仅固定源码临时文件；不承诺子进程清理、系统提供程序取消、finally 在强制结束时执行、或 OS 启动阶段硬时限。子进程输出 512 字节是捕获后解析门禁而非进程输出内存上限。后续 UI 必须显式选择且尊重单任务/latch、旧结果丢弃和关闭，不把停止丢弃描述成真实提供程序停止。官方依据：[WlanOpenHandle](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanopenhandle)、[WlanQueryInterface](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanqueryinterface)、[WLAN_RADIO_STATE](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/ns-wlanapi-wlan_radio_state)、[WLAN_PHY_RADIO_STATE](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/ns-wlanapi-wlan_phy_radio_state)、[WlanFreeMemory](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanfreememory)、[WlanCloseHandle](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanclosehandle)、[Wi-Fi 位置 API 变化](https://learn.microsoft.com/en-us/windows/win32/nativewifi/wi-fi-access-location-changes)。
 
 五新增静态主用例预期：严格 GUID/闭合 JSON/九格、系统路径与 x64 guard 模拟、固定启动和身份仅 stdin、超时/未知构造和排空/退出码/忙及禁止重试模拟（包括两种 BaseException 与清理中断）、Windows PS AST 与生产 C# 精确声明编译/反射及纯分离缓冲和假传输拥有权/清理（不实例化 NativeTransport，不调用真实 WLAN DLL/API；Windows 用例独立证明编译和合成行为，不证明提供程序）。全量预期 1306 主用例、192 子测试、各 2792 键、零跳过，实际结果须正式 CI 独立核验；核心不可单独合并，无 UI、版本或发行变化。
+
+### 2026-12-27 WLAN 无线电完整 UI V4 候选（未实际 UI 验证）
+
+V2 核心正式 #373 第一次 Windows PR run 52047250181/job160929669537 attempt1 全通过，head `84fca2318cfac74fcc4bc7173ceb6d46c3b49897`、实际 checkout `9e163cbc35f652a51d5cf1dc5a1ec0c698171e9f`，精确树 `c7442b20b678d158f4993e59563af052c4b2b3b0`，有序父 `0ce3f0864a79441c5020524decefcae352402848` 与上述 V2 head。1306 passed、345 warnings、192 subtests、零跳过、385.51 秒，各 2792 键及一致性、i18n、隐私、站点、字节编译全部成功；生产 C# 编译/固定 PInvoke 元数据的反射、纯分离缓冲/假传输所有权清理、PS AST 与启动/身份仅 stdin/未知进程状态锁止模拟测试实际通过（pytest -q 未单独显示 C# 终端 marker，不声称日志打印该 marker）；未实例化 NativeTransport 或调用实际 WLAN 提供程序。孤立核心不单独合并。
+
+V3/V4 新增 Wi-Fi 历史和可用性面板之后的独立只读区域，保留既有手动 Wi-Fi 指引。仅手工输入一个当前 WLAN 接口规范小写非零 D 格式 GUID，不自动补全/修饰/关联/枚举；现有 GUI 未验证有直接展示 GUID 控件，可由用户自行在本机 PowerShell 执行只读 `Get-NetAdapter | Select-Object Name,InterfaceGuid` 并核实目标再按格式输入，此命令不是应用操作且不会由应用启动。全量拒绝错误粘贴、不接收拖放、不保留撤销历史；读取只发生在显式用户动作，通过精确 GUID 和 owner 绑定，任何修改/ABA/粘贴拒绝/清除/停止/关闭都使旧值无效，实际 runner 排空才释放任务，拒绝过期/异任务/同步重入。停止不是取消系统提供程序；清除只移除输入和本次结果，不重置锁止。新增纯 session_blocked() 读取核心锁止布尔值，不等待、不启动；渲染和独立入口均核对，即使超时结果被停止或清除丢弃、语言变化或同步重入，锁止仍可见且读取禁用，不能在当前应用进程再启动。显示已接受超时及其他状态、零记录/访问拒绝/不兼容/格式异常/无法读取/忙/锁止/无效输入；九格硬件 × 软件开启/关闭/未确认及 PHY 记录总数、零计数完整独立滚动详情，不含 GUID/索引或原始输出，不改变报告/评分/设置/审计。实际提供程序兼容性未验证；不枚举/扫描/连接查询/位置权限请求/流量/切换无线电或飞行模式/修复，不证明系统不会提示或故障原因。不得仅据此修复。
+
+V3 源码审核发现 begin 的同步渲染可先启用 Stop，在主窗口尚未登记 owner/pending 时点击会被原入口忽略；V4 仅修正该入口，主窗口没有已登记 owner 时使仍处于 reading 的 provisional panel owner 失效，现有 post-begin guard 拒绝启动，保留已登记 owner 的 runner.cancel/排空路径。新增同一既有 Qt 用例中在 begin 状态 setText 同步点击真实 Stop 控件的回归，必须零启动、无 owner/pending、无 snapshot；未实际运行，其他 V3 路径和核心不改。
+
+新增五项实际 Qt 静态主用例：严格输入/整份粘贴拒绝、同步粘贴重入、全部九格和独立状态双语、超时/清除后的锁止及主窗/正常与放大字体/强制溢出和 570×460、420×300 详情完整自然 HFW；实际按键启动及 owner/ABA/停止/排空后丢弃超时仍锁止、无第二启动；modal/其他任务/报告三格式与设置审计隔离；语言切换和同步 render/clear/输入 ABA/锁止及活动关闭；独立场景 813×700（1.0/1.4/1.6）、810×700、570×700 全原生动作与输入可达，原 #358 全局恢复前后检查增加此 panel/输入/四按钮准确物理归属，不放宽其他断言。所有网络/提供程序/进程调用在 Qt 用例仅模拟或禁止。新增 35 双语键，预期 1311 主用例、192 子测试、各 2827 键、零跳过及全部门禁，以实际正式 CI 为准。当前未合并/未发布，正式公开仍为 v1.7.72。

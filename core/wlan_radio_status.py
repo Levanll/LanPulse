@@ -330,6 +330,11 @@ _SEALED = False
 _ABANDONED = None
 
 
+def session_blocked() -> bool:
+    """Read the permanent app-session latch without launching or waiting."""
+    return _SEALED
+
+
 def _abandon(process) -> None:
     global _SEALED, _ABANDONED
     _SEALED = True
