@@ -15,7 +15,7 @@ import weakref
 from PySide6.QtCore import QEvent, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QTextOption
 from PySide6.QtWidgets import (
-    QDialog, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyleOptionButton, QStylePainter, QVBoxLayout, QWidget, QWidgetItem,
+    QApplication, QDialog, QGridLayout, QHBoxLayout, QLabel, QLayout, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyleOptionButton, QStylePainter, QVBoxLayout, QWidget, QWidgetItem,
 )
 from shiboken6 import delete as _delete_layout_item, isValid as _valid_layout_item
 
@@ -52,6 +52,8 @@ from core.doh_correlation import DohSnapshot, valid_result as valid_doh_snapshot
 from core.firewall_profile_hint import FirewallPolicySnapshot, valid_result as valid_firewall_snapshot, display_lines as firewall_lines, status_key as firewall_status_key
 from app.ui.theme import T, ui_font
 from app.ui.widgets import Panel
+from app.ui.diagnostic_index_model import INDEX_IDS, index_entries
+from app.ui.pages.diagnostic_index import DiagnosticIndexDialog
 from app.ui.pages.local_tcp_listener import LocalListenerPanel
 from app.ui.pages.local_udp_endpoint import LocalUdpEndpointPanel
 from app.ui.pages.remote_tcp_states import RemoteTcpPanel
@@ -558,6 +560,9 @@ class ScenarioPage(QWidget):
         super().__init__(parent)
         self.state = state
         self._cards: list[ScenarioCard] = []
+        self._diagnostic_index_dialog: DiagnosticIndexDialog | None = None
+        self._diagnostic_index_epoch = 0
+        self._diagnostic_index_opening = False
         self._wlan_history = None
         self._wlan_history_loading = False
         self._dhcp_history = None
@@ -670,7 +675,8 @@ class ScenarioPage(QWidget):
         self.btn_jump_proxy = QPushButton("")
         self.btn_jump_lan = QPushButton("")
         self.btn_jump_dns = QPushButton("")
-        for button in (self.btn_jump_proxy, self.btn_jump_lan, self.btn_jump_dns):
+        self.btn_jump_index = QPushButton("")
+        for button in (self.btn_jump_proxy, self.btn_jump_lan, self.btn_jump_dns, self.btn_jump_index):
             button.setObjectName("Ghost")
             button.setAutoDefault(False)
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -681,6 +687,7 @@ class ScenarioPage(QWidget):
             lambda: self._jump_to(self.btn_jump_lan, self.lan_route_hint, self.lan_route_input))
         self.btn_jump_dns.clicked.connect(
             lambda: self._jump_to(self.btn_jump_dns, self.dns_policy_hint, self.btn_dns_policy))
+        self.btn_jump_index.clicked.connect(self._open_diagnostic_index)
         jump_layout.addLayout(jump_row)
         root.addWidget(jump_nav)
 
@@ -1430,6 +1437,128 @@ class ScenarioPage(QWidget):
         self.wlan_history_result.setText(text)
         self.wlan_history_result.setVisible(bool(text))
 
+    def _diagnostic_index_targets(self) -> dict[str, tuple[QWidget, QWidget]]:
+        """Closed existing navigation targets; never a command or read dispatch."""
+        return {
+            "ncsi": (self.ncsi_probe.hint, self.ncsi_probe.btn_read),
+            "profiles": (self.network_profiles_hint, self.btn_network_profiles),
+            "wifi_guide": (self.wifi_manual_guide, self.wifi_manual_guide),
+            "wlan_history": (self.wlan_history_hint, self.btn_wlan_history),
+            "wlan_radio": (self.wlan_radio.hint, self.wlan_radio.entry_input),
+            "wlan_phy": (self.wlan_phy.hint, self.wlan_phy.entry_input),
+            "counters": (self.adapter_counter_hint, self.btn_adapter_counter),
+            "resume": (self.resume_hint, self.btn_resume_baseline),
+            "proxy_env": (self.proxy_env_hint, self.btn_proxy_env),
+            "wpad": (self.wpad_config_hint, self.btn_wpad_config),
+            "dns_suffix": (self.dns_suffix_hint, self.btn_dns_suffix),
+            "dns_policy": (self.dns_policy_hint, self.btn_dns_policy),
+            "dns_cache": (self.dns_cache.hint, self.dns_cache.entry_input),
+            "lan_route": (self.lan_route_hint, self.lan_route_input),
+            "neighbor": (self.ipv4_neighbor.hint, self.ipv4_neighbor.entry_input),
+            "local_tcp": (self.local_listener.hint, self.local_listener.port_input),
+            "local_udp": (self.local_udp.hint, self.local_udp.port_input),
+            "remote_tcp": (self.remote_tcp.hint, self.remote_tcp.entry_input),
+            "bind_guide": (self.port_bind_guide.hint, self.port_bind_guide.family),
+            "mtu": (self.mtu_store_hint, self.btn_mtu_store),
+            "wired": (self.wired_rates_hint, self.btn_wired_rates),
+            "rsc": (self.rsc_status.hint, self.rsc_status.btn_read),
+        }
+
+    def _invalidate_diagnostic_index(self) -> None:
+        if not hasattr(self, "_diagnostic_index_epoch"):
+            return
+        self._diagnostic_index_epoch += 1
+        dialog = self._diagnostic_index_dialog
+        if dialog is not None and _valid_layout_item(dialog):
+            # Keep ownership until exec() actually returns. Rejected slots
+            # cannot open a competing index or navigate from an old choice.
+            dialog.reject()
+
+    def _open_diagnostic_index(self) -> None:
+        if (self._diagnostic_index_opening or self._diagnostic_index_dialog is not None
+                or not self.isVisible() or QApplication.activeModalWidget() is not None):
+            return
+        self._diagnostic_index_epoch += 1
+        epoch = self._diagnostic_index_epoch
+        self._diagnostic_index_opening = True
+        dialog = None
+        chosen = None
+        try:
+            entries = index_entries()
+            targets = self._diagnostic_index_targets()
+            if tuple(targets) != INDEX_IDS or tuple(entry.item_id for entry in entries) != INDEX_IDS:
+                return
+            try:
+                dialog = DiagnosticIndexDialog(entries, self)
+                self._diagnostic_index_dialog = dialog
+                if (_valid_layout_item(self) and _valid_layout_item(dialog)
+                        and self._diagnostic_index_epoch == epoch and self.isVisible()
+                        and dialog.exec() == QDialog.DialogCode.Accepted):
+                    chosen = dialog.chosen_id
+            finally:
+                if _valid_layout_item(self) and self._diagnostic_index_dialog is dialog:
+                    self._diagnostic_index_dialog = None
+                if dialog is not None and _valid_layout_item(dialog):
+                    dialog.deleteLater()
+            if (not _valid_layout_item(self) or self._diagnostic_index_epoch != epoch
+                    or self._diagnostic_index_dialog is not None or not self.isVisible()
+                    or QApplication.activeModalWidget() is not None
+                    or type(chosen) is not str or chosen not in targets):
+                return
+            current = self._diagnostic_index_targets().get(chosen)
+            hint, target = targets[chosen]
+            if (current is None or current[0] is not hint or current[1] is not target
+                    or not _valid_layout_item(hint) or not _valid_layout_item(target)
+                    or not _valid_layout_item(self.btn_jump_index) or not hint.isVisible()
+                    or not target.isVisible() or not self.btn_jump_index.isVisible()):
+                return
+            # Navigation only. Retain ownership through synchronous Qt
+            # callbacks; unlike the legacy shortcuts, revalidate each stage.
+            self._jump_index_to(epoch, chosen, self.btn_jump_index, hint, target)
+        finally:
+            if _valid_layout_item(self):
+                self._diagnostic_index_opening = False
+
+    def _jump_index_to(self, epoch: int, chosen: str, source: QPushButton,
+                       hint: QWidget, target: QWidget) -> None:
+        """Stop stale index navigation between synchronous Qt operations."""
+        scroll = self._scenario_scroll
+        if not _valid_layout_item(scroll):
+            return
+        anchor = scroll.widget()
+        if anchor is None or not _valid_layout_item(anchor):
+            return
+
+        def current() -> bool:
+            if (not _valid_layout_item(self) or not self._diagnostic_index_opening
+                    or self._diagnostic_index_epoch != epoch
+                    or self._diagnostic_index_dialog is not None or not self.isVisible()
+                    or QApplication.activeModalWidget() is not None
+                    or self.btn_jump_index is not source or self._scenario_scroll is not scroll
+                    or any(not _valid_layout_item(w) for w in (scroll, anchor, source, hint, target))
+                    or scroll.widget() is not anchor or not scroll.isVisible()
+                    or not anchor.isVisible() or not source.isVisible()
+                    or not hint.isVisible() or not target.isVisible()
+                    or not anchor.isAncestorOf(hint) or not anchor.isAncestorOf(target)
+                    or not self.isAncestorOf(scroll) or not self.isAncestorOf(source)):
+                return False
+            pair = self._diagnostic_index_targets().get(chosen)
+            return pair is not None and pair[0] is hint and pair[1] is target
+
+        if not current():
+            return
+        focus = target if target.isEnabled() else source
+        focus.setFocus(Qt.FocusReason.OtherFocusReason)
+        if not current():
+            return
+        bar = scroll.verticalScrollBar()
+        if not _valid_layout_item(bar):
+            return
+        bar.setValue(max(0, hint.mapTo(anchor, hint.rect().topLeft()).y() - 12))
+        if not current():
+            return
+        scroll.ensureWidgetVisible(target, 12, 80)
+
     def _jump_to(self, source: QPushButton, hint: QWidget, target: QWidget) -> None:
         """Navigate to an existing control without invoking its action."""
         scroll = self._scenario_scroll
@@ -1742,6 +1871,14 @@ class ScenarioPage(QWidget):
             if hasattr(self, "wifi_manual_guide"):
                 self.wifi_manual_guide.refresh_viewport()
         return super().eventFilter(watched, event)
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._invalidate_diagnostic_index()
+        super().hideEvent(event)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self._invalidate_diagnostic_index()
+        super().closeEvent(event)
 
     def _close_resume_dialog(self) -> None:
         if self._resume_dialog is not None:
@@ -3016,6 +3153,7 @@ class ScenarioPage(QWidget):
         self.network_profiles_result.setVisible(bool(lines))
 
     def retranslate(self) -> None:
+        self._invalidate_diagnostic_index()
         self.network_profiles_hint.setText(t("network_profiles.hint"))
         self.network_profiles_advice.setText(t("network_profiles.advice"))
         self.btn_network_profiles.setText(t("network_profiles.start"))
@@ -3168,6 +3306,7 @@ class ScenarioPage(QWidget):
             (self.btn_jump_proxy, t("scenario.jump_proxy"), t("scenario.jump_proxy_description")),
             (self.btn_jump_lan, t("scenario.jump_lan"), t("scenario.jump_lan_description")),
             (self.btn_jump_dns, t("scenario.jump_dns"), t("scenario.jump_dns_description")),
+            (self.btn_jump_index, t("diagnostic_index.open"), t("diagnostic_index.open_description")),
         ):
             button.setText(text)
             button.setAccessibleName(text)

@@ -1,0 +1,159 @@
+"""A local diagnostic index dialog. Selection navigates; it never runs a read."""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QAbstractItemView, QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
+    QListWidgetItem, QPushButton, QVBoxLayout,
+)
+
+from app.ui.diagnostic_index_model import INDEX_IDS, QUERY_LIMIT, IndexEntry, filter_entries
+from app.ui.pages.dns_registration_config import _GuideText
+from core.i18n import t
+
+
+class _SearchInput(QLineEdit):
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            event.accept()  # Searching never accepts the dialog.
+            return
+        super().keyPressEvent(event)
+
+
+class _ResultList(QListWidget):
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            event.accept()  # Selection is not the explicit Go control.
+            return
+        super().keyPressEvent(event)
+
+
+class DiagnosticIndexDialog(QDialog):
+    def __init__(self, entries: tuple[IndexEntry, ...], parent=None) -> None:
+        super().__init__(parent)
+        # Fixed curated IDs only; do not allow an arbitrary destination.
+        self._entries = entries if tuple(e.item_id for e in entries) == INDEX_IDS else ()
+        self._by_id = {entry.item_id: entry for entry in self._entries}
+        self._visible_ids = frozenset()
+        self._chosen_id: str | None = None
+        self._filter_epoch = 0
+        self.setWindowTitle(t("diagnostic_index.title"))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
+        self.hint = _GuideText()
+        self.hint.setText(t("diagnostic_index.hint"))
+        layout.addWidget(self.hint)
+        search_row = QHBoxLayout()
+        self.search_label = QLabel(t("diagnostic_index.search_label"))
+        self.search_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.search = _SearchInput()
+        self.search.setMaxLength(QUERY_LIMIT)
+        self.search.setAcceptDrops(False)
+        self.search.setPlaceholderText(t("diagnostic_index.search_placeholder"))
+        self.search.setAccessibleName(t("diagnostic_index.search_label"))
+        self.search.setClearButtonEnabled(True)
+        self.search_label.setBuddy(self.search)
+        search_row.addWidget(self.search_label)
+        search_row.addWidget(self.search, 1)
+        layout.addLayout(search_row)
+        self.count = _GuideText()
+        layout.addWidget(self.count)
+        self.results = _ResultList()
+        self.results.setAccessibleName(t("diagnostic_index.results"))
+        self.results.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.results.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.results.setTabKeyNavigation(False)
+        self.results.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop)
+        self.results.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self.results.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.results.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.results.setSortingEnabled(False)
+        self.results.setMinimumHeight(60)
+        layout.addWidget(self.results, 1)
+        self.description = _GuideText()
+        layout.addWidget(self.description)
+        actions = QHBoxLayout()
+        self.btn_go = QPushButton(t("diagnostic_index.go"))
+        self.btn_close = QPushButton(t("btn.close"))
+        for button in (self.btn_go, self.btn_close):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            button.setDefault(False)
+            actions.addWidget(button)
+        layout.addLayout(actions)
+        self.search.textChanged.connect(self._rebuild)
+        self.results.itemSelectionChanged.connect(self._refresh_selection)
+        self.btn_go.clicked.connect(self._go)
+        self.btn_close.clicked.connect(self.reject)
+        self.setTabOrder(self.search, self.results)
+        self.setTabOrder(self.results, self.btn_go)
+        self.setTabOrder(self.btn_go, self.btn_close)
+        self._rebuild()
+        self.search.setFocus(Qt.FocusReason.OtherFocusReason)
+        self.resize(570, 460)
+
+    @property
+    def chosen_id(self) -> str | None:
+        return self._chosen_id
+
+    def _selected(self) -> str | None:
+        item = self.results.currentItem()
+        if item is None or not item.isSelected():
+            return None
+        value = item.data(Qt.ItemDataRole.UserRole)
+        return value if type(value) is str and value in self._visible_ids and value in self._by_id else None
+
+    def _rebuild(self) -> None:
+        self._filter_epoch += 1
+        epoch = self._filter_epoch
+        self._chosen_id = None
+        visible = filter_entries(self._entries, self.search.text())
+        self._visible_ids = frozenset(entry.item_id for entry in visible)
+        prior = self.results.blockSignals(True)
+        try:
+            self.results.clear()
+            for entry in visible:
+                if self._filter_epoch != epoch:
+                    return
+                item = QListWidgetItem(entry.title)
+                item.setData(Qt.ItemDataRole.UserRole, entry.item_id)
+                self.results.addItem(item)
+            if self._filter_epoch != epoch:
+                return
+            self.results.setCurrentRow(-1)
+            self.results.clearSelection()
+        finally:
+            self.results.blockSignals(prior)
+        if self._filter_epoch != epoch:
+            return
+        self.count.setText(t("diagnostic_index.count", count=len(visible)) if visible
+                           else t("diagnostic_index.no_results"))
+        if self._filter_epoch == epoch:
+            self._refresh_selection()
+
+    def _refresh_selection(self) -> None:
+        epoch = self._filter_epoch
+        self._chosen_id = None
+        selected = self._selected()
+        self.btn_go.setEnabled(selected is not None)
+        if self._filter_epoch == epoch and self._selected() == selected:
+            self.description.setText(self._by_id[selected].description if selected is not None
+                                     else t("diagnostic_index.select_hint"))
+
+    def _go(self) -> None:
+        selected = self._selected()
+        if selected is None or not self.btn_go.isEnabled():
+            return
+        self._chosen_id = selected
+        self.accept()
+
+    def accept(self) -> None:
+        # An Enter in the search field, direct dialog accept or a selection
+        # change is not Go. Only the explicit Go control sets the receipt.
+        if self._chosen_id is not None and self._selected() == self._chosen_id:
+            super().accept()
+
+    def reject(self) -> None:
+        self._chosen_id = None
+        super().reject()

@@ -1,0 +1,477 @@
+"""Diagnostic index navigation tests. No actual provider, network or repair."""
+from __future__ import annotations
+
+import re
+import socket
+import subprocess
+from threading import Event
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from app import i18n_en, i18n_zh
+from core import i18n, platform_win as pw
+from app.ui.diagnostic_index_model import INDEX_IDS, QUERY_LIMIT, filter_entries, index_entries
+
+
+def test_diagnostic_index_fixed_bilingual_literal_model():
+    i18n.register_all({"en": i18n_en.CATALOG, "zh": i18n_zh.CATALOG})
+    old = i18n.get_language()
+    try:
+        assert len(INDEX_IDS) == len(set(INDEX_IDS)) == 22
+        for language in ("en", "zh"):
+            i18n.set_language(language)
+            entries = index_entries()
+            assert tuple(e.item_id for e in entries) == INDEX_IDS
+            assert len({e.title for e in entries}) == len(entries)
+            for entry in entries:
+                assert entry.title and entry.description
+                assert not entry.title.startswith(("diagnostic_index.","⟦"))
+                assert not entry.description.startswith(("diagnostic_index.","⟦"))
+                assert entry in filter_entries(entries, entry.title)
+            assert filter_entries(entries, "") == entries
+            assert filter_entries(entries, " \t　") == entries
+            assert tuple(x.item_id for x in filter_entries(entries, "ＮＣＳＩ")) == ("ncsi",)
+            assert tuple(x.item_id for x in filter_entries(entries, "WIFI")) == (
+                "wifi_guide","wlan_history","wlan_radio","wlan_phy")
+            assert tuple(x.item_id for x in filter_entries(entries, "remote TCP")) == ("remote_tcp",)
+            assert tuple(x.item_id for x in filter_entries(entries, "DNS cache")) == ("dns_cache",)
+            assert tuple(x.item_id for x in filter_entries(entries, "10048")) == ("bind_guide",)
+            assert filter_entries(entries, ".*") == ()
+            assert filter_entries(entries, "cmd.exe >") == ()
+            assert filter_entries(entries, "x"*(QUERY_LIMIT+1)) == ()
+            assert filter_entries(entries, None) == ()
+            subset=filter_entries(entries,"port")
+            assert tuple(e for e in entries if e in subset)==subset
+    finally:
+        i18n.set_language(old)
+
+
+def _expected(page):
+    # Independent exact widget references; never derive from dialog data.
+    return (
+        ("ncsi", page.ncsi_probe.hint, page.ncsi_probe.btn_read),
+        ("profiles", page.network_profiles_hint, page.btn_network_profiles),
+        ("wifi_guide", page.wifi_manual_guide, page.wifi_manual_guide),
+        ("wlan_history", page.wlan_history_hint, page.btn_wlan_history),
+        ("wlan_radio", page.wlan_radio.hint, page.wlan_radio.entry_input),
+        ("wlan_phy", page.wlan_phy.hint, page.wlan_phy.entry_input),
+        ("counters", page.adapter_counter_hint, page.btn_adapter_counter),
+        ("resume", page.resume_hint, page.btn_resume_baseline),
+        ("proxy_env", page.proxy_env_hint, page.btn_proxy_env),
+        ("wpad", page.wpad_config_hint, page.btn_wpad_config),
+        ("dns_suffix", page.dns_suffix_hint, page.btn_dns_suffix),
+        ("dns_policy", page.dns_policy_hint, page.btn_dns_policy),
+        ("dns_cache", page.dns_cache.hint, page.dns_cache.entry_input),
+        ("lan_route", page.lan_route_hint, page.lan_route_input),
+        ("neighbor", page.ipv4_neighbor.hint, page.ipv4_neighbor.entry_input),
+        ("local_tcp", page.local_listener.hint, page.local_listener.port_input),
+        ("local_udp", page.local_udp.hint, page.local_udp.port_input),
+        ("remote_tcp", page.remote_tcp.hint, page.remote_tcp.entry_input),
+        ("bind_guide", page.port_bind_guide.hint, page.port_bind_guide.family),
+        ("mtu", page.mtu_store_hint, page.btn_mtu_store),
+        ("wired", page.wired_rates_hint, page.btn_wired_rates),
+        ("rsc", page.rsc_status.hint, page.rsc_status.btn_read),
+    )
+
+
+def _forbid(monkeypatch):
+    forbidden=Mock(side_effect=AssertionError("unexpected provider or network"))
+    for owner,name in ((pw,"run_ps"),(pw,"run_ps_json"),(pw,"run_cmd"),(pw,"collect_adapters"),
+                       (socket,"socket"),(socket,"getaddrinfo"),(subprocess,"Popen"),(subprocess,"run")):
+        monkeypatch.setattr(owner,name,forbidden)
+    return forbidden
+
+
+def _app():
+    from PySide6.QtWidgets import QApplication
+    i18n.register_all({"en":i18n_en.CATALOG,"zh":i18n_zh.CATALOG})
+    return QApplication.instance() or QApplication(["diagnostic-index","-platform","offscreen"])
+
+
+def _page(app,language,width=1080,scale=1.0):
+    from app.ui.pages.scenario import ScenarioPage
+    from app.ui.theme import QSS
+    i18n.set_language(language)
+    sentinel=object()
+    page=ScenarioPage(SimpleNamespace(report=sentinel))
+    page.setStyleSheet(re.sub(r"font-size: ([0-9.]+)pt",
+        lambda m:f"font-size: {float(m[1])*scale}pt",QSS))
+    page.resize(width,700);page.show();page.activateWindow()
+    app.setActiveWindow(page);app.processEvents()
+    return page,sentinel
+
+
+def _select(dialog,item_id):
+    from PySide6.QtCore import Qt
+    rows=[i for i in range(dialog.results.count())
+          if dialog.results.item(i).data(Qt.ItemDataRole.UserRole)==item_id]
+    assert len(rows)==1, item_id
+    dialog.results.setCurrentRow(rows[0])
+    assert dialog.results.currentItem().isSelected() and dialog.btn_go.isEnabled()
+    assert dialog.description.text()==next(e.description for e in index_entries() if e.item_id==item_id)
+
+
+def _modal(app,page,inspect,keyboard=False):
+    from PySide6.QtCore import QTimer,Qt
+    from PySide6.QtTest import QTest
+    errors=[];seen=[]
+    def check():
+        dialog=page._diagnostic_index_dialog
+        try:
+            assert dialog is not None and dialog is app.activeModalWidget() and dialog.isVisible()
+            inspect(dialog);seen.append(True)
+        except BaseException as exc:errors.append(exc)
+        finally:
+            if dialog is not None and dialog.isVisible():dialog.reject()
+    timer=QTimer();timer.setSingleShot(True);timer.timeout.connect(check)
+    timer.start(0)
+    try:
+        if keyboard:
+            page.btn_jump_index.setFocus();QTest.keyClick(page.btn_jump_index,Qt.Key.Key_Space)
+        else:
+            page.btn_jump_index.click()
+    finally:
+        timer.stop();app.processEvents()
+    if errors:raise errors[0]
+    assert seen==[True]
+    assert page._diagnostic_index_dialog is None and not page._diagnostic_index_opening
+
+
+def _signals(page,expected):
+    from PySide6.QtTest import QSignalSpy
+    from PySide6.QtWidgets import QPushButton,QLineEdit,QPlainTextEdit,QComboBox
+    spies=[]
+    for name in dir(page):
+        if name.endswith("_requested") or name=="scenario_chosen":
+            signal=getattr(page,name)
+            if hasattr(signal,"connect"):spies.append(QSignalSpy(signal))
+    for _,_,target in expected:
+        if isinstance(target,QPushButton):spies.append(QSignalSpy(target.clicked))
+        elif isinstance(target,(QLineEdit,QPlainTextEdit)):spies.append(QSignalSpy(target.textChanged))
+        elif isinstance(target,QComboBox):spies.append(QSignalSpy(target.currentIndexChanged))
+    return spies
+
+
+def _visible_target(page,target):
+    scroll=page._scenario_scroll;viewport=scroll.viewport()
+    assert target.isVisible()
+    top=target.mapTo(viewport,target.rect().topLeft())
+    bottom=target.mapTo(viewport,target.rect().bottomRight())
+    assert viewport.rect().contains(top) and viewport.rect().contains(bottom)
+    assert scroll.horizontalScrollBar().maximum()==0
+
+
+def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    app=_app();old=i18n.get_language();forbidden=_forbid(monkeypatch)
+    try:
+        for language in ("en","zh"):
+            page,sentinel=_page(app,language)
+            try:
+                expected=_expected(page)
+                assert tuple(key for key,_,_ in expected)==INDEX_IDS
+                targets=page._diagnostic_index_targets()
+                assert tuple(targets)==INDEX_IDS
+                assert all(targets[key][0] is hint and targets[key][1] is target
+                           for key,hint,target in expected)
+                page.lan_route_input.setText("192.168.1.70")
+                page.local_listener.port_input.setPlainText("443")
+                page.wlan_radio.entry_input.setPlainText("12345678-1234-1234-1234-123456789abc")
+                original=(page.lan_route_input.text(),page.local_listener.port_input.toPlainText(),
+                          page.wlan_radio.entry_input.toPlainText())
+                spies=_signals(page,expected)
+                assert page.btn_jump_index.accessibleName()==i18n.t("diagnostic_index.open")
+                assert page.btn_jump_index.accessibleDescription()==i18n.t("diagnostic_index.open_description")
+                for number,(key,hint,target) in enumerate(expected):
+                    was_enabled=target.isEnabled()
+                    def inspect(dialog):
+                        assert dialog.results.count()==len(INDEX_IDS) and not dialog.btn_go.isEnabled()
+                        assert dialog.search.text()==""
+                        _select(dialog,key)
+                        if number%2:
+                            dialog.btn_go.setFocus();QTest.keyClick(dialog.btn_go,Qt.Key.Key_Space)
+                        else:
+                            QTest.mouseClick(dialog.btn_go,Qt.MouseButton.LeftButton)
+                    _modal(app,page,inspect,keyboard=bool(number%2))
+                    assert target.isEnabled()==was_enabled
+                    assert (target if was_enabled else page.btn_jump_index).hasFocus(),key
+                    _visible_target(page,target)
+                    assert original==(page.lan_route_input.text(),page.local_listener.port_input.toPlainText(),
+                                      page.wlan_radio.entry_input.toPlainText())
+                    assert page.state.report is sentinel
+                    assert all(spy.count()==0 for spy in spies)
+                forbidden.assert_not_called()
+            finally:
+                page.close();page.deleteLater();app.processEvents()
+    finally:i18n.set_language(old)
+
+
+def test_actual_diagnostic_index_filter_keyboard_cancel_and_reset(monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    app=_app();old=i18n.get_language();forbidden=_forbid(monkeypatch)
+    page,sentinel=_page(app,"en");original_jump=page._jump_index_to
+    jumps=[]
+    def jump(epoch,chosen,source,hint,target):
+        jumps.append((source,hint,target));original_jump(epoch,chosen,source,hint,target)
+    monkeypatch.setattr(page,"_jump_index_to",jump)
+    spies=_signals(page,_expected(page))
+    try:
+        def no_match_then_cancel(dialog):
+            assert dialog.search.hasFocus() and dialog.results.count()==22
+            assert not dialog.btn_go.isEnabled() and dialog.results.currentItem() is None
+            dialog.search.setText("wifi")
+            assert dialog.results.count()==4 and not dialog.btn_go.isEnabled()
+            _select(dialog,"wlan_radio")
+            dialog.search.setText(".* cmd.exe")
+            assert dialog.results.count()==0 and not dialog.btn_go.isEnabled()
+            assert dialog.count.text()==i18n.t("diagnostic_index.no_results")
+            dialog.search.setFocus();QTest.keyClick(dialog.search,Qt.Key.Key_Return)
+            assert dialog.isVisible() and not jumps
+            dialog.accept();assert dialog.isVisible() and not jumps
+            QTest.keyClick(dialog.search,Qt.Key.Key_Escape)
+        _modal(app,page,no_match_then_cancel,keyboard=True)
+        assert not jumps
+        def select_cancel(dialog):
+            assert dialog.search.text()=="" and dialog.results.count()==22
+            _select(dialog,"ncsi")
+            dialog.btn_close.click()
+        _modal(app,page,select_cancel);assert not jumps
+        def keyboard_go(dialog):
+            assert dialog.search.text()=="" and not dialog.btn_go.isEnabled()
+            dialog.search.setText("ＮＣＳＩ")
+            assert dialog.results.count()==1
+            QTest.keyClick(dialog.search,Qt.Key.Key_Return)
+            assert dialog.isVisible() and not jumps
+            dialog.search.setFocus();QTest.keyClick(dialog.search,Qt.Key.Key_Tab);app.processEvents()
+            assert dialog.results.hasFocus() or dialog.results.viewport().hasFocus()
+            QTest.keyClick(dialog.results,Qt.Key.Key_Down);app.processEvents()
+            assert dialog.results.currentItem().data(Qt.ItemDataRole.UserRole)=="ncsi"
+            assert dialog.btn_go.isEnabled()
+            QTest.keyClick(dialog.results,Qt.Key.Key_Return)
+            assert dialog.isVisible() and not jumps
+            dialog.search.setFocus();QTest.keyClick(dialog.search,Qt.Key.Key_Return)
+            assert dialog.isVisible() and not jumps and dialog.btn_go.isEnabled()
+            dialog.results.setFocus();QTest.keyClick(dialog.results,Qt.Key.Key_Tab);app.processEvents()
+            assert dialog.btn_go.hasFocus()
+            QTest.keyClick(dialog.btn_go,Qt.Key.Key_Space)
+        _modal(app,page,keyboard_go,keyboard=True)
+        assert jumps==[(page.btn_jump_index,page.ncsi_probe.hint,page.ncsi_probe.btn_read)]
+        assert page.ncsi_probe.btn_read.hasFocus()
+        _visible_target(page,page.ncsi_probe.btn_read)
+        assert page.state.report is sentinel and all(spy.count()==0 for spy in spies)
+        forbidden.assert_not_called()
+    finally:
+        page.close();page.deleteLater();i18n.set_language(old);app.processEvents()
+
+
+def test_actual_diagnostic_index_disabled_target_active_task_preserved(tmp_path,monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    from PySide6.QtTest import QSignalSpy
+    from app.ui import main_window as mw,state as st
+    from core.settings import Settings
+    from core import ncsi_probe_config as svc
+    app=_app();old=i18n.get_language();i18n.set_language("zh");forbidden=_forbid(monkeypatch)
+    monkeypatch.setattr(pw,"app_data_dir",lambda:str(tmp_path))
+    monkeypatch.setattr(pw,"computer_name",lambda:"EXAMPLE-PC")
+    monkeypatch.setattr(pw,"is_elevated",lambda:False)
+    monkeypatch.setattr(mw.HostsPage,"reload",lambda self:None)
+    monkeypatch.setattr(mw.MainWindow,"_maybe_check_updates",lambda self:None)
+    monkeypatch.setattr(QMessageBox,"exec",lambda self:QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(svc,"_bind_getter",forbidden)
+    monkeypatch.setattr(svc,"_SEALED",Event())
+    audit=Mock();monkeypatch.setattr(mw,"write_audit",audit)
+    prefs=Settings(str(tmp_path/"prefs.json"),{"auto_scan_on_start":False,"allow_network_probe":False,"check_updates":False})
+    state=st.AppState(settings=prefs);window=mw.MainWindow(state,settings=prefs,elevated=False)
+    window.show();window.switch_page(window.PAGE_SCENARIO);window.resize(1080,700);app.processEvents()
+    page=window.scenario_page;panel=page.ncsi_probe
+    entered,release=Event(),Event();calls=[]
+    value=svc.NcsiProbeSnapshot("observed",("absent","explicit_one","explicit_zero"))
+    def read(*,owner):
+        calls.append(owner);entered.set();assert release.wait(8)
+        return svc.NcsiProbeReadResult(owner,value)
+    monkeypatch.setattr(mw,"read_owned_ncsi_probe_config",read)
+    stop=QSignalSpy(panel.stop_requested);requests=QSignalSpy(panel.requested)
+    cancelled=QSignalSpy(window._runner.cancelled)
+    try:
+        before_prefs=prefs.as_dict();before_audit=audit.call_count
+        panel.btn_read.click();assert entered.wait(4) and window._runner.busy
+        owner=window._ncsi_probe_owner
+        assert owner is panel._owner is calls[0] and not panel.btn_read.isEnabled()
+        def jump_disabled(dialog):
+            _select(dialog,"ncsi");dialog.btn_go.click()
+        _modal(app,page,jump_disabled)
+        assert not panel.btn_read.isEnabled() and page.btn_jump_index.hasFocus()
+        _visible_target(page,panel.btn_read)
+        assert window._runner.busy and window._pending_kind=="ncsi_probe"
+        assert owner is window._ncsi_probe_owner is panel._owner and panel._snapshot is None
+        assert len(calls)==requests.count()==1 and stop.count()==cancelled.count()==0
+        assert prefs.as_dict()==before_prefs and audit.call_count==before_audit and state.report is None
+        release.set();assert window._runner.wait(4000);app.processEvents()
+        assert panel._snapshot==value and panel.btn_read.isEnabled()
+        assert not window._pending_kind and not window._runner.busy and window._ncsi_probe_owner is panel._owner is None
+        forbidden.assert_not_called()
+    finally:
+        release.set();window._runner.wait();app.processEvents()
+        window.close();window.deleteLater();i18n.set_language(old);app.processEvents()
+
+
+def test_actual_diagnostic_index_invalidated_modal_and_reentrant_navigation(monkeypatch):
+    app=_app();old=i18n.get_language();forbidden=_forbid(monkeypatch)
+    page,sentinel=_page(app,"en");original=page._jump_index_to;jumps=[]
+    def jump(epoch,chosen,source,hint,target):
+        # Synchronous focus/scroll callback must not admit a second dialog.
+        assert page._diagnostic_index_opening and page._diagnostic_index_dialog is None
+        page._open_diagnostic_index()
+        assert page._diagnostic_index_dialog is None
+        jumps.append((source,hint,target));original(epoch,chosen,source,hint,target)
+    monkeypatch.setattr(page,"_jump_index_to",jump)
+    spies=_signals(page,_expected(page))
+    try:
+        def retranslate_on_accept(dialog):
+            page._open_diagnostic_index();assert page._diagnostic_index_dialog is dialog
+            _select(dialog,"ncsi")
+            def translate():
+                i18n.set_language("zh");page.retranslate()
+            dialog.accepted.connect(translate)
+            dialog.btn_go.click()
+        _modal(app,page,retranslate_on_accept)
+        assert not jumps and i18n.get_language()=="zh"
+        actual_map=page._diagnostic_index_targets
+        with monkeypatch.context() as m:
+            def stale_target(dialog):
+                _select(dialog,"ncsi")
+                def swap():
+                    def changed():
+                        targets=actual_map();targets["ncsi"]=(page.ncsi_probe.hint,page.btn_jump_proxy);return targets
+                    m.setattr(page,"_diagnostic_index_targets",changed)
+                dialog.accepted.connect(swap);dialog.btn_go.click()
+            _modal(app,page,stale_target)
+        assert not jumps
+        def hide_page(dialog):
+            _select(dialog,"ncsi");page.hide()
+            assert not page.isVisible()
+        _modal(app,page,hide_page)
+        assert not jumps
+        page.show();app.processEvents()
+        def fresh(dialog):
+            assert dialog.search.text()=="";_select(dialog,"ncsi");dialog.btn_go.click()
+        _modal(app,page,fresh)
+        assert jumps==[(page.btn_jump_index,page.ncsi_probe.hint,page.ncsi_probe.btn_read)]
+        # Actual synchronous focusChanged callback invalidates the old epoch
+        # before the helper may issue either explicit scroll operation.
+        scroll=page._scenario_scroll;bar=scroll.verticalScrollBar()
+        target=page.btn_proxy_env
+        explicit_value=Mock(wraps=bar.setValue)
+        explicit_ensure=Mock(wraps=scroll.ensureWidgetVisible)
+        seen=[]
+        def focus_invalidation(before,after):
+            if after is target:
+                seen.append(after)
+                page.retranslate()
+        with monkeypatch.context() as m:
+            m.setattr(bar,"setValue",explicit_value)
+            m.setattr(scroll,"ensureWidgetVisible",explicit_ensure)
+            app.focusChanged.connect(focus_invalidation)
+            try:
+                def focus_stale(dialog):
+                    _select(dialog,"proxy_env");dialog.btn_go.click()
+                _modal(app,page,focus_stale)
+            finally:
+                app.focusChanged.disconnect(focus_invalidation)
+        assert seen==[target]
+        assert len(jumps)==2
+        explicit_value.assert_not_called()
+        explicit_ensure.assert_not_called()
+        # Inject another synchronous callback at explicit setValue, retaining
+        # its real Qt operation. A stale navigation must not continue to ensure.
+        explicit_ensure=Mock(wraps=scroll.ensureWidgetVisible)
+        actual_set=bar.setValue;value_seen=[]
+        def invalidate_after_value(value):
+            actual_set(value);value_seen.append(value);page.retranslate()
+        with monkeypatch.context() as m:
+            m.setattr(bar,"setValue",invalidate_after_value)
+            m.setattr(scroll,"ensureWidgetVisible",explicit_ensure)
+            def value_stale(dialog):
+                _select(dialog,"ncsi");dialog.btn_go.click()
+            _modal(app,page,value_stale)
+        assert len(value_seen)==1 and len(jumps)==3
+        explicit_ensure.assert_not_called()
+        def close_page(dialog):
+            _select(dialog,"proxy_env");page.close()
+        _modal(app,page,close_page)
+        assert len(jumps)==3 and not page.isVisible()
+        assert page.state.report is sentinel and all(spy.count()==0 for spy in spies)
+        forbidden.assert_not_called()
+    finally:
+        page.close();page.deleteLater();i18n.set_language(old);app.processEvents()
+
+
+def _natural_height(label):
+    from PySide6.QtWidgets import QLabel
+    ref=QLabel(label.parentWidget())
+    try:
+        ref.setObjectName(label.objectName());ref.setStyleSheet(label.styleSheet());ref.setFont(label.font())
+        ref.setTextFormat(label.textFormat());ref.setWordWrap(label.wordWrap())
+        ref.setAlignment(label.alignment());ref.setMargin(label.margin());ref.setIndent(label.indent())
+        ref.setFrameStyle(label.frameStyle());ref.setContentsMargins(label.contentsMargins())
+        ref.setTextInteractionFlags(label.textInteractionFlags());ref.setSizePolicy(label.sizePolicy())
+        ref.setText(label.text());ref.ensurePolished()
+        assert ref.font()==label.font() and ref.contentsMargins()==label.contentsMargins()
+        assert ref.frameWidth()==label.frameWidth() and ref.wordWrap()==label.wordWrap()
+        return ref.heightForWidth(label.width())
+    finally:
+        ref.deleteLater()
+
+
+def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatch):
+    from PySide6.QtCore import QSize
+    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtWidgets import QAbstractItemView
+    app=_app();old=i18n.get_language();forbidden=_forbid(monkeypatch)
+    try:
+        for language in ("en","zh"):
+            for width,scale in ((813,1.0),(813,1.4),(813,1.6),(570,1.0)):
+                page,sentinel=_page(app,language,width,scale)
+                try:
+                    b=page.btn_jump_index
+                    assert b.isVisible() and b.width()>=max(b.minimumSizeHint().width(),b.sizeHint().width(),
+                                                            QFontMetrics(b.font()).horizontalAdvance(b.text()))
+                    assert b.height()>=b.minimumSizeHint().height()
+                    original=page._diagnostic_index_targets()
+                    def geometry(dialog):
+                        sizes=((570,460),(420,300 if scale==1.0 else 360))
+                        for w,h in sizes:
+                            dialog.resize(w,h);app.processEvents()
+                            assert dialog.size()==QSize(w,h)
+                            for row in range(dialog.results.count()):
+                                item=dialog.results.item(row)
+                                dialog.results.setCurrentRow(row);app.processEvents()
+                                dialog.results.scrollToItem(item,QAbstractItemView.ScrollHint.PositionAtCenter)
+                                app.processEvents()
+                                viewport=dialog.results.viewport()
+                                assert viewport.rect().contains(dialog.results.visualItemRect(item)),item.text()
+                                assert dialog.results.horizontalScrollBar().maximum()==0
+                                assert QFontMetrics(dialog.results.font()).horizontalAdvance(item.text())+8<=viewport.width(),item.text()
+                                assert dialog.size()==QSize(w,h)
+                                assert dialog.description.wordWrap()
+                                assert dialog.description.height()>=dialog.description.heightForWidth(
+                                    dialog.description.width())==_natural_height(dialog.description)>0
+                                assert dialog.description.text()
+                                assert dialog.rect().contains(dialog.description.geometry())
+                            for widget in (dialog.hint,dialog.search_label,dialog.search,dialog.count,
+                                           dialog.results,dialog.description,dialog.btn_go,dialog.btn_close):
+                                assert widget.isVisible() and dialog.rect().contains(widget.geometry()),widget.objectName()
+                            for button in (dialog.btn_go,dialog.btn_close):
+                                assert button.width()>=max(button.minimumSizeHint().width(),button.sizeHint().width(),
+                                                           QFontMetrics(button.font()).horizontalAdvance(button.text()))
+                                assert button.height()>=button.minimumSizeHint().height()
+                        dialog.btn_close.click()
+                    _modal(app,page,geometry)
+                    assert page.state.report is sentinel and page._diagnostic_index_targets()==original
+                    if width==813:assert page._scenario_scroll.horizontalScrollBar().maximum()==0
+                    forbidden.assert_not_called()
+                finally:
+                    page.close();page.deleteLater();app.processEvents()
+    finally:i18n.set_language(old)
