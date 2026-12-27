@@ -58,6 +58,7 @@ from app.ui.pages.ip_interface_route_preferences import RoutePreferencePanel
 from app.ui.pages.dns_registration_config import DnsRegistrationPanel
 from app.ui.pages.dns_cache_observation import DnsCachePanel
 from app.ui.pages.dhcp_client_service import DhcpClientServicePanel
+from app.ui.pages.adapter_rsc_status import RscPanel
 from app.ui.pages.ipv4_neighbor_cache import IPv4NeighborPanel
 from app.ui.pages.port_bind_guide import PortBindGuidePanel
 from app.ui.pages.wifi_manual_guide import WifiManualGuideButton
@@ -909,6 +910,8 @@ class ScenarioPage(QWidget):
         power.body.addWidget(self.power_config_status)
         self._power_panel = power
         lay.addWidget(power, 0, Qt.AlignmentFlag.AlignLeft)
+        self.rsc_status = RscPanel()
+        lay.addWidget(self.rsc_status, 0, Qt.AlignmentFlag.AlignLeft)
         self._fit_bounded_panels()
 
         portal = Panel()
@@ -1687,6 +1690,8 @@ class ScenarioPage(QWidget):
             self._wired_panel.setMaximumWidth(width)
         if hasattr(self, "_power_panel"):
             self._power_panel.setMaximumWidth(width)
+        if hasattr(self, "rsc_status"):
+            self.rsc_status.setMaximumWidth(width)
         if hasattr(self, "_neighbor_panel"):
             self._neighbor_panel.setMaximumWidth(width)
         if hasattr(self, "_dns_client_panel"):
@@ -3003,6 +3008,7 @@ class ScenarioPage(QWidget):
         self.dns_registration.retranslate()
         self.dns_cache.retranslate()
         self.dhcp_client_service.retranslate()
+        self.rsc_status.retranslate()
         self.ipv4_neighbor.retranslate()
         self.port_bind_guide.retranslate()
         self.discovery_services_hint.setText(t("discovery_services.hint"))
