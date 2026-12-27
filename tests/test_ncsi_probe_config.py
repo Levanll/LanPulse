@@ -250,11 +250,13 @@ def test_uncertain_thread_start_latches_before_native_admission_and_construction
             construct.assert_called_once()
             read.assert_not_called()
             assert not slot.locked() and not sealed.is_set()
+            assert not svc.session_blocked()
         with patch.object(svc, "Thread", StartedThenFailed):
             assert svc.read_ncsi_probe_config() == svc.NcsiProbeSnapshot("session_blocked")
         assert len(started) == 1
         started[0].join(4)
         assert not started[0].is_alive() and sealed.is_set() and not slot.locked()
+        assert svc.session_blocked()
         read.assert_not_called()
         with patch.object(svc, "Thread") as construct:
             assert svc.read_ncsi_probe_config() == svc.NcsiProbeSnapshot("session_blocked")

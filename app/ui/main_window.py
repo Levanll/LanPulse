@@ -54,6 +54,8 @@ from core.adapter_rsc_status import (RscReadResult, RscSnapshot, read_owned_rsc,
     valid_result as valid_rsc_status)
 from core.prefix_precedence import (PrefixPrecedenceReadResult, PrefixPrecedenceSnapshot,
     read_owned_prefix_precedence, valid_result as valid_prefix_precedence)
+from core.ncsi_probe_config import (NcsiProbeReadResult, NcsiProbeSnapshot, read_owned_ncsi_probe_config,
+    session_blocked as ncsi_session_blocked, valid_result as valid_ncsi_probe)
 from core.wlan_radio_status import (WlanRadioReadResult, WlanRadioSnapshot, read_owned_wlan_radio,
     session_blocked as wlan_radio_session_blocked, valid_guid as valid_wlan_guid, valid_result as valid_wlan_radio)
 from core.wlan_phy_capability import (WlanPhyReadResult, WlanPhySnapshot, read_owned_wlan_phy,
@@ -171,6 +173,7 @@ class MainWindow(QMainWindow):
         self._binding_owner: object | None = None
         self._ipv6_policy_owner: object | None = None
         self._prefix_precedence_owner: object | None = None
+        self._ncsi_probe_owner: object | None = None
         self._firewall_owner: object | None = None
         self._wired_owner: object | None = None
         self._power_owner: object | None = None
@@ -443,6 +446,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.rsc_status.stop_requested.connect(self._on_rsc_status_stop_requested)
         self.scenario_page.prefix_precedence.requested.connect(self._on_prefix_precedence_requested)
         self.scenario_page.prefix_precedence.stop_requested.connect(self._on_prefix_precedence_stop_requested)
+        self.scenario_page.ncsi_probe.requested.connect(self._on_ncsi_probe_requested)
+        self.scenario_page.ncsi_probe.stop_requested.connect(self._on_ncsi_probe_stop_requested)
         self.scenario_page.wlan_radio.requested.connect(self._on_wlan_radio_requested)
         self.scenario_page.wlan_radio.stop_requested.connect(self._on_wlan_radio_stop_requested)
         self.scenario_page.wlan_phy.requested.connect(self._on_wlan_phy_requested)
@@ -1613,6 +1618,69 @@ class MainWindow(QMainWindow):
             result = None
         self.scenario_page.prefix_precedence.finish(owner, result, render=not self._closing)
 
+    def _on_ncsi_probe_requested(self) -> None:
+        runner, page = self._runner, self.scenario_page
+        panel = page.ncsi_probe
+        pending, prior_owner = self._pending_kind, self._ncsi_probe_owner
+        if self._closing:
+            return
+        if ncsi_session_blocked():
+            panel._render()
+            return
+        if runner.busy or pending or prior_owner is not None:
+            self.toast.show_message(t("ncsi_probe.task_busy"))
+            return
+        owner = object()
+        if not panel.begin(owner):
+            return
+        # Rendering can synchronously stop, clear, close or admit another task.
+        if (self._closing or self._runner is not runner or self.scenario_page is not page
+                or page.ncsi_probe is not panel or runner.busy or self._pending_kind != pending
+                or self._ncsi_probe_owner is not prior_owner or panel._owner is not owner
+                or not panel._valid or panel._dialog is not None or ncsi_session_blocked()):
+            if panel._owner is owner:
+                panel.finish(owner, None, render=not self._closing)
+            return
+        self._ncsi_probe_owner = owner
+        self._pending_kind = "ncsi_probe"
+        if not runner.run(read_owned_ncsi_probe_config, owner=owner):
+            if self._ncsi_probe_owner is owner and self._pending_kind == "ncsi_probe":
+                self._pending_kind = ""
+                self._finish_ncsi_probe(None, failed=True)
+
+    def _on_ncsi_probe_stop_requested(self) -> None:
+        runner, panel, owner = self._runner, self.scenario_page.ncsi_probe, self._ncsi_probe_owner
+        if self._closing:
+            return
+        if owner is None:
+            # Stop may become enabled before begin's render returns.
+            provisional = panel._owner
+            if provisional is not None and panel._state == "reading":
+                panel.stop(provisional)
+            return
+        if (self._pending_kind == "ncsi_probe"
+                and panel._owner is owner and runner.cancel()):
+            if self._runner is runner and self._pending_kind == "ncsi_probe" and self._ncsi_probe_owner is owner:
+                panel.stop(owner)
+
+    def _finish_ncsi_probe(self, value, *, failed: bool = False) -> None:
+        owner, self._ncsi_probe_owner = self._ncsi_probe_owner, None
+        if owner is None:
+            return
+        malformed = False
+        if self._closing:
+            result = None
+        elif type(value) is NcsiProbeReadResult and value.owner is owner and valid_ncsi_probe(value.snapshot):
+            result = value.snapshot
+        elif failed:
+            result = NcsiProbeSnapshot()
+        elif value is not None:
+            result = None
+            malformed = True
+        else:
+            result = None
+        self.scenario_page.ncsi_probe.finish(owner, result, malformed=malformed, render=not self._closing)
+
     def _on_smb_policy_requested(self) -> None:
         if self._closing or self._runner.busy:
             self.toast.show_message(t("smb_policy.busy"))
@@ -2555,6 +2623,9 @@ class MainWindow(QMainWindow):
         if kind == "prefix_precedence":
             self._finish_prefix_precedence(value)
             return
+        if kind == "ncsi_probe":
+            self._finish_ncsi_probe(value)
+            return
         if kind == "wlan_radio":
             self._finish_wlan_radio(value)
             return
@@ -2765,6 +2836,8 @@ class MainWindow(QMainWindow):
             self._finish_rsc_status(None)
         if kind == "prefix_precedence":
             self._finish_prefix_precedence(None)
+        if kind == "ncsi_probe":
+            self._finish_ncsi_probe(None)
         if kind == "wlan_radio":
             self._finish_wlan_radio(None)
         if kind == "wlan_phy":
@@ -2875,6 +2948,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "prefix_precedence":
             self._finish_prefix_precedence(None, failed=True)
+            return
+        if kind == "ncsi_probe":
+            self._finish_ncsi_probe(None, failed=True)
             return
         if kind == "wlan_radio":
             self._finish_wlan_radio(None, failed=True)

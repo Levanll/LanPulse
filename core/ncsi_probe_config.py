@@ -55,6 +55,11 @@ def valid_result(value: object) -> bool:
             and (value.state == "observed" or value.cells == _EMPTY))
 
 
+def session_blocked() -> bool:
+    """Read only the permanent app-session admission latch, never a provider."""
+    return _SEALED.is_set()
+
+
 def _supported_process() -> bool:
     return (sys.platform == "win32" and struct.calcsize("P") == 8
             and sysconfig.get_platform() == "win-amd64"

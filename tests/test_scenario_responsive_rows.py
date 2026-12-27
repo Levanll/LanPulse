@@ -600,6 +600,20 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
                    for button in prefix_buttons)
         prefix_children = [prefix.body.itemAt(i).widget() for i in range(prefix.body.count())]
         assert tuple(child for child in prefix_children if child in prefix_buttons) == prefix_buttons
+        # NCSI configuration is separate from reported network profiles.
+        # It has no user input and all native controls enter this same gate.
+        ncsi = page.ncsi_probe
+        profiles = page.network_profiles_hint.parentWidget()
+        assert sum(item is ncsi for item in panels) == sum(item is profiles for item in panels) == 1
+        assert next(i for i, item in enumerate(panels) if item is ncsi) == (
+            next(i for i, item in enumerate(panels) if item is profiles) + 1)
+        assert ncsi.parentWidget() is inner and ncsi.layout() is ncsi.body
+        ncsi_buttons = (ncsi.btn_read, ncsi.btn_stop, ncsi.btn_details, ncsi.btn_clear)
+        assert len(set(ncsi_buttons)) == 4
+        assert all(button.parentWidget() is ncsi and sum(item is button for item in buttons) == 1
+                   for button in ncsi_buttons)
+        ncsi_children = [ncsi.body.itemAt(i).widget() for i in range(ncsi.body.count())]
+        assert tuple(child for child in ncsi_children if child in ncsi_buttons) == ncsi_buttons
         for button in buttons:
             preferred = button.minimumSizeHint().expandedTo(button.sizeHint())
             assert button.width() >= preferred.width() and button.height() >= preferred.height(), button.text()
