@@ -40,6 +40,8 @@ from core.network_profile_hint import ProfileSnapshot, ProfileStatus, read_profi
 from core.smb_client_policy import SmbClientPolicy, SmbReadResult, read_owned_policy, valid_result as valid_smb_policy
 from core.local_tcp_listener import ListenerReadResult, ListenerSnapshot, normalize_port, read_owned_listener, valid_result as valid_listener
 from core.local_udp_endpoint import UdpEndpointReadResult, UdpEndpointSnapshot, read_owned_udp_endpoint, valid_result as valid_udp_endpoint
+from core.remote_tcp_states import (RemoteTcpReadResult, RemoteTcpSnapshot, normalize_remote_ipv4,
+    read_owned_remote_tcp, valid_result as valid_remote_tcp)
 from core.ip_interface_route_preferences import (RoutePreferenceReadResult, RoutePreferenceSnapshot,
     normalize_index, normalize_family, read_owned_route_preferences, valid_result as valid_route_preferences)
 from core.dns_registration_config import (DnsRegistrationReadResult, DnsRegistrationSnapshot,
@@ -151,6 +153,7 @@ class MainWindow(QMainWindow):
         self._resume_owner: object | None = None
         self._smb_owner: object | None = None
         self._listener_owner: object | None = None
+        self._remote_tcp_owner: object | None = None
         self._udp_owner: object | None = None
         self._route_pref_owner: object | None = None
         self._dns_reg_owner: object | None = None
@@ -418,6 +421,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.smb_policy_stop_requested.connect(self._on_smb_policy_stop_requested)
         self.scenario_page.local_listener.requested.connect(self._on_listener_requested)
         self.scenario_page.local_listener.stop_requested.connect(self._on_listener_stop_requested)
+        self.scenario_page.remote_tcp.requested.connect(self._on_remote_tcp_requested)
+        self.scenario_page.remote_tcp.stop_requested.connect(self._on_remote_tcp_stop_requested)
         self.scenario_page.local_udp.requested.connect(self._on_udp_requested)
         self.scenario_page.local_udp.stop_requested.connect(self._on_udp_stop_requested)
         self.scenario_page.route_preferences.requested.connect(self._on_route_pref_requested)
@@ -1266,6 +1271,69 @@ class MainWindow(QMainWindow):
         else:
             result = None
         self.scenario_page.dhcp_client_service.finish(owner, result, render=not self._closing)
+
+    def _on_remote_tcp_requested(self, entry: str, port: str) -> None:
+        runner, page = self._runner, self.scenario_page
+        panel = page.remote_tcp
+        pending, prior_owner = self._pending_kind, self._remote_tcp_owner
+        if self._closing:
+            return
+        if runner.busy or pending or prior_owner is not None:
+            self.toast.show_message(t("remote_tcp.busy"))
+            return
+        if normalize_remote_ipv4(entry) is None or normalize_port(port) is None:
+            return
+        owner = object()
+        if not panel.begin(owner, entry, port):
+            return
+        # Recheck exact input and provisional ownership after synchronous render.
+        if (self._closing or self._runner is not runner or self.scenario_page is not page
+                or page.remote_tcp is not panel or runner.busy or self._pending_kind != pending
+                or self._remote_tcp_owner is not prior_owner or panel._owner is not owner
+                or not panel._valid or panel._dialog is not None or panel._entry != entry or panel._port != port
+                or not panel._valid_inputs(entry, port) or panel.entry_input.toPlainText() != entry
+                or panel.port_input.toPlainText() != port):
+            if panel._owner is owner:
+                panel.finish(owner, None, render=not self._closing)
+            return
+        self._remote_tcp_owner = owner
+        self._pending_kind = "remote_tcp"
+        if not runner.run(read_owned_remote_tcp, owner=owner, target=entry, port=port):
+            if self._remote_tcp_owner is owner and self._pending_kind == "remote_tcp":
+                self._pending_kind = ""
+                self._finish_remote_tcp(None, failed=True)
+
+    def _on_remote_tcp_stop_requested(self) -> None:
+        runner, panel, owner = self._runner, self.scenario_page.remote_tcp, self._remote_tcp_owner
+        if self._closing:
+            return
+        if owner is None:
+            # The Stop control can become enabled during begin's render,
+            # before the main owner is published. Invalidate it immediately.
+            provisional = panel._owner
+            if provisional is not None and panel._state == "reading":
+                panel.stop(provisional)
+            return
+        if (self._pending_kind == "remote_tcp"
+                and panel._owner is owner and runner.cancel()):
+            if self._runner is runner and self._pending_kind == "remote_tcp" and self._remote_tcp_owner is owner:
+                panel.stop(owner)
+
+    def _finish_remote_tcp(self, value, *, failed: bool = False) -> None:
+        owner, self._remote_tcp_owner = self._remote_tcp_owner, None
+        if owner is None:
+            return
+        if self._closing:
+            result = None
+        elif type(value) is RemoteTcpReadResult and value.owner is owner and valid_remote_tcp(value.snapshot):
+            result = value.snapshot
+        elif failed:
+            result = RemoteTcpSnapshot()
+        elif value is not None:
+            result = RemoteTcpSnapshot("malformed")
+        else:
+            result = None
+        self.scenario_page.remote_tcp.finish(owner, result, render=not self._closing)
 
     def _on_wlan_radio_requested(self, entry: str) -> None:
         runner, page = self._runner, self.scenario_page
@@ -2302,6 +2370,9 @@ class MainWindow(QMainWindow):
         if kind == "local_udp":
             self._finish_udp(value)
             return
+        if kind == "remote_tcp":
+            self._finish_remote_tcp(value)
+            return
         if kind == "route_preferences":
             self._finish_route_pref(value)
             return
@@ -2511,6 +2582,8 @@ class MainWindow(QMainWindow):
 
         if kind == "local_udp":
             self._finish_udp(None)
+        if kind == "remote_tcp":
+            self._finish_remote_tcp(None)
         if kind == "route_preferences":
             self._finish_route_pref(None)
         if kind == "dns_registration":
@@ -2607,6 +2680,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "local_udp":
             self._finish_udp(None, failed=True)
+            return
+        if kind == "remote_tcp":
+            self._finish_remote_tcp(None, failed=True)
             return
         if kind == "route_preferences":
             self._finish_route_pref(None, failed=True)

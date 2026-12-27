@@ -54,6 +54,7 @@ from app.ui.theme import T, ui_font
 from app.ui.widgets import Panel
 from app.ui.pages.local_tcp_listener import LocalListenerPanel
 from app.ui.pages.local_udp_endpoint import LocalUdpEndpointPanel
+from app.ui.pages.remote_tcp_states import RemoteTcpPanel
 from app.ui.pages.ip_interface_route_preferences import RoutePreferencePanel
 from app.ui.pages.dns_registration_config import DnsRegistrationPanel
 from app.ui.pages.dns_cache_observation import DnsCachePanel
@@ -1319,6 +1320,8 @@ class ScenarioPage(QWidget):
         lay.addWidget(self.local_listener, 0, Qt.AlignmentFlag.AlignLeft)
         self.local_udp = LocalUdpEndpointPanel()
         lay.addWidget(self.local_udp, 0, Qt.AlignmentFlag.AlignLeft)
+        self.remote_tcp = RemoteTcpPanel()
+        lay.addWidget(self.remote_tcp, 0, Qt.AlignmentFlag.AlignLeft)
         self.port_bind_guide = PortBindGuidePanel()
         lay.addWidget(self.port_bind_guide, 0, Qt.AlignmentFlag.AlignLeft)
         self._fit_bounded_panels()
@@ -1667,6 +1670,8 @@ class ScenarioPage(QWidget):
             self.local_listener.setMaximumWidth(width)
         if hasattr(self, "local_udp"):
             self.local_udp.setMaximumWidth(width)
+        if hasattr(self, "remote_tcp"):
+            self.remote_tcp.setMaximumWidth(width)
         if hasattr(self, "route_preferences"):
             self.route_preferences.setMaximumWidth(width)
         if hasattr(self, "dns_registration"):
@@ -3009,6 +3014,7 @@ class ScenarioPage(QWidget):
         self._render_smb_policy()
         self.local_listener.retranslate()
         self.local_udp.retranslate()
+        self.remote_tcp.retranslate()
         self.route_preferences.retranslate()
         self.dns_registration.retranslate()
         self.dns_cache.retranslate()
