@@ -45,8 +45,8 @@ LanPulse 是一款 Windows 上的网络诊断与修复工具：打开就自动�
 
 | 产物 | 适用 |
 |---|---|
-| `LanPulse-1.7.76-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
-| `LanPulse-1.7.76-win64-portable.zip` | 绿色版，解压即用，无需安装 |
+| `LanPulse-1.7.77-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
+| `LanPulse-1.7.77-win64-portable.zip` | 绿色版，解压即用，无需安装 |
 
 安装或解压前，从**同一版本的官方 Release** 下载 `SHA256SUMS.txt`。在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath ".\文件名"`（把文件名替换为实际下载的 EXE 或 ZIP 名称），对照校验文件中同名条目。校验缺失或不匹配就不要使用。
 
@@ -151,6 +151,8 @@ Wi-Fi 选项消失时，可在场景页主动读取 WLAN 自动配置服务、�
 若无线网卡仍显示但没有 Wi-Fi 网络，或 Wi-Fi 控件消失，可打开其旁边的“找不到 Wi-Fi 网络？手动指引”。分别查看无线开关说明、Windows Wi-Fi 与飞行模式（可能记忆过去的 Wi-Fi 偏好），方便时比较另一设备的预期网络列表，并核对频段支持文档；受管理环境咨询管理员，不绕过或据此修改设置。此独立静态指引不是检测，不读取无线电状态、不扫描、联网、执行命令、修改系统或保存数据；网卡可见、服务运行或开关状态不能证明网络可见或可达。
 
 若能上网却找不到 NAS、打印机或共享文件夹，可在场景页主动读取 Windows 报告的本地网络配置文件类别。仅显示接口序号及公用、专用、域已验证或未知类别，保留多条记录并标明未显示或无法验证的数量；不扫描设备、不测试 SMB 或端口、不修改网络类别或安全设置。请先确认所需网络与设备权限；专用类别不是共享可用的证明，不受信任的网络不应为共享而降低防护。参考[微软 Windows 文件共享指南](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/file-sharing-over-a-network-in-windows)。
+
+若 Windows 显示未联网但浏览器或部分应用正常，可在场景页相邻的“NCSI 探测配置（只读）”直接点击读取，无需输入。仅独立显示本机三个固定 DWORD 配置项 EnableActiveProbing、NoActiveProbe、DisablePassivePolling 的确认 0/1 或缺失/其他/未确认/拒绝访问/不可用状态；不等于有效 GPO、默认值、策略优先级、实际 NCSI 探测、联网可达或故障原因。不能仅凭结果修改探测配置，受管理网络咨询管理员。实际 Windows 注册表读取兼容性未验证，不联网、DNS、改注册表或配置、自动修复，结果不写日志、设置、报告或导出。停止只丢弃结果；等待超时后工作者可能继续，主动再次读取可能显示忙。线程启动不确定时锁止本项读取至应用进程结束，清除不能解锁。参考[微软 NCSI 排查指南](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/troubleshoot-ncsi-guidance)。
 
 也可在场景页主动开始约一分钟的本地状态观察，每约 10 秒读取一次接口类型状态计数及 Windows 报告的连通状态，最多六次，可随时停止。观察不发起联网探测、不改变设置、不保存历史或影响评分；未观察到变化不代表网络稳定，Windows 报告状态也不是实测互联网可达性。
 

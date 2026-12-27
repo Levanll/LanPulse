@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.76-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.76-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.77-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.77-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -154,6 +154,8 @@ If the Wi-Fi option is missing, explicitly read WLAN AutoConfig status, aggregat
 If Windows lists a Wi-Fi adapter but no networks appear, or its Wi-Fi control is missing, open the adjacent “Can't find Wi-Fi networks? Manual guide”. Review device wireless controls, Windows Wi-Fi and Airplane mode separately (Windows may retain prior Wi-Fi preferences), compare another device's expected network list if convenient, and review supported band documentation. Consult the administrator on managed devices; do not bypass restrictions or change settings on this basis. This independent static guide is not a test: it does not read radio state, scan, probe, execute commands, change settings or save data. A listed adapter, running service or displayed switch state does not establish network visibility or reachability.
 
 If the Internet works but a NAS, printer or shared folder cannot be found, explicitly read Windows-reported local connection profile categories on the scenario page. Results show only the interface index and Public, Private, Domain authenticated or unknown categories, preserve multiple rows, and count omitted or unverifiable records. No device scan, SMB or port test, network-category or security change. Check the intended connection and permissions; Private does not establish sharing access, and untrusted networks should retain protections. See [Microsoft’s Windows file sharing guide](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/file-sharing-over-a-network-in-windows).
+
+If Windows reports no Internet access while a browser or some applications work, explicitly click Read in the adjacent NCSI probe configuration (read-only) panel; no input is needed. Shows only independently confirmed 0/1 or missing/other/unconfirmed/access denied/unavailable states for the three fixed local DWORD fields EnableActiveProbing, NoActiveProbe and DisablePassivePolling. Not effective GPO, defaults, policy precedence, actual NCSI probe status, reachability or cause. Do not modify probing from this alone; consult an administrator on managed networks. Actual Windows registry-read compatibility is unverified. No network, DNS, registry/settings changes or automatic repair, and no results persisted in app logs, settings, reports or exports. Stop only discards the result; after timeout the worker may continue and another manual read may be busy. An uncertain thread start locks this read for the app process; Clear does not unlock it. See [Microsoft NCSI troubleshooting guidance](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/troubleshoot-ncsi-guidance).
 
 The scenario page also offers an explicit, roughly one-minute local observation of interface-type status counts and Windows-reported connectivity, at most six samples about ten seconds apart. Stop at any time. It adds no connectivity probes, settings changes, saved history, or scoring. No observed change does not prove stability or Internet reachability.
 
