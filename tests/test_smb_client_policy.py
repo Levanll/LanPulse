@@ -276,6 +276,34 @@ def test_shared_runner_busy_refusal_and_owner_mismatch():
     assert page.finish_smb_policy.call_args.args[1]==smb.SmbClientPolicy()
 
 
+def _natural_smb_hint_height(hint):
+    """Independent natural witness: no prior owned minimum or layout mutation."""
+    from PySide6.QtWidgets import QLabel
+    ref=QLabel(hint.parentWidget())
+    try:
+        ref.setObjectName(hint.objectName())
+        ref.setStyleSheet(hint.styleSheet())
+        ref.setFont(hint.font())
+        ref.setTextFormat(hint.textFormat())
+        ref.setWordWrap(hint.wordWrap())
+        ref.setAlignment(hint.alignment())
+        ref.setMargin(hint.margin())
+        ref.setIndent(hint.indent())
+        ref.setFrameStyle(hint.frameStyle())
+        ref.setContentsMargins(hint.contentsMargins())
+        ref.setTextInteractionFlags(hint.textInteractionFlags())
+        ref.setSizePolicy(hint.sizePolicy())
+        ref.setText(hint.text());ref.ensurePolished()
+        assert ref.minimumHeight()==ref.minimumWidth()==0
+        assert ref.font()==hint.font() and ref.fontMetrics().lineSpacing()==hint.fontMetrics().lineSpacing()
+        assert ref.contentsMargins()==hint.contentsMargins()
+        assert ref.frameWidth()==hint.frameWidth() and ref.margin()==hint.margin() and ref.indent()==hint.indent()
+        assert ref.alignment()==hint.alignment() and ref.wordWrap()==hint.wordWrap()
+        assert ref.textFormat()==hint.textFormat() and ref.text()==hint.text()
+        return ref.heightForWidth(hint.width())
+    finally:ref.deleteLater()
+
+
 def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,monkeypatch):
     import socket
     from PySide6.QtCore import QPoint
@@ -322,6 +350,8 @@ def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,mo
             assert scroll.viewport().rect().contains(bottom)
             assert hint.heightForWidth(hint.width())>0
             assert hint.height()>=hint.heightForWidth(hint.width())
+            # Own HFW can reflect a stale minimum; independently require natural fit.
+            assert hint.minimumHeight()==_natural_smb_hint_height(hint)>0
         for lang in ("zh","en"):
             i18n.set_language(lang);page.retranslate();app.processEvents()
             assert_hint_reachable(lang)
@@ -381,4 +411,84 @@ def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,mo
         forbidden.assert_not_called()
     finally:
         release.set();window._runner.wait();app.processEvents();window.close();window.deleteLater()
+        i18n.set_language(old);app.processEvents()
+
+
+def test_smb_hint_owned_minimum_shrinks_and_preserves_external_minimum(monkeypatch):
+    """Actual scenario/label: same text, narrow-to-wide natural height must shrink."""
+    import socket
+    from PySide6.QtCore import QSize
+    from PySide6.QtGui import QFont
+    from PySide6.QtTest import QSignalSpy,QTest
+    from PySide6.QtWidgets import QApplication
+    from app.ui.pages.scenario import ScenarioPage
+    from app.ui.theme import QSS
+    forbidden=Mock(side_effect=AssertionError("unexpected provider/network"))
+    for obj,attr in ((pw,"run_ps"),(pw,"run_ps_json"),(pw,"run_cmd"),(pw,"collect_adapters"),
+                     (socket,"socket"),(socket,"getaddrinfo"),(subprocess,"run"),(subprocess,"Popen")):
+        monkeypatch.setattr(obj,attr,forbidden)
+    app=QApplication.instance() or QApplication(["smb-owned-min","-platform","offscreen"])
+    i18n.register_all({"zh":i18n_zh.CATALOG,"en":i18n_en.CATALOG})
+    old=i18n.get_language();sentinel=object();page=None
+    try:
+        i18n.set_language("en")
+        page=ScenarioPage(SimpleNamespace(report=sentinel));page.setStyleSheet(QSS)
+        page.resize(570,700);page.show();app.processEvents()
+        hint=page.smb_policy_hint
+        reads=QSignalSpy(page.smb_policy_requested);stops=QSignalSpy(page.smb_policy_stop_requested)
+        def natural_fit(lang):
+            previous=None;sample=None
+            for _ in range(10):
+                app.processEvents();QTest.qWait(3);app.processEvents()
+                _assert_manual_guest_hint(page,lang)
+                natural=_natural_smb_hint_height(hint)
+                sample=(hint.width(),hint.height(),hint.minimumHeight(),hint.heightForWidth(hint.width()),natural)
+                valid=(sample[0]>0 and sample[1]>=sample[2]==sample[3]==sample[4]>0
+                       and not hint._height_update.isActive())
+                if valid and sample==previous:return sample
+                previous=sample if valid else None
+            raise AssertionError(("SMB natural-height convergence",lang,sample))
+        assert page.size()==QSize(570,700)
+        narrow=natural_fit("en")
+        original_text=hint.text()
+        page.resize(813,700);app.processEvents();assert page.size()==QSize(813,700)
+        wide=natural_fit("en")
+        assert hint.text()==original_text and wide[0]>narrow[0]
+        # Fails with the old owned-minimum bug: old min is larger than the
+        # independent wide natural HFW, even though own HFW equals that min.
+        assert narrow[4]>wide[4] and narrow[2]>wide[2]
+        assert page._scenario_scroll.horizontalScrollBar().maximum()==0
+
+        i18n.set_language("zh");page.retranslate();app.processEvents()
+        natural_fit("zh")
+        i18n.set_language("en");page.retranslate();app.processEvents()
+        restored=natural_fit("en")
+        assert restored[0]==wide[0] and restored[4]==wide[4]
+        font=QFont(hint.font())
+        large=QFont(font)
+        if large.pointSizeF()>0:large.setPointSizeF(large.pointSizeF()+1)
+        else:large.setPixelSize(large.pixelSize()+2)
+        hint.setFont(large);app.processEvents()
+        natural_fit("en")
+        hint.setFont(font);app.processEvents()
+        normal=natural_fit("en")
+        assert normal[0]==restored[0] and normal[4]==restored[4]
+
+        # A minimum imposed by another owner is not ours to clear.
+        external=hint.minimumHeight()+37
+        hint.setMinimumHeight(external)
+        i18n.set_language("zh");page.retranslate();app.processEvents()
+        previous=None;sample=None
+        for _ in range(10):
+            app.processEvents();QTest.qWait(3);app.processEvents()
+            sample=(hint.width(),hint.height(),hint.minimumHeight(),hint._height_update.isActive())
+            if sample==previous and not sample[3]:break
+            previous=sample
+        else:raise AssertionError(("SMB external minimum convergence",sample))
+        _assert_manual_guest_hint(page,"zh")
+        assert hint.minimumHeight()==external and hint.height()>=external
+        assert reads.count()==stops.count()==0 and page._smb_policy is None and page.state.report is sentinel
+        forbidden.assert_not_called()
+    finally:
+        if page is not None:page.close();page.deleteLater()
         i18n.set_language(old);app.processEvents()
