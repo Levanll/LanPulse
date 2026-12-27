@@ -676,7 +676,7 @@ class ScenarioPage(QWidget):
         self.btn_jump_lan = QPushButton("")
         self.btn_jump_dns = QPushButton("")
         self.btn_jump_index = QPushButton("")
-        for button in (self.btn_jump_proxy, self.btn_jump_lan, self.btn_jump_dns, self.btn_jump_index):
+        for button in (self.btn_jump_proxy, self.btn_jump_lan, self.btn_jump_dns):
             button.setObjectName("Ghost")
             button.setAutoDefault(False)
             button.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -687,8 +687,12 @@ class ScenarioPage(QWidget):
             lambda: self._jump_to(self.btn_jump_lan, self.lan_route_hint, self.lan_route_input))
         self.btn_jump_dns.clicked.connect(
             lambda: self._jump_to(self.btn_jump_dns, self.dns_policy_hint, self.btn_dns_policy))
+        self.btn_jump_index.setObjectName("Ghost")
+        self.btn_jump_index.setAutoDefault(False)
+        self.btn_jump_index.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.btn_jump_index.clicked.connect(self._open_diagnostic_index)
         jump_layout.addLayout(jump_row)
+        jump_layout.addWidget(self.btn_jump_index, 0, Qt.AlignmentFlag.AlignLeft)
         root.addWidget(jump_nav)
 
         scroll = QScrollArea()
@@ -1458,7 +1462,7 @@ class ScenarioPage(QWidget):
             "local_tcp": (self.local_listener.hint, self.local_listener.port_input),
             "local_udp": (self.local_udp.hint, self.local_udp.port_input),
             "remote_tcp": (self.remote_tcp.hint, self.remote_tcp.entry_input),
-            "bind_guide": (self.port_bind_guide.hint, self.port_bind_guide.family),
+            "bind_guide": (self.port_bind_guide.hint, self.port_bind_guide.btn_guide),
             "mtu": (self.mtu_store_hint, self.btn_mtu_store),
             "wired": (self.wired_rates_hint, self.btn_wired_rates),
             "rsc": (self.rsc_status.hint, self.rsc_status.btn_read),

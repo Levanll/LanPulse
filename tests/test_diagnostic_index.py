@@ -67,7 +67,7 @@ def _expected(page):
         ("local_tcp", page.local_listener.hint, page.local_listener.port_input),
         ("local_udp", page.local_udp.hint, page.local_udp.port_input),
         ("remote_tcp", page.remote_tcp.hint, page.remote_tcp.entry_input),
-        ("bind_guide", page.port_bind_guide.hint, page.port_bind_guide.family),
+        ("bind_guide", page.port_bind_guide.hint, page.port_bind_guide.btn_guide),
         ("mtu", page.mtu_store_hint, page.btn_mtu_store),
         ("wired", page.wired_rates_hint, page.btn_wired_rates),
         ("rsc", page.rsc_status.hint, page.rsc_status.btn_read),
@@ -436,6 +436,14 @@ def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatc
                 page,sentinel=_page(app,language,width,scale)
                 try:
                     b=page.btn_jump_index
+                    nav=page.layout().itemAt(0).widget().layout()
+                    legacy=nav.itemAt(1).layout()
+                    assert legacy.count()==3
+                    assert tuple(legacy.itemAt(i).widget() for i in range(3))==(
+                        page.btn_jump_proxy,page.btn_jump_lan,page.btn_jump_dns)
+                    assert nav.itemAt(2).widget() is b
+                    assert page.rect().contains(b.mapTo(page,b.rect().topLeft()))
+                    assert page.rect().contains(b.mapTo(page,b.rect().bottomRight()))
                     assert b.isVisible() and b.width()>=max(b.minimumSizeHint().width(),b.sizeHint().width(),
                                                             QFontMetrics(b.font()).horizontalAdvance(b.text()))
                     assert b.height()>=b.minimumSizeHint().height()
