@@ -525,6 +525,20 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
         inputs = (neighbor.entry_input, neighbor.index_input)
         assert inputs[0] is not inputs[1] and all(widget.parentWidget() is neighbor for widget in inputs)
         assert tuple(child for child in children if child in inputs+neighbor_buttons) == inputs+neighbor_buttons
+        # RSC is independent from the adapter power panel. Every action,
+        # including disabled discard, must enter this same full native gate.
+        rsc = page.rsc_status
+        power = page.btn_power_config.parentWidget()
+        assert sum(item is rsc for item in panels) == sum(item is power for item in panels) == 1
+        assert next(i for i, item in enumerate(panels) if item is rsc) == (
+            next(i for i, item in enumerate(panels) if item is power) + 1)
+        assert rsc.parentWidget() is inner and rsc.layout() is rsc.body
+        rsc_buttons = (rsc.btn_read, rsc.btn_stop, rsc.btn_details, rsc.btn_clear)
+        assert len(set(rsc_buttons)) == 4
+        assert all(button.parentWidget() is rsc and sum(item is button for item in buttons) == 1
+                   for button in rsc_buttons)
+        rsc_children = [rsc.body.itemAt(i).widget() for i in range(rsc.body.count())]
+        assert tuple(child for child in rsc_children if child in rsc_buttons) == rsc_buttons
         for button in buttons:
             preferred = button.minimumSizeHint().expandedTo(button.sizeHint())
             assert button.width() >= preferred.width() and button.height() >= preferred.height(), button.text()

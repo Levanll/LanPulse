@@ -212,6 +212,8 @@ DNS 回滚时，若清单包含已保存状态副本的引用，先严格核对�
 
 遇到指定私网主机的局域网连接异常时，可明确输入规范 RFC1918 私网 IPv4 地址及当前 Windows 接口索引，在场景页手动读取本机默认 compartment、ActiveStore 中匹配的 IPv4 邻居缓存状态。接口不自动选择、路由不自动关联；索引可能改变或被重用，请自行核实（参见微软 [Get-NetIPInterface](https://learn.microsoft.com/powershell/module/nettcpip/get-netipinterface)）；应用不执行该查询。零匹配、多项、不可读取、未确认、匹配但报告状态未知均分开；即使 Reachable 也不证明实际设备可达、MAC 正确、子网/广播、路由、来宾或 VPN 路径、故障或互联网可达。不读取链路层地址、不主动刷新 ARP、不发包、不清空缓存、不改设置、不作自动修复建议；丢弃结果不停止提供程序。应用不保存输入或缓存原始记录，Windows 命令审计可能记录所填地址与索引。参考[微软 Get-NetNeighbor](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netneighbor?view=windowsserver2025-ps)。
 
+遇到本机或 VPN/虚拟机宿主下载慢、上传相对正常时，可在场景页主动读取“接收段合并（RSC）”配置与报告运行状态。只统计 Windows 本机可见、支持 RSC 范围返回记录（不是独立网卡数量或所有网卡），IPv4 TCP 与 IPv6 TCP 分别展示配置启用是/否/未确认 × 报告运行是/否/未确认的全部九个组合；零、部分未确认及异常组合亦显示，不判断故障原因。实际客户端提供程序兼容性未验证；无匹配或不可读不证明不支持、未启用或故障。不显示网卡身份、原始记录或原因，不判断网速、CPU 瓶颈、实际流量卸载、VPN/来宾路径或当前所用网卡，不向系统发包、不修改设置、不自动启停卸载或推荐修复。参考[微软 Get-NetAdapterRsc](https://learn.microsoft.com/en-us/powershell/module/netadapter/get-netadapterrsc?view=windowsserver2025-ps)。
+
 DHCP 续租后仅在原网卡唯一确认、原首个规范非链路本地单播 IPv4 被 Windows 报告为 Preferred 时通过地址层校验；不验证互联网连通性。备份记录原地址与网关，回滚不会自动恢复 DHCP 租约。
 
 遇到 IP 冲突、DHCP/APIPA 或单地址族异常时，可主动查看 Windows 报告的 IPv4/IPv6 当前单播地址状态计数及 Duplicate 记录接口索引。仅观察默认网络隔离区 ActiveStore，可能包含虚拟或环回接口；零记录或 Preferred 不代表无冲突或联网成功，不显示实际 IP 或设备名称、不自动禁用 DAD 或修复。另按 IPv4/IPv6 统计返回记录报告的 SkipAsSource 启用、禁用、未确认，与地址状态独立，不推断实际源地址、DNS 注册、路由或可达性；不新增查询或配置修改。参考[微软 Get-NetIPAddress](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netipaddress)。
