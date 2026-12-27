@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.73-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.73-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.74-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.74-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -192,6 +192,8 @@ The explicit active-connection proxy configuration read reuses the existing loca
 The explicit IPv4 MTU store read displays reported active and persistent values only for one uniquely matched visible connected physical adapter across both censuses and two strictly matching IPv4 store records; otherwise it remains unconfirmed. Sequential reads are not atomic and do not establish the traffic path, VPN/WSL MTU, a fault, an explicit persistent override or recoverable rollback baseline. No active probes or settings changes; persistent MTU writes and automatic rollback remain paused.
 
 To investigate one known local Windows UDP port, explicitly read a separate UDP endpoint records panel that counts anonymous returned records by wildcard, loopback, other reported address forms and unconfirmed categories. The existing TCP Listen panel is unchanged. A successful zero-record observation is distinct from a failed read, and actual addresses or process identities are not displayed. No active bind, network probe or settings change; records establish neither port availability, successful binding, ownership, route, firewall access, WSL/container/NAT nor actual reachability.
+
+If a known destination stalls or an application behaves differently from a proxy, enter one known canonical dotted-decimal IPv4 address (first octet 1–223, including a loopback proxy endpoint) and remote TCP port 1–65535 under Remote TCP states (read-only), then explicitly read exact matching rows from the local connection table. Shows only the 12 documented TCP states and unconfirmed counts, including zeros, not unique connections or processes. SYN_SENT is a point-in-time opening stage, not proof of timeout/filtering; Established does not establish application/TLS/Internet success; no matching rows do not prove unreachability. Actual provider compatibility is unverified. No connection attempt, probe, DNS/reverse lookup, process or local endpoint inspection, connection close, route/settings/protection change or automatic repair. Windows command auditing may record inputs; the app does not save inputs or results. Stop only discards this result. See [Microsoft MSFT_NetTCPConnection](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/nettcpipprov/msft-nettcpconnection).
 
 For local application bind errors 10013, 10048 or 10049, open the independent manual bind-error / excluded ranges guide. Only after explicitly choosing the address family and protocol are the two fixed read-only reference commands shown, distinguishing current from saved configuration. LanPulse displays text only, never executes or copies commands, parses or collects output. Excluded ranges differ from dynamic assignment ranges; an error or empty endpoint listing does not establish port availability or ownership. Do not remove exclusions, open ports or weaken protections; consult application documentation or an authorized administrator on failure or uncertainty. Existing TCP/UDP panels, tasks and reports stay unchanged.
 
