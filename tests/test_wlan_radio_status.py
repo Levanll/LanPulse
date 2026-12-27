@@ -8,7 +8,7 @@ from unittest.mock import Mock, PropertyMock
 
 import pytest
 
-from core import platform_win as pw, wlan_radio_status as radio
+from core import platform_win as pw, wlan_radio_status as radio, wlan_native_session as session
 
 
 _GUID = "12345678-1234-1234-1234-123456789abc"
@@ -22,7 +22,7 @@ def _cell(index, total=1):
 def test_closed_radio_result_and_canonical_guid():
     assert radio.valid_guid(_GUID)
     for value in (None, True, 1, "", _GUID.upper(), " " + _GUID, _GUID + "\n",
-                  "{" + _GUID + "}", _GUID.replace("-", ""), radio._ZERO,
+                  "{" + _GUID + "}", _GUID.replace("-", ""), session._ZERO,
                   _GUID[:-1]+"g", _GUID.replace("1", "１", 1), "';exit;#"):
         assert not radio.valid_guid(value)
     for i in range(9):
@@ -59,7 +59,7 @@ def test_fixed_system_root_and_x64_guards_are_mocked(monkeypatch):
                          normcase=ntpath.normcase,join=ntpath.join,
                          realpath=Mock(side_effect=lambda p:p),isfile=Mock(return_value=True),
                          islink=Mock(return_value=False))
-    monkeypatch.setattr(radio,"os",SimpleNamespace(path=path))
+    monkeypatch.setattr(session,"os",SimpleNamespace(path=path))
     get=Mock()
     def fill(buffer, capacity):
         assert capacity==32768
@@ -67,36 +67,36 @@ def test_fixed_system_root_and_x64_guards_are_mocked(monkeypatch):
         return len(buffer.value)
     get.side_effect=fill
     load=Mock(return_value=SimpleNamespace(GetSystemWindowsDirectoryW=get))
-    monkeypatch.setattr(radio.ctypes,"WinDLL",load,raising=False)
-    assert radio._system_powershell()==_EXE
+    monkeypatch.setattr(session.ctypes,"WinDLL",load,raising=False)
+    assert session._system_powershell()==_EXE
     load.assert_called_once_with("kernel32.dll",winmode=0x00000800)
-    assert get.restype is radio.ctypes.c_uint32
+    assert get.restype is session.ctypes.c_uint32
     path.isfile.assert_called_once_with(_EXE)
     for bad in (0,32768,True,-1,1):
         get.side_effect=None;get.return_value=bad
-        assert radio._system_powershell() is None
+        assert session._system_powershell() is None
     get.side_effect=fill;path.realpath.side_effect=lambda p:p if p!=_EXE else r"C:\Other\powershell.exe"
-    assert radio._system_powershell() is None
+    assert session._system_powershell() is None
     path.realpath.side_effect=lambda p:p;path.islink.return_value=True
-    assert radio._system_powershell() is None
+    assert session._system_powershell() is None
     monkeypatch.setattr(pw,"IS_WINDOWS",True)
-    monkeypatch.setattr(radio.struct,"calcsize",lambda _:8)
-    monkeypatch.setattr(radio.sysconfig,"get_platform",lambda:"win-amd64")
-    assert radio._supported_process()
-    monkeypatch.setattr(radio.sysconfig,"get_platform",lambda:"win-arm64")
-    assert not radio._supported_process()
-    monkeypatch.setattr(radio.sysconfig,"get_platform",lambda:"win-amd64")
-    monkeypatch.setattr(radio.struct,"calcsize",lambda _:4)
-    assert not radio._supported_process()
+    monkeypatch.setattr(session.struct,"calcsize",lambda _:8)
+    monkeypatch.setattr(session.sysconfig,"get_platform",lambda:"win-amd64")
+    assert session._supported_process()
+    monkeypatch.setattr(session.sysconfig,"get_platform",lambda:"win-arm64")
+    assert not session._supported_process()
+    monkeypatch.setattr(session.sysconfig,"get_platform",lambda:"win-amd64")
+    monkeypatch.setattr(session.struct,"calcsize",lambda _:4)
+    assert not session._supported_process()
     monkeypatch.setattr(pw,"IS_WINDOWS",False)
-    assert not radio._supported_process()
+    assert not session._supported_process()
 
 
 def test_static_command_guid_only_stdin_and_normal_owner(monkeypatch,caplog):
-    monkeypatch.setattr(radio,"_supported_process",lambda:True)
-    monkeypatch.setattr(radio,"_system_powershell",lambda:_EXE)
-    monkeypatch.setattr(radio,"_SEALED",False)
-    monkeypatch.setattr(radio,"_ABANDONED",None)
+    monkeypatch.setattr(session,"_supported_process",lambda:True)
+    monkeypatch.setattr(session,"_system_powershell",lambda:_EXE)
+    monkeypatch.setattr(session,"_SEALED",False)
+    monkeypatch.setattr(session,"_ABANDONED",None)
     owner=object();child=Mock()
     child.returncode=0
     child.communicate.return_value=(b'{"state":"observed","total":1,"matrix":[0,1,0,0,0,0,0,0,0]}\r\n',None)
@@ -109,7 +109,7 @@ def test_static_command_guid_only_stdin_and_normal_owner(monkeypatch,caplog):
                                    creationflags=pw.CREATE_NO_WINDOW)
     child.communicate.assert_called_once_with((_GUID+"\n").encode("ascii"),timeout=5.0)
     assert _GUID not in repr(launch.call_args) and _GUID not in repr(result)
-    assert not child.kill.called and not child.wait.called and not radio._SEALED
+    assert not child.kill.called and not child.wait.called and not session._SEALED
     for state in radio._PROVIDER_STATES:
         child.communicate.return_value=(json.dumps({"state":state}).encode(),None)
         assert radio.read_owned_wlan_radio(owner=owner,interface_guid=_GUID).snapshot==radio.WlanRadioSnapshot(state)
@@ -118,10 +118,10 @@ def test_static_command_guid_only_stdin_and_normal_owner(monkeypatch,caplog):
     assert value.snapshot==radio.WlanRadioSnapshot("malformed") and "PRIVATE" not in repr(value)
     launch.reset_mock()
     assert radio.read_owned_wlan_radio(owner=owner,interface_guid="invalid").snapshot.state=="invalid_input"
-    monkeypatch.setattr(radio,"_supported_process",lambda:False)
+    monkeypatch.setattr(session,"_supported_process",lambda:False)
     assert radio.read_owned_wlan_radio(owner=owner,interface_guid=_GUID).snapshot.state=="incompatible"
-    monkeypatch.setattr(radio,"_supported_process",lambda:True)
-    monkeypatch.setattr(radio,"_system_powershell",lambda:None)
+    monkeypatch.setattr(session,"_supported_process",lambda:True)
+    monkeypatch.setattr(session,"_system_powershell",lambda:None)
     assert radio.read_owned_wlan_radio(owner=owner,interface_guid=_GUID).snapshot.state=="incompatible"
     launch.assert_not_called()
     assert "PRIVATE" not in caplog.text and _GUID not in caplog.text
@@ -137,61 +137,61 @@ def test_static_command_guid_only_stdin_and_normal_owner(monkeypatch,caplog):
 
 
 def test_timeout_unknown_drain_and_overlap_seal_without_retry(monkeypatch,caplog):
-    monkeypatch.setattr(radio,"_supported_process",lambda:True)
-    monkeypatch.setattr(radio,"_system_powershell",lambda:_EXE)
-    monkeypatch.setattr(radio,"_SEALED",False)
-    monkeypatch.setattr(radio,"_ABANDONED",None)
+    monkeypatch.setattr(session,"_supported_process",lambda:True)
+    monkeypatch.setattr(session,"_system_powershell",lambda:_EXE)
+    monkeypatch.setattr(session,"_SEALED",False)
+    monkeypatch.setattr(session,"_ABANDONED",None)
     owner=object();child=Mock();launch=Mock(return_value=child)
     monkeypatch.setattr(subprocess,"Popen",launch)
-    assert radio._LOCK.acquire(blocking=False)
+    assert session._LOCK.acquire(blocking=False)
     try:
         assert radio.read_owned_wlan_radio(owner=owner,interface_guid=_GUID).snapshot.state=="busy"
         launch.assert_not_called()
     finally:
-        radio._LOCK.release()
+        session._LOCK.release()
     for failure,expected in ((subprocess.TimeoutExpired("PRIVATE",5),"timeout"),
                              (RuntimeError("PRIVATE"),"unavailable")):
-        radio._SEALED=False;radio._ABANDONED=None;child.reset_mock();launch.reset_mock()
+        session._SEALED=False;session._ABANDONED=None;child.reset_mock();launch.reset_mock()
         child.communicate.side_effect=failure
         child.kill.side_effect=RuntimeError("PRIVATE")
         child.wait.side_effect=subprocess.TimeoutExpired("PRIVATE",1)
         result=radio.read_owned_wlan_radio(owner=owner,interface_guid=_GUID)
         assert result.owner is owner and result.snapshot.state==expected
-        assert radio._SEALED and radio._ABANDONED is child
+        assert session._SEALED and session._ABANDONED is child
         child.communicate.assert_called_once_with((_GUID+"\n").encode("ascii"),timeout=5.0)
         child.kill.assert_called_once_with();child.wait.assert_called_once_with(timeout=1.0)
         assert not child.stdout.close.called and not child.stdin.close.called
         assert radio.read_owned_wlan_radio(owner=owner,interface_guid=_GUID).snapshot.state=="session_blocked"
         launch.assert_called_once()
         assert "PRIVATE" not in repr(result)
-    radio._SEALED=False;radio._ABANDONED=None;launch.reset_mock();child.reset_mock()
+    session._SEALED=False;session._ABANDONED=None;launch.reset_mock();child.reset_mock()
     child.communicate.side_effect=None;child.communicate.return_value=(b"PRIVATE",None);child.returncode=9
     assert radio.read_owned_wlan_radio(owner=owner,interface_guid=_GUID).snapshot.state=="unavailable"
-    assert radio._SEALED and radio._ABANDONED is child
+    assert session._SEALED and session._ABANDONED is child
     child.kill.assert_called_once_with();child.wait.assert_called_once_with(timeout=1.0)
     # No constructor exception class alone proves CreateProcess never happened.
     for failure in (FileNotFoundError("PRIVATE"),PermissionError("PRIVATE"),RuntimeError("PRIVATE")):
-        radio._SEALED=False;radio._ABANDONED=None;launch.reset_mock()
+        session._SEALED=False;session._ABANDONED=None;launch.reset_mock()
         launch.side_effect=failure
         assert radio.read_owned_wlan_radio(owner=owner,interface_guid=_GUID).snapshot.state=="unavailable"
-        assert radio._SEALED and radio._ABANDONED is None
+        assert session._SEALED and session._ABANDONED is None
         assert radio.read_owned_wlan_radio(owner=owner,interface_guid=_GUID).snapshot.state=="session_blocked"
         launch.assert_called_once()
 
     # Ordinary return-code accessor failure is also an unknown exit receipt.
-    radio._SEALED=False;radio._ABANDONED=None
+    session._SEALED=False;session._ABANDONED=None
     child=Mock();child.communicate.return_value=(b"PRIVATE",None)
     type(child).returncode=PropertyMock(side_effect=RuntimeError("PRIVATE"))
     launch=Mock(return_value=child);monkeypatch.setattr(subprocess,"Popen",launch)
     assert radio.read_owned_wlan_radio(owner=owner,interface_guid=_GUID).snapshot.state=="unavailable"
-    assert radio._SEALED and radio._ABANDONED is child
+    assert session._SEALED and session._ABANDONED is child
     child.kill.assert_called_once_with();child.wait.assert_called_once_with(timeout=1.0)
     assert radio.read_owned_wlan_radio(owner=owner,interface_guid=_GUID).snapshot.state=="session_blocked"
     launch.assert_called_once()
 
     for failure in (KeyboardInterrupt("PRIVATE"),SystemExit("PRIVATE")):
         for stage in ("constructor","communicate","returncode"):
-            radio._SEALED=False;radio._ABANDONED=None
+            session._SEALED=False;session._ABANDONED=None
             child=Mock();child.communicate.return_value=(b"PRIVATE",None);child.returncode=0
             launch=Mock(return_value=child);monkeypatch.setattr(subprocess,"Popen",launch)
             if stage=="constructor":
@@ -203,7 +203,7 @@ def test_timeout_unknown_drain_and_overlap_seal_without_retry(monkeypatch,caplog
             with pytest.raises(type(failure)) as caught:
                 radio.read_owned_wlan_radio(owner=owner,interface_guid=_GUID)
             assert caught.value is failure
-            assert radio._SEALED and radio._ABANDONED is (None if stage=="constructor" else child)
+            assert session._SEALED and session._ABANDONED is (None if stage=="constructor" else child)
             if stage=="constructor":
                 child.communicate.assert_not_called();child.kill.assert_not_called();child.wait.assert_not_called()
             else:
@@ -214,13 +214,13 @@ def test_timeout_unknown_drain_and_overlap_seal_without_retry(monkeypatch,caplog
             launch.assert_called_once()
 
     # A second interrupt during bounded cleanup must not replace the first.
-    radio._SEALED=False;radio._ABANDONED=None
+    session._SEALED=False;session._ABANDONED=None
     first=KeyboardInterrupt("PRIVATE")
     child=Mock();child.communicate.side_effect=first;child.kill.side_effect=SystemExit("PRIVATE")
     launch=Mock(return_value=child);monkeypatch.setattr(subprocess,"Popen",launch)
     with pytest.raises(KeyboardInterrupt) as caught:
         radio.read_owned_wlan_radio(owner=owner,interface_guid=_GUID)
-    assert caught.value is first and radio._SEALED and radio._ABANDONED is child
+    assert caught.value is first and session._SEALED and session._ABANDONED is child
     child.communicate.assert_called_once_with((_GUID+"\n").encode("ascii"),timeout=5.0)
     child.kill.assert_called_once_with();child.wait.assert_not_called()
     assert not child.stdout.close.called and not child.stdin.close.called

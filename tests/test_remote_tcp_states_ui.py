@@ -388,7 +388,7 @@ def test_actual_remote_tcp_modal_cross_lane_report_and_settings_isolation(tmp_pa
     from app.ui import main_window as mw
     from core.models import DiagnosticReport,CheckResult,Severity
     from core import local_tcp_listener as listener_core,local_udp_endpoint as udp
-    from core import ipv4_neighbor_cache as nc,wlan_radio_status as radio
+    from core import ipv4_neighbor_cache as nc,wlan_radio_status as radio,wlan_native_session as wlan_session
     app,old,window,state,prefs,forbidden,audit=_setup(tmp_path,monkeypatch)
     page=window.scenario_page;panel=page.remote_tcp;listener=page.local_listener;endpoint=page.local_udp
     before_prefs=prefs.as_dict();before_audit=audit.call_count
@@ -406,7 +406,7 @@ def test_actual_remote_tcp_modal_cross_lane_report_and_settings_isolation(tmp_pa
     owner=object();assert neighbor.begin(owner,"192.168.77.9","42");neighbor.finish(owner,nvalue)
     rpanel=page.wlan_radio;rvalue=radio.WlanRadioSnapshot("none")
     radio_guid="12345678-1234-1234-1234-123456789abc"
-    monkeypatch.setattr(radio,"_SEALED",False)
+    monkeypatch.setattr(wlan_session,"_SEALED",False)
     rpanel.entry_input.setPlainText(radio_guid)
     owner=object();assert rpanel.begin(owner,radio_guid);rpanel.finish(owner,rvalue)
     assert not panel.entry_input.toPlainText() and not panel.port_input.toPlainText() and not panel.btn_read.isEnabled()
