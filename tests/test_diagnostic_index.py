@@ -119,10 +119,21 @@ def _modal(app,page,inspect,keyboard=False):
         dialog=page._diagnostic_index_dialog
         try:
             assert dialog is not None and dialog is app.activeModalWidget() and dialog.isVisible()
+            # The offscreen plugin does not guarantee OS activation delivery.
+            # Activate actual windows, not individual search/target controls.
+            dialog.activateWindow();app.setActiveWindow(dialog);app.processEvents()
+            assert dialog.isActiveWindow() and dialog is app.activeModalWidget()
+            def restore_owner(_result):
+                active=app.activeModalWidget()
+                if page.isVisible() and not dialog.isVisible() and (active is None or active is dialog):
+                    owner=page.window()
+                    owner.activateWindow();app.setActiveWindow(owner)
+            dialog.finished.connect(restore_owner)
             inspect(dialog);seen.append(True)
         except BaseException as exc:errors.append(exc)
         finally:
             if dialog is not None and dialog.isVisible():dialog.reject()
+    owner=page.window();owner.activateWindow();app.setActiveWindow(owner);app.processEvents()
     timer=QTimer();timer.setSingleShot(True);timer.timeout.connect(check)
     timer.start(0)
     try:
@@ -254,6 +265,8 @@ def test_actual_diagnostic_index_filter_keyboard_cancel_and_reset(monkeypatch):
             dialog.search.setFocus();QTest.keyClick(dialog.search,Qt.Key.Key_Return)
             assert dialog.isVisible() and not jumps and dialog.btn_go.isEnabled()
             dialog.results.setFocus();QTest.keyClick(dialog.results,Qt.Key.Key_Tab);app.processEvents()
+            assert dialog.description_scroll.hasFocus()
+            QTest.keyClick(dialog.description_scroll,Qt.Key.Key_Tab);app.processEvents()
             assert dialog.btn_go.hasFocus()
             QTest.keyClick(dialog.btn_go,Qt.Key.Key_Space)
         _modal(app,page,keyboard_go,keyboard=True)
@@ -467,9 +480,21 @@ def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatc
                                 assert dialog.description.height()>=dialog.description.heightForWidth(
                                     dialog.description.width())==_natural_height(dialog.description)>0
                                 assert dialog.description.text()
-                                assert dialog.rect().contains(dialog.description.geometry())
+                                details=dialog.description_scroll;pane=details.viewport()
+                                assert details.widget() is dialog.description
+                                assert details.accessibleName()==dialog.description.text()
+                                assert details.horizontalScrollBar().maximum()==0
+                                assert dialog.description.width()==pane.width()
+                                vbar=details.verticalScrollBar()
+                                vbar.setValue(vbar.minimum());app.processEvents()
+                                assert pane.rect().contains(dialog.description.mapTo(
+                                    pane,dialog.description.rect().topLeft()))
+                                vbar.setValue(vbar.maximum());app.processEvents()
+                                assert pane.rect().contains(dialog.description.mapTo(
+                                    pane,dialog.description.rect().bottomRight()))
+                                assert dialog.size()==QSize(w,h)
                             for widget in (dialog.hint,dialog.search_label,dialog.search,dialog.count,
-                                           dialog.results,dialog.description,dialog.btn_go,dialog.btn_close):
+                                           dialog.results,dialog.description_scroll,dialog.btn_go,dialog.btn_close):
                                 assert widget.isVisible() and dialog.rect().contains(widget.geometry()),widget.objectName()
                             for button in (dialog.btn_go,dialog.btn_close):
                                 assert button.width()>=max(button.minimumSizeHint().width(),button.sizeHint().width(),

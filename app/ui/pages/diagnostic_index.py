@@ -4,7 +4,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QPushButton, QVBoxLayout,
+    QListWidgetItem, QPushButton, QScrollArea, QVBoxLayout,
 )
 
 from app.ui.diagnostic_index_model import INDEX_IDS, QUERY_LIMIT, IndexEntry, filter_entries
@@ -72,7 +72,14 @@ class DiagnosticIndexDialog(QDialog):
         self.results.setMinimumHeight(60)
         layout.addWidget(self.results, 1)
         self.description = _GuideText()
-        layout.addWidget(self.description)
+        self.description_scroll = QScrollArea()
+        self.description_scroll.setWidgetResizable(True)
+        self.description_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.description_scroll.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.description_scroll.setAccessibleName(t("diagnostic_index.select_hint"))
+        self.description_scroll.setMinimumHeight(64)
+        self.description_scroll.setWidget(self.description)
+        layout.addWidget(self.description_scroll, 1)
         actions = QHBoxLayout()
         self.btn_go = QPushButton(t("diagnostic_index.go"))
         self.btn_close = QPushButton(t("btn.close"))
@@ -87,7 +94,8 @@ class DiagnosticIndexDialog(QDialog):
         self.btn_go.clicked.connect(self._go)
         self.btn_close.clicked.connect(self.reject)
         self.setTabOrder(self.search, self.results)
-        self.setTabOrder(self.results, self.btn_go)
+        self.setTabOrder(self.results, self.description_scroll)
+        self.setTabOrder(self.description_scroll, self.btn_go)
         self.setTabOrder(self.btn_go, self.btn_close)
         self._rebuild()
         self.search.setFocus(Qt.FocusReason.OtherFocusReason)
@@ -138,8 +146,13 @@ class DiagnosticIndexDialog(QDialog):
         selected = self._selected()
         self.btn_go.setEnabled(selected is not None)
         if self._filter_epoch == epoch and self._selected() == selected:
-            self.description.setText(self._by_id[selected].description if selected is not None
-                                     else t("diagnostic_index.select_hint"))
+            description = (self._by_id[selected].description if selected is not None
+                           else t("diagnostic_index.select_hint"))
+            self.description.setText(description)
+            if self._filter_epoch == epoch and self._selected() == selected:
+                self.description_scroll.setAccessibleName(description)
+                if self._filter_epoch == epoch and self._selected() == selected:
+                    self.description_scroll.verticalScrollBar().setValue(0)
 
     def _go(self) -> None:
         selected = self._selected()
