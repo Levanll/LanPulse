@@ -45,8 +45,8 @@ LanPulse 是一款 Windows 上的网络诊断与修复工具：打开就自动�
 
 | 产物 | 适用 |
 |---|---|
-| `LanPulse-1.7.75-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
-| `LanPulse-1.7.75-win64-portable.zip` | 绿色版，解压即用，无需安装 |
+| `LanPulse-1.7.76-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
+| `LanPulse-1.7.76-win64-portable.zip` | 绿色版，解压即用，无需安装 |
 
 安装或解压前，从**同一版本的官方 Release** 下载 `SHA256SUMS.txt`。在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath ".\文件名"`（把文件名替换为实际下载的 EXE 或 ZIP 名称），对照校验文件中同名条目。校验缺失或不匹配就不要使用。
 
@@ -218,7 +218,9 @@ DNS 回滚时，若清单包含已保存状态副本的引用，先严格核对�
 
 遇到本机或 VPN/虚拟机宿主下载慢、上传相对正常时，可在场景页主动读取“接收段合并（RSC）”配置与报告运行状态。只统计 Windows 本机可见、支持 RSC 范围返回记录（不是独立网卡数量或所有网卡），IPv4 TCP 与 IPv6 TCP 分别展示配置启用是/否/未确认 × 报告运行是/否/未确认的全部九个组合；零、部分未确认及异常组合亦显示，不判断故障原因。实际客户端提供程序兼容性未验证；无匹配或不可读不证明不支持、未启用或故障。不显示网卡身份、原始记录或原因，不判断网速、CPU 瓶颈、实际流量卸载、VPN/来宾路径或当前所用网卡，不向系统发包、不修改设置、不自动启停卸载或推荐修复。参考[微软 Get-NetAdapterRsc](https://learn.microsoft.com/en-us/powershell/module/netadapter/get-netadapterrsc?view=windowsserver2025-ps)。
 
-遇到 Wi-Fi 开关或网络不可见时，可在场景页手动输入已核实的当前 WLAN 接口 GUID（小写、非全零、无大括号或空格），再点“读取无线电状态”。若不确定，可自行用 Windows PowerShell 的 Get-NetAdapter | Select-Object Name,InterfaceGuid 核实目标；应用不执行该命令、不枚举或自动选择接口。仅显示 Windows 报告的硬件 × 软件开启/关闭/未确认九格及 PHY 记录数，不能证明飞行模式、物理开关、硬件损坏、实际流量或故障原因；实际 WLAN 提供程序兼容性未验证。不发包、扫描、查询当前连接、请求位置权限、切换无线电或修改设置，不自动修复。GUID 和原始输出不写入报告、设置、日志或导出，本机仍可能审计。停止只丢弃结果；超时或进程状态不确定时本次应用进程禁止再次读取，清除不能解锁。参考[微软 WLAN_RADIO_STATE](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/ns-wlanapi-wlan_radio_state)。
+遇到 Wi-Fi 开关或网络不可见时，可在场景页手动输入已核实的当前 WLAN 接口 GUID（小写、非全零、无大括号或空格），再点“读取无线电状态”。若不确定，可自行用 Windows PowerShell 的 Get-NetAdapter | Select-Object Name,InterfaceGuid 核实目标；应用不执行该命令、不枚举或自动选择接口。仅显示 Windows 报告的硬件 × 软件开启/关闭/未确认九格及 PHY 记录数，不能证明飞行模式、物理开关、硬件损坏、实际流量或故障原因；实际 WLAN 提供程序兼容性未验证。不发包、扫描、查询当前连接、请求位置权限、切换无线电或修改设置，不自动修复。GUID 和原始输出不写入报告、设置、日志或导出，本机仍可能审计。停止只丢弃结果；超时或进程状态不确定时本次应用进程的无线电状态与 PHY 能力均禁止再次读取，清除不能解锁。参考[微软 WLAN_RADIO_STATE](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/ns-wlanapi-wlan_radio_state)。
+
+若需区分无线标准相关的报告条目和当前无线电状态，可在相邻的“WLAN PHY 能力（只读）”面板手工输入已核实的当前规范 WLAN GUID，主动点击读取。仅显示 Windows 报告的固定 PHY 类型正计数、未确认类型正计数和总条目数，不是独立硬件数；HE 不区分 Wi-Fi 6/6E，EHT 不证明当前 Wi-Fi 7 连接，未报告某类型不证明硬件不支持。不能据此确定实际频段、6 GHz、监管许可、网络可见性或故障原因。实际提供程序兼容性未验证；无枚举、扫描、联网、连接、位置请求、设置写入或修复，身份和结果不保存。停止仅丢弃，任一不确定启动或排空使两种 WLAN 读取锁止至本次应用进程结束，清除不解锁。参考[微软 WlanGetInterfaceCapability](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlangetinterfacecapability)。
 
 DHCP 续租后仅在原网卡唯一确认、原首个规范非链路本地单播 IPv4 被 Windows 报告为 Preferred 时通过地址层校验；不验证互联网连通性。备份记录原地址与网关，回滚不会自动恢复 DHCP 租约。
 
