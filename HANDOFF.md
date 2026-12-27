@@ -99,7 +99,7 @@
 
 > 网页 TCP 目标地址族观察候选：仅从原成功 connect 已记录的 via 与有限非负 TCP 耗时派生 IPv4/IPv6/IPv4 映射 IPv6/未核实中性指标，不显示实际 IP 或 scope，不推定实际出口、其他地址族不可达、浏览器或 VPN 路径；后续 TLS/HTTP 失败仍保留 TCP 观察。原 socket/DNS/请求/证书验证/时序/证据/严重程度/评分及修复不变。合成 socket、回退顺序、证书失败及双语导出验证，不发起真实连接。
 
-**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2792 条双语文案 / 1301 项测试（#371 RSC 完整 UI 的正式 Windows PR 与合并主分支 CI 均通过 1301 主用例、192 子测试、零跳过，各 2792 键及全部门禁；未读取真实提供程序或网络。v1.7.72 仅准备元数据，正式公开发布及站点实际部署仍待独立核验）。
+**规模**：14 项检测 / 7 个场景 / 9 条根因规则 / 15 个修复动作（登记项；MTU 持久写入、两条完整协议栈重置、两条 WinINET 代理修改及一条 NetBIOS 写入暂停） / 12 套区域剖面 / 9 个界面页面 / 2792 条双语文案 / 1306 项测试（当前仅 WLAN 无线电核心候选预期；已独立核验公开 v1.7.72 的正式 Windows Release 1301 主用例、192 子测试、零跳过，各 2792 键及全部门禁；新增五用例待正式 CI）。
 
 ---
 
@@ -113,7 +113,7 @@
 $env:PYTHONPATH="."
 .\.venv\Scripts\python.exe main.py
 
-# 全量测试（1301 个静态主用例；当前源码预期，以实际结果为准）
+# 全量测试（1306 个静态主用例；当前源码预期，以实际结果为准）
 .\.venv\Scripts\python.exe -m pytest tests -q
 
 # 提交前必跑的四道门禁（全部必须 exit=0）
@@ -178,7 +178,7 @@ lanpulse/
 │   ├── sysutil.py             提权 / 单实例 / 环境自检
 │   ├── report.py              HTML / JSON / TXT 导出
 │   └── ui/                    PySide6 界面（9 个页面）
-├── tests/                     1301 项（当前源码静态主用例数量）
+├── tests/                     1306 项（当前源码静态主用例数量）
 ├── tools/                     开发与运维脚本（见第八节）
 ├── installer/                 Inno Setup 脚本与资源
 ├── site/                      落地页（GitHub Pages 的发布源，自包含）
@@ -388,7 +388,7 @@ docs/release-notes/
 
 | 层级 | 命令 | 说明 |
 |---|---|---|
-| 单元 | `pytest tests -q` | 1301 项（#371 正式 Windows PR 与合并主分支 CI 均通过） |
+| 单元 | `pytest tests -q` | 1306 项（当前核心候选预期，未实测；v1.7.72 正式 Release 1301 项通过） |
 | 一致性 | `tools/check_consistency.py` | 13 节交叉校验：数量声明/版本/品牌/数据目录/截图/i18n/链接/站点/闭环覆盖/测试数量/更新清单/回滚状态上报/自身规模 |
 | 站点 | `tools/check_site.py` | 资源可达 / 版本一致 / 双语互链 / 无越界引用 |
 | 端到端 | 构建 → 安装 → 启动 → 卸载 | 手动，见下 |
@@ -1319,3 +1319,16 @@ v1.7.71 正式公开版本：最终主分支 `01885ff24f0681a3601425816db1401507
 #371 V2 完整 UI 第一次 formal Windows PR 52038301842/job160900867009 attempt1 成功，head `0b9030425852ee903008ff3259b51b250439a8b9`，实际 checkout `19de6e640a8a5ca3cf2776a311240d5ca9ea72ae`，精确树 `ddae211b1edbf3cf3d0349a6fcec5c6efd6f3b8b`，父 `01885ff24f0681a3601425816db14015074fb1ea` 与上述 V2 head。1301 passed、345 warnings、192 subtests、零跳过、391.13 秒，两语言各 2792 键，一致性、i18n 无缺失/重复、隐私、站点及字节编译全部成功。原 V1 四合成/模拟核心用例实际通过，包含固定 PS AST、分离 MMI 原始类型与四字段/矩阵、碰撞及伪 ETS 反例（pytest -q 未输出 EXPOSED/BASE_PRECEDENCE 分支，不宣称已实测普通适配 accessor 遮蔽）；新增五实际离屏 Qt 主用例覆盖两族全组合、零和部分未知、18 格详情物理可达、双语正常与放大字体/主窗和窄窗/强制溢出、原 #358 全局恢复前后原生动作门禁、跨任务和三格式报告/设置隔离、同步重入与 owner/排空，既有 SMB 自然高度修正及全部旧门禁均通过。未调用真实 RSC cmdlet，不证明实际客户端提供程序支持、网络或所有系统 DPI。
 
 仅完整 UI V2 squash 合并产品主分支 `f2fe8b5d537079e7b0f01e3659b5eeb2b4d4e1e2`，同精确树，唯一父 `01885ff24f0681a3601425816db14015074fb1ea`。第一次 postmerge Windows CI 52039246032/job160903858417 attempt1 成功，实际 checkout 同主分支提交，1301 passed、345 warnings、192 subtests、零跳过、388.74 秒，各语言 2792 键及全部一致性、i18n、隐私、站点、字节编译门禁均成功。明确 RSC 仅读取用户显式动作的本机默认可见 RSC-capable 返回记录、两族各自配置启用与 Windows 报告运行状态九格计数，不代表独立网卡、全部网卡、是否实际卸载流量、网速、CPU 瓶颈、实际使用网卡、VPN/来宾路径、故障或客户端兼容性。微软底层类最低支持客户端标注 None supported，不宣称真实 Windows 客户端可用。四标志独立未知，不检查 FailureReason 或硬件/身份字段，不发包、不测速、不修改或启停 RSC/转发/防护、无自动修复/报告/评分/持久化，任务丢弃不保证提供程序停止。v1.7.72 仅准备标准 12 路径元数据，旧更新清单五字段与三标准资产链接保留；正式标签/发行资产/校验文件/发布后 Pages 实际部署均须独立验证。2026-12-27 UTC 只读复核 v1.7.72 标签和 Release 404，最后实际公开版本 v1.7.71。历史 8/15 动作覆盖不是本次原生系统验证，孤立核心不单独合并，当前元数据尚未公开发布。
+
+
+### 2026-12-27 WLAN 无线电状态只读核心 V2 候选（未接 UI）
+
+当前已独立核验公开版本 v1.7.72，精确主分支及标签 `0ce3f0864a79441c5020524decefcae352402848`、树 `86babfa7cd6b86ea17b31184ca5800d7cbab3b88`。正式 Release 52042642948/job160914733797 实际 1301 主用例、192 子测试、各语言 2792 键及全部门禁成功，公开三标准资产、校验清单、发布后 Pages 52043511487 和实际双语页面/旧更新清单已独立核验；此前 RSC 元数据段的未发布说法是当时历史状态。
+
+既有 #351 只提供 Wi-Fi 网络不可见手动指引。先前孤立 WLAN ABI QA 51808509702/job160167839773 在固定工具/头文件哈希后取消，未取得编译退出/ABI/清理凭证，具体阻塞阶段不明。已通过不同方法的孤立固定 x64 ABI V2：run 52044885754/job160922009914 attempt1，Windows Server 2025 实际 checkout `6781c4e391c2c927f90d9a929bd9b6b4fc7435d2`，唯一父当前正式主分支，树 `76fa37ce601fef0afb6f01719ffc35694bb30307`。直接固定 cl.exe 和三个 SDK 头哈希一致，SDK 10.0.26100.0/MSVC 14.44.35207/x64，编译约 4.81 秒，退出 0、stdout 27049、stderr 0、260 个 include 路径且 windot11 可见、静态断言 PASS、AMD64 未链接 COFF 对象 547 B、清理 PASS。仅证明固定工具链编译期类型/尺寸/偏移/枚举和函数签名；无链接、可执行文件或真实 WLAN 调用，不证明真实 Windows 客户端可用。
+
+本候选核心仅接受显式单一规范非零小写 D 格式 GUID，当前无 UI/自动调用；仅 x64 Windows，固定 System32 kernel32 路径查询获取系统 Windows 目录和精确系统 PowerShell 路径，无 PATH 回退；WLAN DLL 仅 System32 搜索。子进程静态 C# 编译，GUID 只经 37 字节 stdin（含 LF、验证 EOF）输入，不进入命令行或编译内容。固定 WlanOpenHandle v2、所选 GUID 的 WlanQueryInterface radio_state=4、预留/可选指针空；成功非空有效句柄才建立所有权，成功非空且非保留/冲突分配才建立内存所有权，成功后尺寸必须恰好 772 字节，最多 64 条、仅首 count 条、保守索引 0–63 且唯一；0 未知、1 开、2 关，其余值/无效尺寸或重复索引整份拒绝；只返回硬件 × 软件开/关/未知九格与记录数，不返回索引或选择身份。零条、拒绝访问、不兼容、无法读取、格式异常各自独立，无网络/故障/飞行模式/硬件损坏/自动归因。不枚举接口、不扫描、不查询当前连接/位置、不发起权限请求、无流量、无设置/修复/评分/报告/持久化。微软位置行为变化存在，不承诺系统不提示或所有客户端兼容。
+
+成功取得的拥有内存和句柄分别一次 Free/Close，即使尺寸或内容错误；异常/失败调用的非空输出不认定所有权，不解引用/尝试释放未知指针，已拥有句柄仍释放；清理失败拒绝之前结果，无重试。5 秒子进程 communicate 和超时后仅该 Popen 精确进程 kill/1 秒 wait；不二次 communicate、close/join、上下文管理器等待或杀进程树。V1 源码审核发现 Popen 尝试构造、通信或退出码读取时的 BaseException 可越过原有锁止，未提交或执行。V2 仅修正此路径：开始尝试构造后，即使 FileNotFoundError/PermissionError 也不凭异常类别认定未创建进程；未知构造/排空/退出永久锁止当前应用进程此功能、最多保留一个失联 Popen。先锁止再有限清理，KeyboardInterrupt/SystemExit 在可行时保留原异常传播，清理时再次中断不得重新开放启动门；只有已知完整排空且精确退出 0 才解除本次不确定性。启动前已知输入/路径不合格不会锁止。忙或锁止独立，不自动重试。Add-Type 可能使用编译子进程/仅固定源码临时文件；不承诺子进程清理、系统提供程序取消、finally 在强制结束时执行、或 OS 启动阶段硬时限。子进程输出 512 字节是捕获后解析门禁而非进程输出内存上限。后续 UI 必须显式选择且尊重单任务/latch、旧结果丢弃和关闭，不把停止丢弃描述成真实提供程序停止。官方依据：[WlanOpenHandle](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanopenhandle)、[WlanQueryInterface](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanqueryinterface)、[WLAN_RADIO_STATE](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/ns-wlanapi-wlan_radio_state)、[WLAN_PHY_RADIO_STATE](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/ns-wlanapi-wlan_phy_radio_state)、[WlanFreeMemory](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanfreememory)、[WlanCloseHandle](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanclosehandle)、[Wi-Fi 位置 API 变化](https://learn.microsoft.com/en-us/windows/win32/nativewifi/wi-fi-access-location-changes)。
+
+五新增静态主用例预期：严格 GUID/闭合 JSON/九格、系统路径与 x64 guard 模拟、固定启动和身份仅 stdin、超时/未知构造和排空/退出码/忙及禁止重试模拟（包括两种 BaseException 与清理中断）、Windows PS AST 与生产 C# 精确声明编译/反射及纯分离缓冲和假传输拥有权/清理（不实例化 NativeTransport，不调用真实 WLAN DLL/API；Windows 用例独立证明编译和合成行为，不证明提供程序）。全量预期 1306 主用例、192 子测试、各 2792 键、零跳过，实际结果须正式 CI 独立核验；核心不可单独合并，无 UI、版本或发行变化。
