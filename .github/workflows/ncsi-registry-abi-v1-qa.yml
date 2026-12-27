@@ -1,0 +1,56 @@
+# Isolated QA branch only. No product code, PR trigger, link, executable or registry call.
+name: NCSI fixed registry getter ABI compile-only QA V1
+on:
+  push:
+    branches: [qa/ncsi-registry-abi-v1-20261228]
+permissions:
+  contents: read
+concurrency:
+  group: ncsi-registry-abi-v1
+  cancel-in-progress: false
+jobs:
+  compile-only:
+    if: github.repository == 'Levanll/LanPulse' && github.event_name == 'push' && github.ref == 'refs/heads/qa/ncsi-registry-abi-v1-20261228' && github.run_attempt == '1'
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout exact pushed QA commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact isolated source and sole parent
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:GITHUB_RUN_ATTEMPT -cne '1' -or
+              $env:GITHUB_EVENT_NAME -cne 'push' -or $env:GITHUB_REF -cne 'refs/heads/qa/ncsi-registry-abi-v1-20261228') { throw 'ADMISSION_HOLD' }
+          $head = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $head -cne $env:GITHUB_SHA) { throw 'HEAD_HOLD' }
+          $parent = git show -s --format=%P HEAD
+          if ($LASTEXITCODE -ne 0 -or $parent -cne '72ad9d0c21a5e46d48784d025c36cb6b68350494') { throw 'BASE_HOLD' }
+          $headTree = git rev-parse 'HEAD^{tree}'
+          if ($LASTEXITCODE -ne 0 -or $headTree -cnotmatch '\A[0-9a-f]{40}\z') { throw 'HEAD_TREE_HOLD' }
+          $parentTree = git rev-parse "$parent^{tree}"
+          if ($LASTEXITCODE -ne 0 -or $parentTree -cne '2a7f3603c07baad9644c853dea0752f9768117e8') { throw 'BASE_TREE_HOLD' }
+          $changed = @(git diff --name-only HEAD^ HEAD)
+          if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 3 -or
+              $changed[0] -cne '.github/workflows/ncsi-registry-abi-v1-qa.yml' -or
+              $changed[1] -cne 'tools/qa_ncsi_registry_abi_v1.cpp' -or
+              $changed[2] -cne 'tools/qa_ncsi_registry_abi_v1.ps1') { throw 'SCOPE_HOLD' }
+          $source = git hash-object tools/qa_ncsi_registry_abi_v1.cpp
+          if ($LASTEXITCODE -ne 0 -or $source -cne '552d7104d51bd368cd80bde2e79249f62b2433cc') { throw 'CPP_HOLD' }
+          $script = git hash-object tools/qa_ncsi_registry_abi_v1.ps1
+          if ($LASTEXITCODE -ne 0 -or $script -cne '92c721dc84a3c6f1ebc3e1aa2dea6782dfc2fd8e') { throw 'SCRIPT_HOLD' }
+          Write-Output "NCSI_REG_ABI_V1_SCOPE=PASS HEAD_TREE=$headTree"
+          $tokens = $null
+          $parseErrors = $null
+          $ast = [System.Management.Automation.Language.Parser]::ParseFile(
+              (Join-Path $env:GITHUB_WORKSPACE 'tools\qa_ncsi_registry_abi_v1.ps1'), [ref]$tokens, [ref]$parseErrors)
+          if ($ast -isnot [System.Management.Automation.Language.ScriptBlockAst] -or
+              $null -eq $tokens -or $tokens.Count -lt 1 -or $null -eq $parseErrors -or $parseErrors.Count -ne 0) { throw 'PS_AST_HOLD' }
+          Write-Output 'NCSI_REG_ABI_V1_POWERSHELL_AST=PASS'
+      - name: Direct pinned x64 compiler and fixed registry ABI assertions
+        shell: pwsh
+        run: .\tools\qa_ncsi_registry_abi_v1.ps1
