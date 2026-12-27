@@ -224,7 +224,7 @@ def test_actual_radio_inputs_matrix_locale_and_details(tmp_path,monkeypatch):
     try:
         assert not panel.entry_input.toPlainText() and not panel.btn_read.isEnabled()
         assert not panel.entry_input.isUndoRedoEnabled() and not panel.entry_input.acceptDrops()
-        for bad in ("",_GUID.upper(),_GUID+"\n"," "+_GUID,"{"+_GUID+"}",svc._ZERO,
+        for bad in ("",_GUID.upper(),_GUID+"\n"," "+_GUID,"{"+_GUID+"}",session._ZERO,
                     _GUID+";exit",_GUID+"\n"+_OTHER_GUID,_GUID[:-1]+"g",_GUID.replace("1","１",1)):
             panel.entry_input.setPlainText(bad);assert not panel.btn_read.isEnabled()
             mime=QMimeData();mime.setText(bad);panel.entry_input.insertFromMimeData(mime)
