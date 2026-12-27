@@ -56,6 +56,8 @@ from core.prefix_precedence import (PrefixPrecedenceReadResult, PrefixPrecedence
     read_owned_prefix_precedence, valid_result as valid_prefix_precedence)
 from core.wlan_radio_status import (WlanRadioReadResult, WlanRadioSnapshot, read_owned_wlan_radio,
     session_blocked as wlan_radio_session_blocked, valid_guid as valid_wlan_guid, valid_result as valid_wlan_radio)
+from core.wlan_phy_capability import (WlanPhyReadResult, WlanPhySnapshot, read_owned_wlan_phy,
+    valid_result as valid_wlan_phy)
 from core.dhcp_client_service import (DhcpClientServiceReadResult, DhcpClientServiceSnapshot,
     read_owned_dhcp_client_service, valid_result as valid_dhcp_client_service)
 from core.network_discovery_services import DiscoveryServiceSnapshot, DiscoveryReadResult, read_owned_discovery_services, valid_result as valid_discovery_services
@@ -163,6 +165,7 @@ class MainWindow(QMainWindow):
         self._dhcp_client_service_owner: object | None = None
         self._rsc_status_owner: object | None = None
         self._wlan_radio_owner: object | None = None
+        self._wlan_phy_owner: object | None = None
         self._ipv4_neighbor_owner: object | None = None
         self._discovery_owner: object | None = None
         self._binding_owner: object | None = None
@@ -442,6 +445,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.prefix_precedence.stop_requested.connect(self._on_prefix_precedence_stop_requested)
         self.scenario_page.wlan_radio.requested.connect(self._on_wlan_radio_requested)
         self.scenario_page.wlan_radio.stop_requested.connect(self._on_wlan_radio_stop_requested)
+        self.scenario_page.wlan_phy.requested.connect(self._on_wlan_phy_requested)
+        self.scenario_page.wlan_phy.stop_requested.connect(self._on_wlan_phy_stop_requested)
         self.scenario_page.ipv4_neighbor.requested.connect(self._on_ipv4_neighbor_requested)
         self.scenario_page.ipv4_neighbor.stop_requested.connect(self._on_ipv4_neighbor_stop_requested)
         self.scenario_page.discovery_services_requested.connect(self._on_discovery_services_requested)
@@ -1348,6 +1353,7 @@ class MainWindow(QMainWindow):
             return
         if wlan_radio_session_blocked():
             panel._render()
+            self._refresh_wlan_latch(page, panel)
             return
         if runner.busy or pending or prior_owner is not None:
             self.toast.show_message(t("wlan_radio.busy"))
@@ -1356,6 +1362,7 @@ class MainWindow(QMainWindow):
             return
         owner = object()
         if not panel.begin(owner, entry):
+            self._refresh_wlan_latch(page, panel)
             return
         # Recheck the exact input, owner, latch and task after synchronous rendering.
         if (self._closing or self._runner is not runner or self.scenario_page is not page
@@ -1366,6 +1373,7 @@ class MainWindow(QMainWindow):
                 or panel.entry_input.toPlainText() != entry):
             if panel._owner is owner:
                 panel.finish(owner, None, render=not self._closing)
+            self._refresh_wlan_latch(page, panel)
             return
         self._wlan_radio_owner = owner
         self._pending_kind = "wlan_radio"
@@ -1395,6 +1403,8 @@ class MainWindow(QMainWindow):
         owner, self._wlan_radio_owner = self._wlan_radio_owner, None
         if owner is None:
             return
+        page = self.scenario_page
+        panel = page.wlan_radio
         if self._closing:
             result = None
         elif type(value) is WlanRadioReadResult and value.owner is owner and valid_wlan_radio(value.snapshot):
@@ -1405,7 +1415,95 @@ class MainWindow(QMainWindow):
             result = WlanRadioSnapshot("malformed")
         else:
             result = None
-        self.scenario_page.wlan_radio.finish(owner, result, render=not self._closing)
+        panel.finish(owner, result, render=not self._closing)
+        self._refresh_wlan_latch(page, panel)
+
+    def _on_wlan_phy_requested(self, entry: str) -> None:
+        runner, page = self._runner, self.scenario_page
+        panel = page.wlan_phy
+        pending, prior_owner = self._pending_kind, self._wlan_phy_owner
+        if self._closing:
+            return
+        if wlan_radio_session_blocked():
+            panel._render()
+            self._refresh_wlan_latch(page, panel)
+            return
+        if runner.busy or pending or prior_owner is not None:
+            self.toast.show_message(t("wlan_phy.busy"))
+            return
+        if not valid_wlan_guid(entry):
+            return
+        owner = object()
+        if not panel.begin(owner, entry):
+            self._refresh_wlan_latch(page, panel)
+            return
+        # Recheck the exact input, owner, latch and task after synchronous rendering.
+        if (self._closing or self._runner is not runner or self.scenario_page is not page
+                or page.wlan_phy is not panel or runner.busy or self._pending_kind != pending
+                or self._wlan_phy_owner is not prior_owner or panel._owner is not owner
+                or not panel._valid or panel._entry != entry or panel._dialog is not None
+                or wlan_radio_session_blocked() or not panel._valid_input(entry)
+                or panel.entry_input.toPlainText() != entry):
+            if panel._owner is owner:
+                panel.finish(owner, None, render=not self._closing)
+            self._refresh_wlan_latch(page, panel)
+            return
+        self._wlan_phy_owner = owner
+        self._pending_kind = "wlan_phy"
+        if not runner.run(read_owned_wlan_phy, owner=owner, interface_guid=entry):
+            if self._wlan_phy_owner is owner and self._pending_kind == "wlan_phy":
+                self._pending_kind = ""
+                self._finish_wlan_phy(None, failed=True)
+
+    def _on_wlan_phy_stop_requested(self) -> None:
+        runner, panel, owner = self._runner, self.scenario_page.wlan_phy, self._wlan_phy_owner
+        if self._closing:
+            return
+        if owner is None:
+            # begin() can synchronously render an enabled Stop before main
+            # publishes its owner/pending lane. Invalidate that provisional
+            # owner; the post-begin guard then refuses to start the worker.
+            provisional = panel._owner
+            if provisional is not None and panel._state == "reading":
+                panel.stop(provisional)
+            return
+        if (self._pending_kind == "wlan_phy"
+                and panel._owner is owner and runner.cancel()):
+            if self._runner is runner and self._pending_kind == "wlan_phy" and self._wlan_phy_owner is owner:
+                panel.stop(owner)
+
+    def _finish_wlan_phy(self, value, *, failed: bool = False) -> None:
+        owner, self._wlan_phy_owner = self._wlan_phy_owner, None
+        if owner is None:
+            return
+        page = self.scenario_page
+        panel = page.wlan_phy
+        if self._closing:
+            result = None
+        elif type(value) is WlanPhyReadResult and value.owner is owner and valid_wlan_phy(value.snapshot):
+            result = value.snapshot
+        elif failed:
+            result = WlanPhySnapshot()
+        elif value is not None:
+            result = WlanPhySnapshot("malformed")
+        else:
+            result = None
+        panel.finish(owner, result, render=not self._closing)
+        self._refresh_wlan_latch(page, panel)
+
+    def _refresh_wlan_latch(self, page, source) -> None:
+        """Reflect the shared permanent native latch in the independent peer panel."""
+        if self._closing or self.scenario_page is not page or not wlan_radio_session_blocked():
+            return
+        if source is page.wlan_radio:
+            peer = page.wlan_phy
+        elif source is page.wlan_phy:
+            peer = page.wlan_radio
+        else:
+            return
+        # This can reject a peer details dialog or synchronously reenter another
+        # lane. It changes presentation only, never its snapshot or task owner.
+        peer._render()
 
     def _on_rsc_status_requested(self) -> None:
         runner, page = self._runner, self.scenario_page
@@ -2460,6 +2558,9 @@ class MainWindow(QMainWindow):
         if kind == "wlan_radio":
             self._finish_wlan_radio(value)
             return
+        if kind == "wlan_phy":
+            self._finish_wlan_phy(value)
+            return
         if kind == "smb_policy":
             self._finish_smb_policy(value)
             return
@@ -2666,6 +2767,8 @@ class MainWindow(QMainWindow):
             self._finish_prefix_precedence(None)
         if kind == "wlan_radio":
             self._finish_wlan_radio(None)
+        if kind == "wlan_phy":
+            self._finish_wlan_phy(None)
         if kind == "smb_policy":
             self._finish_smb_policy(None)
 
@@ -2775,6 +2878,9 @@ class MainWindow(QMainWindow):
             return
         if kind == "wlan_radio":
             self._finish_wlan_radio(None, failed=True)
+            return
+        if kind == "wlan_phy":
+            self._finish_wlan_phy(None, failed=True)
             return
         if kind == "smb_policy":
             self._finish_smb_policy(None, failed=True)

@@ -555,6 +555,21 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
         assert radio.entry_input.parentWidget() is radio
         assert tuple(child for child in radio_children if child in (radio.entry_input,)+radio_buttons) == (
             radio.entry_input,)+radio_buttons
+        # PHY capability is independently owned after radio. Its exact
+        # input and all four controls are included in the same native gate.
+        phy = page.wlan_phy
+        assert sum(item is phy for item in panels) == 1
+        assert next(i for i, item in enumerate(panels) if item is phy) == (
+            next(i for i, item in enumerate(panels) if item is radio) + 1)
+        assert phy.parentWidget() is inner and phy.layout() is phy.body
+        phy_buttons = (phy.btn_read, phy.btn_stop, phy.btn_details, phy.btn_clear)
+        assert len(set(phy_buttons)) == 4
+        assert all(button.parentWidget() is phy and sum(item is button for item in buttons) == 1
+                   for button in phy_buttons)
+        phy_children = [phy.body.itemAt(i).widget() for i in range(phy.body.count())]
+        assert phy.entry_input.parentWidget() is phy and phy.entry_input is not radio.entry_input
+        assert tuple(child for child in phy_children if child in (phy.entry_input,)+phy_buttons) == (
+            phy.entry_input,)+phy_buttons
         # The remote TCP input pair and all four native controls are owned
         # by one distinct panel directly after local UDP, not a local bind test.
         remote = page.remote_tcp
