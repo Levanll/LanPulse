@@ -61,6 +61,7 @@ from app.ui.pages.dns_cache_observation import DnsCachePanel
 from app.ui.pages.dhcp_client_service import DhcpClientServicePanel
 from app.ui.pages.adapter_rsc_status import RscPanel
 from app.ui.pages.prefix_precedence import PrefixPrecedencePanel
+from app.ui.pages.ncsi_probe_config import NcsiProbePanel
 from app.ui.pages.wlan_radio_status import WlanRadioPanel
 from app.ui.pages.wlan_phy_capability import WlanPhyPanel
 from app.ui.pages.ipv4_neighbor_cache import IPv4NeighborPanel
@@ -1273,6 +1274,9 @@ class ScenarioPage(QWidget):
         self.network_profiles_advice.setWordWrap(True)
         profiles.body.addWidget(self.network_profiles_advice)
         lay.addWidget(profiles)
+        self.ncsi_probe = NcsiProbePanel()
+        lay.addWidget(self.ncsi_probe, 0, Qt.AlignmentFlag.AlignLeft)
+        self._fit_bounded_panels()
 
         firewall = Panel()
         self.firewall_policy_hint = QLabel("")
@@ -1700,6 +1704,8 @@ class ScenarioPage(QWidget):
             self._ipv6_policy_panel.setMaximumWidth(width)
         if hasattr(self, "prefix_precedence"):
             self.prefix_precedence.setMaximumWidth(width)
+        if hasattr(self, "ncsi_probe"):
+            self.ncsi_probe.setMaximumWidth(width)
         if hasattr(self, "_firewall_panel"):
             self._firewall_panel.setMaximumWidth(width)
         if hasattr(self, "_wired_panel"):
@@ -3031,6 +3037,7 @@ class ScenarioPage(QWidget):
         self.dhcp_client_service.retranslate()
         self.rsc_status.retranslate()
         self.prefix_precedence.retranslate()
+        self.ncsi_probe.retranslate()
         self.wlan_radio.retranslate()
         self.wlan_phy.retranslate()
         self.ipv4_neighbor.retranslate()
