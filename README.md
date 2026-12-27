@@ -45,8 +45,8 @@ LanPulse 是一款 Windows 上的网络诊断与修复工具：打开就自动�
 
 | 产物 | 适用 |
 |---|---|
-| `LanPulse-1.7.72-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
-| `LanPulse-1.7.72-win64-portable.zip` | 绿色版，解压即用，无需安装 |
+| `LanPulse-1.7.73-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
+| `LanPulse-1.7.73-win64-portable.zip` | 绿色版，解压即用，无需安装 |
 
 安装或解压前，从**同一版本的官方 Release** 下载 `SHA256SUMS.txt`。在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath ".\文件名"`（把文件名替换为实际下载的 EXE 或 ZIP 名称），对照校验文件中同名条目。校验缺失或不匹配就不要使用。
 
@@ -213,6 +213,8 @@ DNS 回滚时，若清单包含已保存状态副本的引用，先严格核对�
 遇到指定私网主机的局域网连接异常时，可明确输入规范 RFC1918 私网 IPv4 地址及当前 Windows 接口索引，在场景页手动读取本机默认 compartment、ActiveStore 中匹配的 IPv4 邻居缓存状态。接口不自动选择、路由不自动关联；索引可能改变或被重用，请自行核实（参见微软 [Get-NetIPInterface](https://learn.microsoft.com/powershell/module/nettcpip/get-netipinterface)）；应用不执行该查询。零匹配、多项、不可读取、未确认、匹配但报告状态未知均分开；即使 Reachable 也不证明实际设备可达、MAC 正确、子网/广播、路由、来宾或 VPN 路径、故障或互联网可达。不读取链路层地址、不主动刷新 ARP、不发包、不清空缓存、不改设置、不作自动修复建议；丢弃结果不停止提供程序。应用不保存输入或缓存原始记录，Windows 命令审计可能记录所填地址与索引。参考[微软 Get-NetNeighbor](https://learn.microsoft.com/en-us/powershell/module/nettcpip/get-netneighbor?view=windowsserver2025-ps)。
 
 遇到本机或 VPN/虚拟机宿主下载慢、上传相对正常时，可在场景页主动读取“接收段合并（RSC）”配置与报告运行状态。只统计 Windows 本机可见、支持 RSC 范围返回记录（不是独立网卡数量或所有网卡），IPv4 TCP 与 IPv6 TCP 分别展示配置启用是/否/未确认 × 报告运行是/否/未确认的全部九个组合；零、部分未确认及异常组合亦显示，不判断故障原因。实际客户端提供程序兼容性未验证；无匹配或不可读不证明不支持、未启用或故障。不显示网卡身份、原始记录或原因，不判断网速、CPU 瓶颈、实际流量卸载、VPN/来宾路径或当前所用网卡，不向系统发包、不修改设置、不自动启停卸载或推荐修复。参考[微软 Get-NetAdapterRsc](https://learn.microsoft.com/en-us/powershell/module/netadapter/get-netadapterrsc?view=windowsserver2025-ps)。
+
+遇到 Wi-Fi 开关或网络不可见时，可在场景页手动输入已核实的当前 WLAN 接口 GUID（小写、非全零、无大括号或空格），再点“读取无线电状态”。若不确定，可自行用 Windows PowerShell 的 Get-NetAdapter | Select-Object Name,InterfaceGuid 核实目标；应用不执行该命令、不枚举或自动选择接口。仅显示 Windows 报告的硬件 × 软件开启/关闭/未确认九格及 PHY 记录数，不能证明飞行模式、物理开关、硬件损坏、实际流量或故障原因；实际 WLAN 提供程序兼容性未验证。不发包、扫描、查询当前连接、请求位置权限、切换无线电或修改设置，不自动修复。GUID 和原始输出不写入报告、设置、日志或导出，本机仍可能审计。停止只丢弃结果；超时或进程状态不确定时本次应用进程禁止再次读取，清除不能解锁。参考[微软 WLAN_RADIO_STATE](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/ns-wlanapi-wlan_radio_state)。
 
 DHCP 续租后仅在原网卡唯一确认、原首个规范非链路本地单播 IPv4 被 Windows 报告为 Preferred 时通过地址层校验；不验证互联网连通性。备份记录原地址与网关，回滚不会自动恢复 DHCP 租约。
 
