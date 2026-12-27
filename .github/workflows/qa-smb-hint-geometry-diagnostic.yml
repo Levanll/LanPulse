@@ -1,0 +1,44 @@
+name: Isolated SMB hint geometry diagnostic
+
+on:
+  push:
+    branches:
+      - qa/smb-scroll-diagnostic-20261227
+
+permissions:
+  contents: read
+
+jobs:
+  geometry:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact diagnostic-only source scope
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $parent = git rev-parse HEAD^
+          if ($LASTEXITCODE -ne 0 -or $parent -cne '72f050b37b5f0dc4d953406417ab168a64b5c38c') { throw 'BASE_HOLD' }
+          $changed = @(git diff --name-only HEAD^ HEAD)
+          if ($LASTEXITCODE -ne 0 -or $changed.Count -ne 2 -or
+              $changed[0] -cne '.github/workflows/qa-smb-hint-geometry-diagnostic.yml' -or
+              $changed[1] -cne 'qa/test_smb_hint_geometry_diagnostic.py') { throw 'SCOPE_HOLD' }
+          git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'HEAD_HOLD' }
+          Write-Output 'QA_SMB_DIAGNOSTIC_SCOPE=PASS'
+      - name: Set up exact Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12.10'
+      - name: Install matching public test dependencies
+        run: python -m pip install --disable-pip-version-check PySide6==6.12.1 pyinstaller==6.22.3 pytest==9.2.0
+      - name: Observe original scroll and natural label without product acceptance
+        env:
+          QT_QPA_PLATFORM: offscreen
+          PYTHONIOENCODING: utf-8
+        run: python -m pytest qa/test_smb_hint_geometry_diagnostic.py -q -s
