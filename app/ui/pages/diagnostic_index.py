@@ -176,12 +176,15 @@ class DiagnosticIndexDialog(QDialog):
         self._filter_epoch = 0
         self.setWindowTitle(t("diagnostic_index.title"))
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 6, 6, 6)
-        layout.setSpacing(4)
+        # Compact vertical whitespace, not reduced content or font sizes.
+        # Keep the full natural hint/count plus both independent scroll panes.
+        layout.setContentsMargins(6, 3, 6, 3)
+        layout.setSpacing(2)
         self.hint = _GuideText()
         self.hint.setText(t("diagnostic_index.hint"))
         layout.addWidget(self.hint)
         search_row = QHBoxLayout()
+        search_row.setSpacing(4)
         self.search_label = QLabel(t("diagnostic_index.search_label"))
         self.search_label.setTextFormat(Qt.TextFormat.PlainText)
         self.search = _SearchInput()
@@ -219,6 +222,7 @@ class DiagnosticIndexDialog(QDialog):
         self.description_scroll.setWidget(self.description)
         layout.addWidget(self.description_scroll, 1)
         actions = QHBoxLayout()
+        actions.setSpacing(4)
         self.btn_go = QPushButton(t("diagnostic_index.go"))
         self.btn_close = QPushButton(t("btn.close"))
         for button in (self.btn_go, self.btn_close):

@@ -496,6 +496,17 @@ def _dialog_geometry_state(dialog):
             tuple(str(dialog.layout().itemAt(i).minimumSize()) for i in range(dialog.layout().count())))
 
 
+def _assert_dialog_size(dialog,w,h,language,scale,outer_width,stage):
+    from PySide6.QtCore import QSize
+    actual=dialog.size()
+    minimum=dialog.layout().minimumSize()
+    if actual!=QSize(w,h) or minimum.width()>w or minimum.height()>h:
+        # Explicit message avoids pytest shortening the tuple's layout/row
+        # evidence in failures; the exact strict size condition is retained.
+        raise AssertionError(f"{language=}, {scale=}, {outer_width=}, {stage=}, "
+                             f"requested={w}x{h}; {_dialog_geometry_state(dialog)}")
+
+
 def _assert_compact_action_button(button):
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QPushButton,QStyle,QStyleOptionButton
@@ -551,8 +562,12 @@ def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatc
                         sizes=((570,460),(420,300 if scale==1.0 else 360))
                         for w,h in sizes:
                             dialog.resize(w,h);app.processEvents()
-                            assert dialog.size()==QSize(w,h),(language,scale,width,_dialog_geometry_state(dialog))
-                            assert dialog.layout().minimumSize().width()<=w,_dialog_geometry_state(dialog)
+                            _assert_dialog_size(dialog,w,h,language,scale,width,"resize")
+                            margins=dialog.layout().contentsMargins()
+                            assert (margins.left(),margins.top(),margins.right(),margins.bottom())==(6,3,6,3)
+                            assert dialog.layout().spacing()==2
+                            assert dialog.layout().itemAt(1).layout().spacing()==4
+                            assert dialog.layout().itemAt(5).layout().spacing()==4
                             assert dialog.results.minimumSizeHint()==QSize(120,60)
                             assert dialog.results.sizeHint()==QSize(240,120)
                             assert dialog.search.accessibleDescription()==i18n.t("diagnostic_index.search_placeholder")
@@ -566,7 +581,10 @@ def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatc
                                 dialog.results.scrollToItem(item,QAbstractItemView.ScrollHint.PositionAtCenter)
                                 app.processEvents()
                                 assert _assert_wrapped_title(dialog.results,item)>=1
-                                assert dialog.size()==QSize(w,h),(language,scale,width,_dialog_geometry_state(dialog))
+                                _assert_dialog_size(dialog,w,h,language,scale,width,"row:"+item.text())
+                                for label in (dialog.hint,dialog.count):
+                                    assert label.wordWrap() and label.text()
+                                    assert label.height()>=label.heightForWidth(label.width())==_natural_height(label)>0
                                 assert dialog.description.wordWrap()
                                 assert dialog.description.height()>=dialog.description.heightForWidth(
                                     dialog.description.width())==_natural_height(dialog.description)>0
@@ -584,7 +602,7 @@ def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatc
                                 vbar.setValue(vbar.maximum());app.processEvents()
                                 assert pane.rect().contains(dialog.description.mapTo(
                                     pane,dialog.description.rect().bottomRight()))
-                                assert dialog.size()==QSize(w,h),(language,scale,width,_dialog_geometry_state(dialog))
+                                _assert_dialog_size(dialog,w,h,language,scale,width,"details:"+item.text())
                             for widget in (dialog.hint,dialog.search_label,dialog.search,dialog.count,
                                            dialog.results,dialog.description_scroll,dialog.btn_go,dialog.btn_close):
                                 assert widget.isVisible() and dialog.rect().contains(widget.geometry()),widget.objectName()
