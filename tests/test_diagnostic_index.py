@@ -496,10 +496,37 @@ def _dialog_geometry_state(dialog):
             tuple(str(dialog.layout().itemAt(i).minimumSize()) for i in range(dialog.layout().count())))
 
 
+def _assert_compact_action_button(button):
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QPushButton,QStyle,QStyleOptionButton
+    opt=QStyleOptionButton()
+    button.initStyleOption(opt)
+    assert opt.text==button.text()
+    contents=button.style().subElementRect(QStyle.SubElement.SE_PushButtonContents,opt,button)
+    required=button.fontMetrics().size(Qt.TextFlag.TextShowMnemonic.value,opt.text)
+    assert contents.width()>=required.width() and contents.height()>=required.height(),opt.text
+    assert button.rect().contains(contents)
+    # Compare against the actual inherited Ghost style, without the local
+    # side-padding override. Vertical natural size and font must stay exact.
+    reference=QPushButton(button.text(),button.parentWidget())
+    try:
+        reference.setObjectName(button.objectName())
+        reference.setAutoDefault(False);reference.setDefault(False)
+        reference.setEnabled(button.isEnabled());reference.ensurePolished()
+        assert reference.font()==button.font()
+        assert button.sizeHint().height()==reference.sizeHint().height()
+        assert button.minimumSizeHint().height()==reference.minimumSizeHint().height()
+        assert button.sizeHint().width()<=reference.sizeHint().width()
+        return reference.minimumSizeHint().width(),button.minimumSizeHint().width()
+    finally:
+        reference.deleteLater()
+
+
 def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatch):
     from math import ceil
-    from PySide6.QtCore import QSize
+    from PySide6.QtCore import QSize,Qt
     from PySide6.QtGui import QFontMetrics
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QAbstractItemView,QLineEdit
     app=_app();old=i18n.get_language();forbidden=_forbid(monkeypatch)
     try:
@@ -561,15 +588,23 @@ def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatc
                             for widget in (dialog.hint,dialog.search_label,dialog.search,dialog.count,
                                            dialog.results,dialog.description_scroll,dialog.btn_go,dialog.btn_close):
                                 assert widget.isVisible() and dialog.rect().contains(widget.geometry()),widget.objectName()
+                            action_sizes=[]
+                            actions=dialog.layout().itemAt(5).layout()
+                            margins=dialog.layout().contentsMargins()
+                            assert actions.minimumSize().width()<=w-margins.left()-margins.right(),_dialog_geometry_state(dialog)
                             for button in (dialog.btn_go,dialog.btn_close):
                                 assert button.width()>=max(button.minimumSizeHint().width(),button.sizeHint().width(),
                                                            QFontMetrics(button.font()).horizontalAdvance(button.text()))
                                 assert button.height()>=button.minimumSizeHint().height()
+                                action_sizes.append(_assert_compact_action_button(button))
+                            if language=="en" and scale==1.6 and w==420:
+                                old=sum(pair[0] for pair in action_sizes)+actions.spacing()+margins.left()+margins.right()
+                                new=sum(pair[1] for pair in action_sizes)+actions.spacing()+margins.left()+margins.right()
+                                assert old>420 and new<=420 and old-new>=8,(old,new,action_sizes)
                         # Force wrapping of an actual unchanged title at the
                         # original narrow width, with height to expose both
                         # lines. Its item font is synthetic only for this QA.
                         if width==813 and scale==1.0:
-                            from PySide6.QtCore import Qt
                             from PySide6.QtGui import QFont
                             dialog.resize(420,460);app.processEvents()
                             view=dialog.results
@@ -591,7 +626,7 @@ def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatc
                                 assert dialog.size()==QSize(420,460)
                             finally:
                                 item.setData(Qt.ItemDataRole.FontRole,prior);app.processEvents()
-                        dialog.btn_close.click()
+                        QTest.mouseClick(dialog.btn_close,Qt.MouseButton.LeftButton)
                     _modal(app,page,geometry)
                     assert page.state.report is sentinel and page._diagnostic_index_targets()==original
                     if width==813:assert page._scenario_scroll.horizontalScrollBar().maximum()==0

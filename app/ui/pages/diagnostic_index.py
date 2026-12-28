@@ -223,6 +223,10 @@ class DiagnosticIndexDialog(QDialog):
         self.btn_close = QPushButton(t("btn.close"))
         for button in (self.btn_go, self.btn_close):
             button.setObjectName("Ghost")
+            # Two actions must fit side by side at enlarged fonts. Retain
+            # their native font, vertical padding and focus styling; reduce
+            # only the surplus horizontal padding of this local action row.
+            button.setStyleSheet("padding-left: 12px; padding-right: 12px;")
             button.setAutoDefault(False)
             button.setDefault(False)
             actions.addWidget(button)
