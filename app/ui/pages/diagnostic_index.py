@@ -1,10 +1,14 @@
 """A local diagnostic index dialog. Selection navigates; it never runs a read."""
 from __future__ import annotations
 
-from PySide6.QtCore import QItemSelectionModel, QSize, Qt
+from math import ceil
+
+from PySide6.QtCore import QEvent, QItemSelectionModel, QPointF, QSize, Qt
+from PySide6.QtGui import QPalette, QTextLayout, QTextOption
 from PySide6.QtWidgets import (
-    QAbstractItemView, QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QPushButton, QScrollArea, QVBoxLayout,
+    QAbstractItemView, QDialog, QHBoxLayout, QLabel, QLineEdit, QListView, QListWidget,
+    QListWidgetItem, QPushButton, QScrollArea, QStyle, QStyledItemDelegate,
+    QStyleOptionViewItem, QVBoxLayout,
 )
 
 from app.ui.diagnostic_index_model import INDEX_IDS, QUERY_LIMIT, IndexEntry, filter_entries
@@ -20,7 +24,94 @@ class _SearchInput(QLineEdit):
         super().keyPressEvent(event)
 
 
+_TITLE_X_PAD = 6
+_TITLE_Y_PAD = 4
+
+
+def _title_layout(text, font, width, direction):
+    """Lay out the exact title, including words too wide for one line."""
+    layout = QTextLayout(text, font)
+    text_option = QTextOption()
+    text_option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+    text_option.setTextDirection(direction)
+    layout.setTextOption(text_option)
+    height = 0.0
+    layout.beginLayout()
+    try:
+        while True:
+            line = layout.createLine()
+            if not line.isValid():
+                break
+            line.setLineWidth(max(1, width))
+            line.setPosition(QPointF(0, height))
+            height += line.height()
+    finally:
+        layout.endLayout()
+    return layout, ceil(height)
+
+
+class _TitleDelegate(QStyledItemDelegate):
+    """One full-width native row, with matching measured and painted wrapping."""
+
+    def sizeHint(self, option, index) -> QSize:  # noqa: N802
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        width = max(1, self.parent().viewport().width() - 2)
+        _, height = _title_layout(opt.text, opt.font, width - 2 * _TITLE_X_PAD, opt.direction)
+        return QSize(width, height + 2 * _TITLE_Y_PAD)
+
+    def paint(self, painter, option, index) -> None:
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        # Keep native selected/focused/disabled background and focus frame.
+        background = QStyleOptionViewItem(opt)
+        background.text = ""
+        background.showDecorationSelected = True
+        style = self.parent().style()
+        style.drawControl(QStyle.ControlElement.CE_ItemViewItem, background, painter, opt.widget)
+        layout, _ = _title_layout(opt.text, opt.font, opt.rect.width() - 2 * _TITLE_X_PAD, opt.direction)
+        role = (QPalette.ColorRole.HighlightedText
+                if opt.state & QStyle.StateFlag.State_Selected else QPalette.ColorRole.Text)
+        group = (QPalette.ColorGroup.Disabled if not opt.state & QStyle.StateFlag.State_Enabled
+                 else QPalette.ColorGroup.Active if opt.state & QStyle.StateFlag.State_Active
+                 else QPalette.ColorGroup.Inactive)
+        painter.save()
+        try:
+            painter.setClipRect(opt.rect, Qt.ClipOperation.IntersectClip)
+            painter.setPen(opt.palette.color(group, role))
+            layout.draw(painter, QPointF(opt.rect.x() + _TITLE_X_PAD,
+                                         opt.rect.y() + _TITLE_Y_PAD))
+        finally:
+            painter.restore()
+
+
 class _ResultList(QListWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self._layout_width = -1
+        self.setResizeMode(QListView.ResizeMode.Adjust)
+        self.setUniformItemSizes(False)
+        self.setWordWrap(True)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.setItemDelegate(_TitleDelegate(self))
+
+    def viewportEvent(self, event):  # noqa: N802
+        result = super().viewportEvent(event)
+        # A scrollbar appearing/disappearing can resize only the viewport.
+        # Coalesce relayout at event boundary with the actual new width.
+        if event.type() == QEvent.Type.Resize and hasattr(self, "_layout_width"):
+            width = self.viewport().width()
+            if width != self._layout_width:
+                self._layout_width = width
+                self.scheduleDelayedItemsLayout()
+        return result
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if (event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange)
+                and hasattr(self, "_layout_width")):
+            self.scheduleDelayedItemsLayout()
+
     def keyPressEvent(self, event) -> None:  # noqa: N802
         key = event.key()
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
@@ -96,7 +187,7 @@ class DiagnosticIndexDialog(QDialog):
         self.results.setTextElideMode(Qt.TextElideMode.ElideNone)
         self.results.setSortingEnabled(False)
         self.results.setMinimumHeight(60)
-        layout.addWidget(self.results, 1)
+        layout.addWidget(self.results, 2)
         self.description = _GuideText()
         self.description_scroll = _DescriptionScroll()
         self.description_scroll.setWidgetResizable(True)

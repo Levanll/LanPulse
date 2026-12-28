@@ -445,7 +445,44 @@ def _natural_height(label):
         ref.deleteLater()
 
 
+def _assert_wrapped_title(view,item):
+    # Independently measure exact native Qt lines and compare actual painted
+    # row geometry; no assumption that a title fits on one line.
+    from math import ceil
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QFont,QTextLayout,QTextOption
+    viewport=view.viewport();rect=view.visualItemRect(item)
+    assert viewport.rect().contains(rect),item.text()
+    assert viewport.width()-2<=rect.width()<=viewport.width(),item.text()
+    assert view.horizontalScrollBar().maximum()==0
+    font=item.data(Qt.ItemDataRole.FontRole)
+    font=font if isinstance(font,QFont) else view.font()
+    expected=QTextLayout(item.text(),font)
+    settings=QTextOption()
+    settings.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+    settings.setTextDirection(view.layoutDirection())
+    expected.setTextOption(settings)
+    expected.beginLayout()
+    lines=[];height=0.0
+    try:
+        while True:
+            line=expected.createLine()
+            if not line.isValid():break
+            line.setLineWidth(rect.width()-12)
+            assert line.naturalTextWidth()<=rect.width()-12+1,item.text()
+            lines.append(item.text()[line.textStart():line.textStart()+line.textLength()])
+            height+=line.height()
+    finally:
+        expected.endLayout()
+    assert "".join(lines)==item.text() and len(lines)>=1
+    assert rect.height()>=ceil(height)+8,item.text()
+    painted=viewport.grab(rect)
+    assert not painted.isNull() and painted.width()>=rect.width() and painted.height()>=rect.height()
+    return len(lines)
+
+
 def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatch):
+    from math import ceil
     from PySide6.QtCore import QSize
     from PySide6.QtGui import QFontMetrics
     from PySide6.QtWidgets import QAbstractItemView
@@ -478,10 +515,7 @@ def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatc
                                 dialog.results.setCurrentRow(row);app.processEvents()
                                 dialog.results.scrollToItem(item,QAbstractItemView.ScrollHint.PositionAtCenter)
                                 app.processEvents()
-                                viewport=dialog.results.viewport()
-                                assert viewport.rect().contains(dialog.results.visualItemRect(item)),item.text()
-                                assert dialog.results.horizontalScrollBar().maximum()==0
-                                assert QFontMetrics(dialog.results.font()).horizontalAdvance(item.text())+8<=viewport.width(),item.text()
+                                assert _assert_wrapped_title(dialog.results,item)>=1
                                 assert dialog.size()==QSize(w,h)
                                 assert dialog.description.wordWrap()
                                 assert dialog.description.height()>=dialog.description.heightForWidth(
@@ -508,6 +542,32 @@ def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatc
                                 assert button.width()>=max(button.minimumSizeHint().width(),button.sizeHint().width(),
                                                            QFontMetrics(button.font()).horizontalAdvance(button.text()))
                                 assert button.height()>=button.minimumSizeHint().height()
+                        # Force wrapping of an actual unchanged title at the
+                        # original narrow width, with height to expose both
+                        # lines. Its item font is synthetic only for this QA.
+                        if width==813 and scale==1.0:
+                            from PySide6.QtCore import Qt
+                            from PySide6.QtGui import QFont
+                            dialog.resize(420,460);app.processEvents()
+                            view=dialog.results
+                            item=max((view.item(i) for i in range(view.count())),
+                                     key=lambda it:QFontMetrics(view.font()).horizontalAdvance(it.text()))
+                            prior=item.data(Qt.ItemDataRole.FontRole)
+                            font=QFont(view.font())
+                            for _ in range(8):
+                                if QFontMetrics(font).horizontalAdvance(item.text())>view.viewport().width()-12:
+                                    break
+                                if font.pixelSize()>0:font.setPixelSize(ceil(font.pixelSize()*1.2))
+                                else:font.setPointSizeF(max(1.0,font.pointSizeF())*1.2)
+                            assert QFontMetrics(font).horizontalAdvance(item.text())>view.viewport().width()-12
+                            try:
+                                item.setFont(font);view.setCurrentItem(item);app.processEvents()
+                                view.scrollToItem(item,QAbstractItemView.ScrollHint.PositionAtCenter)
+                                app.processEvents()
+                                assert _assert_wrapped_title(view,item)>=2
+                                assert dialog.size()==QSize(420,460)
+                            finally:
+                                item.setData(Qt.ItemDataRole.FontRole,prior);app.processEvents()
                         dialog.btn_close.click()
                     _modal(app,page,geometry)
                     assert page.state.report is sentinel and page._diagnostic_index_targets()==original
