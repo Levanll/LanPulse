@@ -257,9 +257,16 @@ def test_actual_diagnostic_index_filter_keyboard_cancel_and_reset(monkeypatch):
             assert dialog.isVisible() and not jumps
             dialog.search.setFocus();QTest.keyClick(dialog.search,Qt.Key.Key_Tab);app.processEvents()
             assert dialog.results.hasFocus() or dialog.results.viewport().hasFocus()
+            assert not dialog.btn_go.isEnabled()  # Focus alone is not selection.
             QTest.keyClick(dialog.results,Qt.Key.Key_Down);app.processEvents()
             assert dialog.results.currentItem().data(Qt.ItemDataRole.UserRole)=="ncsi"
-            assert dialog.btn_go.isEnabled()
+            assert dialog.results.currentItem().isSelected() and dialog.btn_go.isEnabled()
+            assert dialog.isVisible() and not jumps
+            # Explicit Space on a current-but-unselected item selects only.
+            dialog.results.clearSelection();assert not dialog.btn_go.isEnabled()
+            QTest.keyClick(dialog.results,Qt.Key.Key_Space);app.processEvents()
+            assert dialog.results.currentItem().isSelected() and dialog.btn_go.isEnabled()
+            assert dialog.isVisible() and not jumps
             QTest.keyClick(dialog.results,Qt.Key.Key_Return)
             assert dialog.isVisible() and not jumps
             dialog.search.setFocus();QTest.keyClick(dialog.search,Qt.Key.Key_Return)
@@ -482,6 +489,7 @@ def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatc
                                 assert dialog.description.text()
                                 details=dialog.description_scroll;pane=details.viewport()
                                 assert details.widget() is dialog.description
+                                assert details.minimumSizeHint()==QSize(120,56)
                                 assert details.accessibleName()==dialog.description.text()
                                 assert details.horizontalScrollBar().maximum()==0
                                 assert dialog.description.width()==pane.width()

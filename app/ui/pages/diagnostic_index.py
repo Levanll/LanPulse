@@ -1,7 +1,7 @@
 """A local diagnostic index dialog. Selection navigates; it never runs a read."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QItemSelectionModel, QSize, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
     QListWidgetItem, QPushButton, QScrollArea, QVBoxLayout,
@@ -22,10 +22,36 @@ class _SearchInput(QLineEdit):
 
 class _ResultList(QListWidget):
     def keyPressEvent(self, event) -> None:  # noqa: N802
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+        key = event.key()
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             event.accept()  # Selection is not the explicit Go control.
             return
+        if event.modifiers() == Qt.KeyboardModifier.NoModifier and key in (
+                Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_Home, Qt.Key.Key_End,
+                Qt.Key.Key_PageUp, Qt.Key.Key_PageDown, Qt.Key.Key_Space):
+            # Qt can assign a current row on focus without selecting it.
+            # At a one-row boundary, Down may not change selection either.
+            # An explicit navigation/Space key selects, never accepts.
+            if key != Qt.Key.Key_Space:
+                super().keyPressEvent(event)
+            item = self.currentItem()
+            if item is None and self.count():
+                item = self.item(0)
+            if item is not None and not item.isSelected():
+                self.setCurrentItem(item, QItemSelectionModel.SelectionFlag.ClearAndSelect)
+            event.accept()
+            return
         super().keyPressEvent(event)
+
+
+class _DescriptionScroll(QScrollArea):
+    """Stable viewport hints, independent of the selected description height."""
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(120, 56)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(240, 92)
 
 
 class DiagnosticIndexDialog(QDialog):
@@ -39,8 +65,8 @@ class DiagnosticIndexDialog(QDialog):
         self._filter_epoch = 0
         self.setWindowTitle(t("diagnostic_index.title"))
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(6)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setSpacing(4)
         self.hint = _GuideText()
         self.hint.setText(t("diagnostic_index.hint"))
         layout.addWidget(self.hint)
@@ -72,12 +98,12 @@ class DiagnosticIndexDialog(QDialog):
         self.results.setMinimumHeight(60)
         layout.addWidget(self.results, 1)
         self.description = _GuideText()
-        self.description_scroll = QScrollArea()
+        self.description_scroll = _DescriptionScroll()
         self.description_scroll.setWidgetResizable(True)
         self.description_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.description_scroll.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.description_scroll.setAccessibleName(t("diagnostic_index.select_hint"))
-        self.description_scroll.setMinimumHeight(64)
+        self.description_scroll.setMinimumHeight(56)
         self.description_scroll.setWidget(self.description)
         layout.addWidget(self.description_scroll, 1)
         actions = QHBoxLayout()
