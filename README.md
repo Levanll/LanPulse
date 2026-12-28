@@ -45,8 +45,8 @@ LanPulse 是一款 Windows 上的网络诊断与修复工具：打开就自动�
 
 | 产物 | 适用 |
 |---|---|
-| `LanPulse-1.7.77-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
-| `LanPulse-1.7.77-win64-portable.zip` | 绿色版，解压即用，无需安装 |
+| `LanPulse-1.7.78-Setup.exe` | 安装到本机，带开始菜单快捷方式 |
+| `LanPulse-1.7.78-win64-portable.zip` | 绿色版，解压即用，无需安装 |
 
 安装或解压前，从**同一版本的官方 Release** 下载 `SHA256SUMS.txt`。在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath ".\文件名"`（把文件名替换为实际下载的 EXE 或 ZIP 名称），对照校验文件中同名条目。校验缺失或不匹配就不要使用。
 
@@ -201,6 +201,8 @@ DNS 回滚时，若清单包含已保存状态副本的引用，先严格核对�
 浏览器能联网但部分应用或命令行不能时，可主动检查 HTTP_PROXY、HTTPS_PROXY、ALL_PROXY、NO_PROXY 在 LanPulse 当前进程、当前运行账户用户设置和系统设置的存在状态。不显示变量值、凭据或其他环境变量，不联网或修改配置；已保存设置可能与正在运行的进程不同，非空不代表有效或在用。参考[微软 PowerToys 环境变量](https://learn.microsoft.com/en-us/windows/powertoys/environment-variables)。
 
 场景页顶部的三个症状快捷入口可以直接定位代理变量、已知私有 IPv4 路由或名称解析策略工具；仅导航，不自动执行检测或修改配置。
+
+场景页另有“查找诊断”：本地搜索 22 项常用现有面板的双语固定标题、描述或症状别名，显式选择并前往才滚动/聚焦。搜索、Enter、取消均不执行检测或修复；不联网、不保存检索词，不改变忙时任务、已输入值或报告。窄窗口标题按实际宽度换行，详情可独立滚动；已通过实际 Windows 离屏 Qt 双语、放大字体和键盘验证，不代表所有 DPI 或辅助技术组合。
 
 短主机名无法解析、完整域名可用时，可主动查看全局 DNS 后缀配置的两个报告字段与列表条目数量。仅显示状态和计数，不能证明应用实际采用的后缀或顺序，不检查连接专用后缀，不显示或保存后缀值，不发起 DNS 查询或修改设置。参考[微软 Get-DnsClientGlobalSetting](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientglobalsetting)。
 
