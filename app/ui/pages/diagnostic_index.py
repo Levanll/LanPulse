@@ -17,6 +17,19 @@ from core.i18n import t
 
 
 class _SearchInput(QLineEdit):
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        # Native minimum width uses the largest glyph in the whole font.
+        # A one-line search can scroll text; reserve normal input space plus
+        # padding/clear affordance while keeping the native font-safe height.
+        native = super().minimumSizeHint()
+        width = max(140, self.fontMetrics().horizontalAdvance("xxxxxx") + 40)
+        return QSize(width, native.height())
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        native = super().sizeHint()
+        minimum = self.minimumSizeHint()
+        return QSize(max(240, minimum.width()), max(native.height(), minimum.height()))
+
     def keyPressEvent(self, event) -> None:  # noqa: N802
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             event.accept()  # Searching never accepts the dialog.
@@ -95,6 +108,13 @@ class _ResultList(QListWidget):
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setItemDelegate(_TitleDelegate(self))
 
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        # Rows follow the viewport, not vice versa.
+        return QSize(120, 60)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        return QSize(240, 120)
+
     def viewportEvent(self, event):  # noqa: N802
         result = super().viewportEvent(event)
         # A scrollbar appearing/disappearing can resize only the viewport.
@@ -169,6 +189,7 @@ class DiagnosticIndexDialog(QDialog):
         self.search.setAcceptDrops(False)
         self.search.setPlaceholderText(t("diagnostic_index.search_placeholder"))
         self.search.setAccessibleName(t("diagnostic_index.search_label"))
+        self.search.setAccessibleDescription(t("diagnostic_index.search_placeholder"))
         self.search.setClearButtonEnabled(True)
         self.search_label.setBuddy(self.search)
         search_row.addWidget(self.search_label)

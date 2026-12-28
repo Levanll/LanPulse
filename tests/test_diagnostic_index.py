@@ -481,11 +481,26 @@ def _assert_wrapped_title(view,item):
     return len(lines)
 
 
+def _dialog_geometry_state(dialog):
+    # Failure diagnostics: identify actual width pressure instead of inferring
+    # it from the outer window alone; only fixed synthetic UI labels.
+    controls=("hint","search_label","search","count","results","description_scroll","btn_go","btn_close")
+    widgets={}
+    for name in controls:
+        widget=getattr(dialog,name)
+        widgets[name]=(str(widget.size()),str(widget.minimumSize()),
+                       str(widget.minimumSizeHint()),str(widget.sizeHint()),
+                       widget.font().pointSizeF(),str(widget.sizePolicy().horizontalPolicy()))
+    return (str(dialog.size()),str(dialog.minimumSize()),str(dialog.minimumSizeHint()),
+            str(dialog.layout().minimumSize()),widgets,
+            tuple(str(dialog.layout().itemAt(i).minimumSize()) for i in range(dialog.layout().count())))
+
+
 def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatch):
     from math import ceil
     from PySide6.QtCore import QSize
     from PySide6.QtGui import QFontMetrics
-    from PySide6.QtWidgets import QAbstractItemView
+    from PySide6.QtWidgets import QAbstractItemView,QLineEdit
     app=_app();old=i18n.get_language();forbidden=_forbid(monkeypatch)
     try:
         for language in ("en","zh"):
@@ -509,14 +524,22 @@ def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatc
                         sizes=((570,460),(420,300 if scale==1.0 else 360))
                         for w,h in sizes:
                             dialog.resize(w,h);app.processEvents()
-                            assert dialog.size()==QSize(w,h)
+                            assert dialog.size()==QSize(w,h),(language,scale,width,_dialog_geometry_state(dialog))
+                            assert dialog.layout().minimumSize().width()<=w,_dialog_geometry_state(dialog)
+                            assert dialog.results.minimumSizeHint()==QSize(120,60)
+                            assert dialog.results.sizeHint()==QSize(240,120)
+                            assert dialog.search.accessibleDescription()==i18n.t("diagnostic_index.search_placeholder")
+                            assert dialog.search.width()>=max(140,QFontMetrics(dialog.search.font()).horizontalAdvance("xxxxxx")+40)
+                            assert dialog.search.height()>=QLineEdit.minimumSizeHint(dialog.search).height()
+                            assert dialog.search_label.width()>=QFontMetrics(dialog.search_label.font()).horizontalAdvance(dialog.search_label.text())
+                            assert dialog.search_label.height()>=QFontMetrics(dialog.search_label.font()).height()
                             for row in range(dialog.results.count()):
                                 item=dialog.results.item(row)
                                 dialog.results.setCurrentRow(row);app.processEvents()
                                 dialog.results.scrollToItem(item,QAbstractItemView.ScrollHint.PositionAtCenter)
                                 app.processEvents()
                                 assert _assert_wrapped_title(dialog.results,item)>=1
-                                assert dialog.size()==QSize(w,h)
+                                assert dialog.size()==QSize(w,h),(language,scale,width,_dialog_geometry_state(dialog))
                                 assert dialog.description.wordWrap()
                                 assert dialog.description.height()>=dialog.description.heightForWidth(
                                     dialog.description.width())==_natural_height(dialog.description)>0
@@ -534,7 +557,7 @@ def test_actual_diagnostic_index_narrow_large_geometry_and_all_titles(monkeypatc
                                 vbar.setValue(vbar.maximum());app.processEvents()
                                 assert pane.rect().contains(dialog.description.mapTo(
                                     pane,dialog.description.rect().bottomRight()))
-                                assert dialog.size()==QSize(w,h)
+                                assert dialog.size()==QSize(w,h),(language,scale,width,_dialog_geometry_state(dialog))
                             for widget in (dialog.hint,dialog.search_label,dialog.search,dialog.count,
                                            dialog.results,dialog.description_scroll,dialog.btn_go,dialog.btn_close):
                                 assert widget.isVisible() and dialog.rect().contains(widget.geometry()),widget.objectName()
