@@ -389,12 +389,32 @@ def _dns_registration_arg(mode: str) -> str:
     return f"register={mode}"
 
 
-def netsh_dns_static(alias: str, servers: Sequence[str], *, registration_mode: str) -> str:
+@dataclass
+class _DnsWriteProgress:
+    """Forward receipt only; counts accepted wrapper returns, not effects."""
+    attempted: int = 0
+    returned: int = 0
+
+
+def _run_dns_write(progress: _DnsWriteProgress | None, argv: Sequence[str],
+                   *, timeout: float, what: str) -> str:
+    if progress is None:
+        # Rollback/default callers retain the existing exact command and
+        # exception behavior, without a forward receipt.
+        return run_or_raise(argv, timeout=timeout, what=what)
+    progress.attempted += 1
+    out = run_or_raise(argv, timeout=timeout, what=what)
+    progress.returned += 1
+    return out
+
+
+def netsh_dns_static(alias: str, servers: Sequence[str], *, registration_mode: str,
+                     progress: _DnsWriteProgress | None = None) -> str:
     """把网卡 DNS 设为静态列表：首条 set，其余 add index=2..n。"""
     if not servers:
         raise ValueError("DNS 服务器列表为空")
     _check_alias(alias)
-    out = run_or_raise(
+    out = _run_dns_write(progress,
         ["netsh", "interface", "ipv4", "set", "dnsservers",
          f"name={alias}", "source=static", f"address={servers[0]}",
          _dns_registration_arg(registration_mode), "validate=no"],
@@ -402,7 +422,7 @@ def netsh_dns_static(alias: str, servers: Sequence[str], *, registration_mode: s
         what=f"设置「{alias}」的首选 DNS",
     )
     for idx, server in enumerate(servers[1:], start=2):
-        out += run_or_raise(
+        out += _run_dns_write(progress,
             ["netsh", "interface", "ipv4", "add", "dnsservers",
              f"name={alias}", f"address={server}", f"index={idx}", "validate=no"],
             timeout=_NETSH_TIMEOUT,
@@ -411,9 +431,10 @@ def netsh_dns_static(alias: str, servers: Sequence[str], *, registration_mode: s
     return out
 
 
-def netsh_dns_dhcp(alias: str, *, registration_mode: str) -> str:
+def netsh_dns_dhcp(alias: str, *, registration_mode: str,
+                   progress: _DnsWriteProgress | None = None) -> str:
     _check_alias(alias)
-    return run_or_raise(
+    return _run_dns_write(progress,
         ["netsh", "interface", "ipv4", "set", "dnsservers", f"name={alias}", "source=dhcp", _dns_registration_arg(registration_mode)],
         timeout=_NETSH_TIMEOUT,
         what=f"把「{alias}」的 DNS 恢复为自动获取",

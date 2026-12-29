@@ -1,7 +1,7 @@
 """Synthetic DNS repair receipts; never execute actual native setters or probes."""
 from dataclasses import replace
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 
@@ -36,8 +36,16 @@ def synth(monkeypatch,tmp_path):
     ctx=SimpleNamespace(primary=AD,elevated=True)
     runner=Mock(return_value=text([A,B]))
     inventory=Mock(return_value=[AD])
-    static=Mock(return_value="")
-    automatic=Mock(return_value="")
+    def accepted_static(alias, servers, *, registration_mode, progress=None):
+        if progress is not None:
+            progress.attempted = progress.returned = len(servers)
+        return ""
+    def accepted_automatic(alias, *, registration_mode, progress=None):
+        if progress is not None:
+            progress.attempted = progress.returned = 1
+        return ""
+    static=Mock(side_effect=accepted_static)
+    automatic=Mock(side_effect=accepted_automatic)
     monkeypatch.setattr(base,"run_or_raise",runner)
     monkeypatch.setattr(pw,"collect_adapters",inventory)
     monkeypatch.setattr(da,"netsh_dns_static",static)
@@ -61,7 +69,7 @@ def test_strict_readback_source_and_order_in_english_and_chinese(synth):
     action=da.DnsSetPublicAction([A,B]);session=started(s,action)
     assert session.items[0].payload=={"interface_guid":"test-guid","interface_index":17,
                                      "alias":"EXAMPLE","servers":[A,B],"was_dhcp":False,"registration_mode":"primary"}
-    s.static.assert_called_once_with("EXAMPLE",[A,B],registration_mode="primary")
+    s.static.assert_called_once_with("EXAMPLE",[A,B],registration_mode="primary",progress=ANY)
     for lang in ("en","zh"):
         for servers,mode,expected in (([A,B],False,True),([B,A],False,False),
                                      ([A,A,B],False,False),([A,B,C],False,False),
@@ -78,7 +86,7 @@ def test_strict_readback_source_and_order_in_english_and_chinese(synth):
 
 def test_auto_mode_requires_explicit_source_and_empty_is_not_connectivity(synth):
     s=synth;action=da.DnsRestoreDhcpAction();started(s,action)
-    s.automatic.assert_called_once_with("EXAMPLE",registration_mode="primary")
+    s.automatic.assert_called_once_with("EXAMPLE",registration_mode="primary",progress=ANY)
     for lang in ("en","zh"):
         for servers,mode,expected in (([],True,True),([A,B],True,True),([],False,False),
                                      ([A],False,False),([A,A],True,False)):
@@ -155,7 +163,7 @@ def test_engine_failed_readback_retains_backup_and_no_automatic_rollback(synth):
     assert result.state is ActionState.FAILED and result.verified is False
     session=s.store.load(report.session_id)
     assert session.items[0].kind=="dns" and session.items[0].payload["servers"]==[A,B]
-    s.static.assert_called_once_with("EXAMPLE",[A,B],registration_mode="primary")
+    s.static.assert_called_once_with("EXAMPLE",[A,B],registration_mode="primary",progress=ANY)
     s.automatic.assert_not_called()
 
 
@@ -166,7 +174,7 @@ def test_registration_modes_and_stale_backup_block_setters(synth, mode):
     action=da.DnsSetPublicAction([A,B])
     session=started(s, action)
     assert session.items[0].payload["registration_mode"]==mode
-    s.static.assert_called_once_with("EXAMPLE",[A,B],registration_mode=mode)
+    s.static.assert_called_once_with("EXAMPLE",[A,B],registration_mode=mode,progress=ANY)
     assert action.verify(s.ctx)[0]
     s.static.reset_mock()
     # A separately configured mode, ordered list or source change blocks an already backed up operation.
@@ -182,7 +190,7 @@ def test_registration_modes_and_stale_backup_block_setters(synth, mode):
     s.runner.return_value=text([A,B])
     auto=da.DnsRestoreDhcpAction()
     started(s,auto)
-    s.automatic.assert_called_once_with("EXAMPLE",registration_mode=mode)
+    s.automatic.assert_called_once_with("EXAMPLE",registration_mode=mode,progress=ANY)
     s.runner.return_value=text([],True)
     assert auto.verify(s.ctx)[0]
     s.registration.return_value={"mode":"invalid"}

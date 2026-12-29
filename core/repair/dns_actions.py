@@ -19,6 +19,7 @@ from ..i18n import t
 from .base import (
     BaseAction,
     _DNS_REGISTRATION_MODES,
+    _DnsWriteProgress,
     netsh_dns_dhcp,
     netsh_dns_static,
     read_dns_config,
@@ -218,7 +219,13 @@ class _TargetedDnsAction(BaseAction):
         if target is None or snap is None or _DnsTarget.from_adapter(require_primary(ctx)) != target:
             raise RuntimeError(t("msg.dns_config.target_unconfirmed"))
         # Re-read all captured fields directly, never from a cached preview.
-        if _read_bound_dns_snapshot(target) != snap:
+        try:
+            current = _read_bound_dns_snapshot(target)
+        except Exception:
+            # A failed pre-write read does not authorize any DNS setter,
+            # and raw provider output is not part of a forward receipt.
+            raise RuntimeError(t("repair.dns_write.prepare_unconfirmed")) from None
+        if current != snap:
             raise RuntimeError(t("msg.dns_config.changed_since_backup"))
         return target, snap.registration_mode
 
@@ -228,6 +235,28 @@ class _TargetedDnsAction(BaseAction):
         if target is None or snapshot is None or not self._command_succeeded:
             return False, t("msg.dns_config.verify_unconfirmed")
         return _verify_dns_target(target, expected, snapshot.registration_mode)
+
+
+def _dns_write_failure(progress: _DnsWriteProgress, total: int, *, automatic: bool) -> str:
+    if progress.attempted == 0:
+        stage = t("repair.dns_write.stage_before")
+    elif progress.attempted > progress.returned:
+        if automatic:
+            stage = t("repair.dns_write.stage_auto")
+        elif progress.attempted == 1:
+            stage = t("repair.dns_write.stage_set")
+        else:
+            stage = t("repair.dns_write.stage_add", index=progress.attempted)
+    else:
+        stage = t("repair.dns_write.stage_sequence")
+    return (t("repair.dns_write.failed", stage=stage, returned=progress.returned,
+              total=total, remaining=total - progress.attempted)
+            + "\n" + t("repair.dns_write.failure_next"))
+
+
+def _dns_write_receipt(result: ActionResult, progress: _DnsWriteProgress, total: int) -> None:
+    result.message = t("repair.dns_write.returned", completed=progress.returned, total=total)
+    result.detail.append(t("repair.dns_write.output_omitted"))
 
 
 def _verify_dns_target(target: _DnsTarget, expected: list[str] | None, registration_mode: str) -> tuple[bool, str]:
@@ -351,12 +380,19 @@ class DnsSetPublicAction(_TargetedDnsAction):
         target, mode = self._prepare_apply(ctx)
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        out = netsh_dns_static(target.alias, self.servers, registration_mode=mode)
+        progress = _DnsWriteProgress()
+        total = len(self.servers)
+        try:
+            netsh_dns_static(target.alias, self.servers, registration_mode=mode, progress=progress)
+            if progress.attempted != total or progress.returned != total:
+                raise RuntimeError("unconfirmed DNS command sequence")
+        except Exception:
+            # Preserve the engine's exception/failure path: no verify after
+            # a command failure and no automatic retry or compensation.
+            raise RuntimeError(_dns_write_failure(progress, total, automatic=False)) from None
         self._command_succeeded = True
         result.finished_at = pw.now()
-        result.message = t("msg.dns_config.command_static")
-        if out:
-            result.detail.extend(line for line in out.splitlines() if line.strip())
+        _dns_write_receipt(result, progress, total)
         return result
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
@@ -401,12 +437,16 @@ class DnsRestoreDhcpAction(_TargetedDnsAction):
         target, mode = self._prepare_apply(ctx)
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        out = netsh_dns_dhcp(target.alias, registration_mode=mode)
+        progress = _DnsWriteProgress()
+        try:
+            netsh_dns_dhcp(target.alias, registration_mode=mode, progress=progress)
+            if progress.attempted != 1 or progress.returned != 1:
+                raise RuntimeError("unconfirmed DNS command sequence")
+        except Exception:
+            raise RuntimeError(_dns_write_failure(progress, 1, automatic=True)) from None
         self._command_succeeded = True
         result.finished_at = pw.now()
-        result.message = t("msg.dns_config.command_auto")
-        if out:
-            result.detail.extend(line for line in out.splitlines() if line.strip())
+        _dns_write_receipt(result, progress, 1)
         return result
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
