@@ -58,7 +58,7 @@ def _system_powershell() -> str | None:
         return None
 
 
-# No overlapping native attempts across radio and PHY capability, including
+# No overlapping native attempts across radio, PHY capability and AutoConfig, including
 # while timeout cleanup is in flight.
 # An unknown drain permanently seals this feature in the current app process.
 # Keep at most one abandoned Popen so its reader pipes cannot be closed/joined
@@ -98,13 +98,13 @@ _T = TypeVar("_T")
 def _read_fixed_child(*, feature: str, interface_guid: object,
                       on_state: Callable[[str], _T],
                       on_output: Callable[[object], _T]) -> _T:
-    """Private admission for the two fixed WLAN observation scripts only.
+    """Private admission for the three fixed WLAN observation scripts only.
 
     The result callback owns the feature's closed schema; raw subprocess
     output does not leave that callback or enter the common launch state.
     """
     global _SEALED
-    if type(feature) is not str or feature not in ("radio", "phy_capability"):
+    if type(feature) is not str or feature not in ("radio", "phy_capability", "autoconfig"):
         return on_state("incompatible")
     if not valid_guid(interface_guid):
         return on_state("invalid_input")
@@ -124,11 +124,13 @@ def _read_fixed_child(*, feature: str, interface_guid: object,
         if not exe:
             return on_state("incompatible")
         # Fixed internal feature dispatch, no caller-supplied command. Deferred
-        # imports avoid a cycle while the two feature modules import this gate.
+        # imports avoid a cycle while the feature modules import this gate.
         if feature == "radio":
             from .wlan_radio_status import _READ_PS as script
-        else:
+        elif feature == "phy_capability":
             from .wlan_phy_capability import _READ_PS as script
+        else:
+            from .wlan_autoconfig import _READ_PS as script
         # Once construction is attempted, even an exception class alone does
         # not prove the child was never created. Seal on any uncertain exit.
         uncertain = True

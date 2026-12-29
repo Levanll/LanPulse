@@ -66,6 +66,7 @@ from app.ui.pages.prefix_precedence import PrefixPrecedencePanel
 from app.ui.pages.ncsi_probe_config import NcsiProbePanel
 from app.ui.pages.wlan_radio_status import WlanRadioPanel
 from app.ui.pages.wlan_phy_capability import WlanPhyPanel
+from app.ui.pages.wlan_autoconfig import WlanAutoConfigPanel
 from app.ui.pages.ipv4_neighbor_cache import IPv4NeighborPanel
 from app.ui.pages.port_bind_guide import PortBindGuidePanel
 from app.ui.pages.wifi_manual_guide import WifiManualGuideButton
@@ -782,6 +783,8 @@ class ScenarioPage(QWidget):
         lay.addWidget(self.wlan_radio, 0, Qt.AlignmentFlag.AlignLeft)
         self.wlan_phy = WlanPhyPanel()
         lay.addWidget(self.wlan_phy, 0, Qt.AlignmentFlag.AlignLeft)
+        self.wlan_autoconfig = WlanAutoConfigPanel()
+        lay.addWidget(self.wlan_autoconfig, 0, Qt.AlignmentFlag.AlignLeft)
 
         conflict = Panel()
         self.conflict_history_hint = QLabel("")
@@ -1454,6 +1457,7 @@ class ScenarioPage(QWidget):
             "wlan_history": (self.wlan_history_hint, self.btn_wlan_history),
             "wlan_radio": (self.wlan_radio.hint, self.wlan_radio.entry_input),
             "wlan_phy": (self.wlan_phy.hint, self.wlan_phy.entry_input),
+            "wlan_autoconfig": (self.wlan_autoconfig.hint, self.wlan_autoconfig.entry_input),
             "counters": (self.adapter_counter_hint, self.btn_adapter_counter),
             "resume": (self.resume_hint, self.btn_resume_baseline),
             "proxy_env": (self.proxy_env_hint, self.btn_proxy_env),
@@ -1855,6 +1859,8 @@ class ScenarioPage(QWidget):
             self.wlan_radio.setMaximumWidth(width)
         if hasattr(self, "wlan_phy"):
             self.wlan_phy.setMaximumWidth(width)
+        if hasattr(self, "wlan_autoconfig"):
+            self.wlan_autoconfig.setMaximumWidth(width)
         if hasattr(self, "_neighbor_panel"):
             self._neighbor_panel.setMaximumWidth(width)
         if hasattr(self, "_dns_client_panel"):
@@ -3186,6 +3192,7 @@ class ScenarioPage(QWidget):
         self.ncsi_probe.retranslate()
         self.wlan_radio.retranslate()
         self.wlan_phy.retranslate()
+        self.wlan_autoconfig.retranslate()
         self.ipv4_neighbor.retranslate()
         self.port_bind_guide.retranslate()
         self.discovery_services_hint.setText(t("discovery_services.hint"))
