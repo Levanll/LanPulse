@@ -18,7 +18,7 @@ def test_diagnostic_index_fixed_bilingual_literal_model():
     i18n.register_all({"en": i18n_en.CATALOG, "zh": i18n_zh.CATALOG})
     old = i18n.get_language()
     try:
-        assert len(INDEX_IDS) == len(set(INDEX_IDS)) == 23
+        assert len(INDEX_IDS) == len(set(INDEX_IDS)) == 24
         for language in ("en", "zh"):
             i18n.set_language(language)
             entries = index_entries()
@@ -33,8 +33,9 @@ def test_diagnostic_index_fixed_bilingual_literal_model():
             assert filter_entries(entries, " \t　") == entries
             assert tuple(x.item_id for x in filter_entries(entries, "ＮＣＳＩ")) == ("ncsi",)
             assert tuple(x.item_id for x in filter_entries(entries, "WIFI")) == (
-                "wifi_guide","wifi_saved","wlan_history","wlan_radio","wlan_phy")
-            assert tuple(x.item_id for x in filter_entries(entries, "reconnect")) == ("wifi_saved",)
+                "wifi_guide","wifi_saved","wlan_history","wlan_radio","wlan_phy","wlan_autoconfig")
+            assert tuple(x.item_id for x in filter_entries(entries, "reconnect")) == ("wifi_saved","wlan_autoconfig")
+            assert tuple(x.item_id for x in filter_entries(entries, "autoconfig")) == ("wlan_autoconfig",)
             assert tuple(x.item_id for x in filter_entries(entries, "remote TCP")) == ("remote_tcp",)
             assert tuple(x.item_id for x in filter_entries(entries, "DNS cache")) == ("dns_cache",)
             assert tuple(x.item_id for x in filter_entries(entries, "10048")) == ("bind_guide",)
@@ -58,6 +59,7 @@ def _expected(page):
         ("wlan_history", page.wlan_history_hint, page.btn_wlan_history),
         ("wlan_radio", page.wlan_radio.hint, page.wlan_radio.entry_input),
         ("wlan_phy", page.wlan_phy.hint, page.wlan_phy.entry_input),
+        ("wlan_autoconfig", page.wlan_autoconfig.hint, page.wlan_autoconfig.entry_input),
         ("counters", page.adapter_counter_hint, page.btn_adapter_counter),
         ("resume", page.resume_hint, page.btn_resume_baseline),
         ("proxy_env", page.proxy_env_hint, page.btn_proxy_env),
@@ -234,10 +236,12 @@ def test_actual_diagnostic_index_filter_keyboard_cancel_and_reset(monkeypatch):
     spies=_signals(page,_expected(page))
     try:
         def no_match_then_cancel(dialog):
-            assert dialog.search.hasFocus() and dialog.results.count()==23
+            assert dialog.search.hasFocus() and dialog.results.count()==24
             assert not dialog.btn_go.isEnabled() and dialog.results.currentItem() is None
             dialog.search.setText("wifi")
-            assert dialog.results.count()==5 and not dialog.btn_go.isEnabled()
+            assert dialog.results.count()==6 and not dialog.btn_go.isEnabled()
+            assert tuple(dialog.results.item(i).data(Qt.ItemDataRole.UserRole) for i in range(dialog.results.count())) == (
+                "wifi_guide","wifi_saved","wlan_history","wlan_radio","wlan_phy","wlan_autoconfig")
             _select(dialog,"wlan_radio")
             dialog.search.setText(".* cmd.exe")
             assert dialog.results.count()==0 and not dialog.btn_go.isEnabled()
@@ -249,7 +253,7 @@ def test_actual_diagnostic_index_filter_keyboard_cancel_and_reset(monkeypatch):
         _modal(app,page,no_match_then_cancel,keyboard=True)
         assert not jumps
         def select_cancel(dialog):
-            assert dialog.search.text()=="" and dialog.results.count()==23
+            assert dialog.search.text()=="" and dialog.results.count()==24
             _select(dialog,"ncsi")
             dialog.btn_close.click()
         _modal(app,page,select_cancel);assert not jumps

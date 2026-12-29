@@ -7,7 +7,7 @@ import unicodedata
 from core.i18n import t
 
 QUERY_LIMIT = 120
-INDEX_IDS = ("ncsi", "profiles", "wifi_guide", "wifi_saved", "wlan_history", "wlan_radio", "wlan_phy", "counters", "resume", "proxy_env", "wpad", "dns_suffix", "dns_policy", "dns_cache", "lan_route", "neighbor", "local_tcp", "local_udp", "remote_tcp", "bind_guide", "mtu", "wired", "rsc")
+INDEX_IDS = ("ncsi", "profiles", "wifi_guide", "wifi_saved", "wlan_history", "wlan_radio", "wlan_phy", "wlan_autoconfig", "counters", "resume", "proxy_env", "wpad", "dns_suffix", "dns_policy", "dns_cache", "lan_route", "neighbor", "local_tcp", "local_udp", "remote_tcp", "bind_guide", "mtu", "wired", "rsc")
 
 
 @dataclass(frozen=True)
@@ -28,6 +28,7 @@ def index_entries() -> tuple[IndexEntry, ...]:
         IndexEntry("wlan_history", t("diagnostic_index.wlan_history.title"), t("diagnostic_index.wlan_history.description"), ("wifi", "wi-fi", "wlan", "disconnect", "掉线")),
         IndexEntry("wlan_radio", t("diagnostic_index.wlan_radio.title"), t("diagnostic_index.wlan_radio.description"), ("wifi", "wi-fi", "wlan", "radio", "无线")),
         IndexEntry("wlan_phy", t("diagnostic_index.wlan_phy.title"), t("diagnostic_index.wlan_phy.description"), ("wifi", "wi-fi", "wlan", "phy", "6ghz", "无线")),
+        IndexEntry("wlan_autoconfig", t("diagnostic_index.wlan_autoconfig.title"), t("diagnostic_index.wlan_autoconfig.description"), ("wifi", "wi-fi", "wlan", "autoconfig", "auto-connect", "reconnect", "自动配置", "自动连接", "重连")),
         IndexEntry("counters", t("diagnostic_index.counters.title"), t("diagnostic_index.counters.description"), ("adapter", "counter", "lag", "packet", "断流", "卡顿")),
         IndexEntry("resume", t("diagnostic_index.resume.title"), t("diagnostic_index.resume.description"), ("sleep", "resume", "wake", "休眠", "唤醒")),
         IndexEntry("proxy_env", t("diagnostic_index.proxy_env.title"), t("diagnostic_index.proxy_env.description"), ("proxy", "407", "代理")),
