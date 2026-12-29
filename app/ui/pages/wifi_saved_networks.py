@@ -11,7 +11,8 @@ from app.ui.pages.wifi_manual_guide import _GuideText
 from core.i18n import t
 
 
-_WARNING_KEYS = ("scope", "password", "managed", "disruption", "no_change")
+_WARNING_KEYS = ("scope", "identity_symptom", "identity_review", "identity_privacy",
+                 "password", "managed", "disruption", "no_change")
 
 
 class _SavedNetworksDialog(QDialog):

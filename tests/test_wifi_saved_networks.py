@@ -24,7 +24,8 @@ def test_fixed_settings_uri_and_bilingual_scope():
     literals = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)
                 and isinstance(node.value, str) and node.value.startswith("ms-settings:")]
     assert literals == ["ms-settings:network-wifisettings"]
-    lines = ("scope", "password", "managed", "disruption", "no_change")
+    lines = ("scope", "identity_symptom", "identity_review", "identity_privacy",
+             "password", "managed", "disruption", "no_change")
     assert saved._WARNING_KEYS == lines
     for catalog in (i18n_en.CATALOG, i18n_zh.CATALOG):
         assert {key for key in catalog if key.startswith("wifi_saved.")} == {
@@ -39,8 +40,22 @@ def test_fixed_settings_uri_and_bilingual_scope():
     assert "interrupt" in en["wifi_saved.disruption"] and "中断" in zh["wifi_saved.disruption"]
     assert "does not read, forget, reconnect or change" in en["wifi_saved.no_change"]
     assert "不读取、忘记、重连或修改" in zh["wifi_saved.no_change"]
+    assert en["wifi_saved.settings"] == "Open Settings"
+    assert zh["wifi_saved.settings"] == "打开系统设置"
+    assert "Windows Settings" in en["wifi_saved.identity_review"]
+    assert "Windows 设置" in zh["wifi_saved.identity_review"]
     assert "Manage known networks" in en["wifi_saved.unavailable"]
     assert "管理已知网络" in zh["wifi_saved.unavailable"]
+    for key, en_terms, zh_terms in (
+        ("identity_symptom", ("portal", "reserved address", "network administrator", "does not establish a cause"),
+         ("门户", "保留地址", "网络管理员", "不能确定原因")),
+        ("identity_review", ("Review only", "Random hardware addresses", "Manage known networks", "ask IT"),
+         ("仅查看", "随机硬件地址", "管理已知网络", "咨询 IT")),
+        ("identity_privacy", ("protect privacy", "Do not disable", "This guide does not read MAC addresses, Wi-Fi network names or saved Wi-Fi profile settings"),
+         ("保护隐私", "不要", "本指引不读取 MAC 地址、Wi-Fi 网络名称或已保存的 Wi-Fi 配置文件设置")),
+    ):
+        assert all(term in en["wifi_saved." + key] for term in en_terms)
+        assert all(term in zh["wifi_saved." + key] for term in zh_terms)
 
 
 @pytest.fixture
@@ -115,7 +130,14 @@ def test_explicit_review_mouse_keyboard_language_and_no_other_effect(surface):
     assert page._diagnostic_index_targets()["wifi_saved"] == (button, button)
 
     def no_launch(dialog):
-        assert len(dialog.labels) == 5
+        # New guidance is ordinary text, not a control that could open Settings.
+        assert len(dialog.labels) == 8
+        for key in ("identity_symptom", "identity_review", "identity_privacy"):
+            label = dialog.labels[saved._WARNING_KEYS.index(key)]
+            assert label.objectName() == "saved_wifi_" + key
+            assert label.wordWrap() and label.textFormat() == Qt.TextFormat.PlainText
+            assert label.focusPolicy() == Qt.FocusPolicy.NoFocus
+        launch.assert_not_called()
         assert all(label.text() == i18n.t("wifi_saved." + key)
                    for label, key in zip(dialog.labels, saved._WARNING_KEYS))
         assert not dialog.open_button.autoDefault()
@@ -128,7 +150,7 @@ def test_explicit_review_mouse_keyboard_language_and_no_other_effect(surface):
             assert button.accessibleName() == i18n.t("wifi_saved.open")
             assert all(label.text() == i18n.t("wifi_saved." + key)
                        for label, key in zip(dialog.labels, saved._WARNING_KEYS))
-            assert dialog.open_button.text() == i18n.t("wifi_saved.settings")
+            assert dialog.open_button.text() == dialog.open_button.accessibleName() == i18n.t("wifi_saved.settings")
             launch.assert_not_called()
         QTest.keyClick(dialog, Qt.Key.Key_Escape)
 
@@ -273,13 +295,35 @@ def test_actual_bilingual_narrow_dialog_large_text_and_initial_close_focus(surfa
             styles = tuple(control.styleSheet() for control in controls)
             normal_heights = tuple(QFontMetrics(control.font()).height() for control in controls)
 
-            def profile(width, height, enlarged):
+            def profile(width, height, enlarged, numerator=5, denominator=4):
                 for control, style, normal in zip(controls, styles, normal_heights):
-                    control.setStyleSheet(style + (f"\nfont-size:{max(16, (normal * 5 + 3) // 4)}px;"
+                    control.setStyleSheet(style + (f"\nfont-size:{max(16, (normal * numerator + denominator - 1) // denominator)}px;"
                                                    if enlarged else ""))
                 dialog.resize(width, height)
                 settle()
-                assert dialog.size() == QSize(width, height), (lang, enlarged, dialog.size())
+                def size_failure():
+                    # Inspect only fixed synthetic dimensions on failure.
+                    # Keep the original exact-size oracle and event sequence.
+                    try:
+                        def pair(value):
+                            return value.width(), value.height()
+                        return {
+                            "profile": (lang, enlarged, numerator, denominator, width, height),
+                            "dialog": (pair(dialog.size()), pair(dialog.minimumSize()),
+                                       pair(dialog.minimumSizeHint()), pair(dialog.layout().minimumSize())),
+                            "children": tuple(
+                                (role, pair(widget.size()), pair(widget.minimumSize()),
+                                 pair(widget.minimumSizeHint()), pair(widget.sizeHint()),
+                                 widget.sizePolicy().horizontalPolicy().value,
+                                 QFontMetrics(widget.font()).horizontalAdvance(widget.text())
+                                 if role != "scroll" else 0)
+                                for role, widget in (("scroll", dialog.scroll),
+                                                     ("open", dialog.open_button),
+                                                     ("close", dialog.close_button))),
+                        }
+                    except Exception:
+                        return (lang, enlarged, numerator, denominator, width, height, "unavailable")
+                assert dialog.size() == QSize(width, height), size_failure()
                 heights = tuple(QFontMetrics(control.font()).height() for control in controls)
                 assert (all(now > before for now, before in zip(heights, normal_heights))
                         if enlarged else heights == normal_heights)
@@ -318,6 +362,7 @@ def test_actual_bilingual_narrow_dialog_large_text_and_initial_close_focus(surfa
 
             profile(520, 365, False)
             profile(380, 310, True)
+            profile(380, 310, True, numerator=8, denominator=5)
             profile(520, 365, False)
             # Traverse actual keyboard focus; never use setFocus to synthesize
             # reaching Open, and never launch while simply tabbing.
