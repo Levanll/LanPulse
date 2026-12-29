@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.79-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.79-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.80-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.80-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -209,7 +209,7 @@ If a browser works but a command-line tool or app fails, explicitly inspect the 
 
 Three symptom shortcuts at the top of the scenarios page jump to the existing proxy-variable, known private IPv4 route, or name-resolution policy tools. They navigate only and never start a check or change settings.
 
-Find a diagnostic is a separate local search over fixed bilingual titles, descriptions and symptom aliases for 22 common existing panels. Explicitly choose and go to scroll/focus; search, Enter and cancellation never start a check or repair. No network, query persistence, change to busy tasks, inputs or reports. In narrow windows titles wrap to actual width and details scroll independently; actual Windows offscreen bilingual Qt, enlarged-font and keyboard checks passed, not every DPI or assistive-technology configuration.
+Find a diagnostic is a separate local search over fixed bilingual titles, descriptions and symptom aliases for 23 common existing panels. Explicitly choose and go to scroll/focus; search, Enter and cancellation never start a check or repair. No network, query persistence, change to busy tasks, inputs or reports. In narrow windows titles wrap to actual width and details scroll independently; actual Windows offscreen bilingual Qt, enlarged-font and keyboard checks passed, not every DPI or assistive-technology configuration.
 
 When short host names fail but fully qualified names work, explicitly inspect two reported global DNS suffix setting flags and the returned list entry count. This does not establish an actual suffix search path or order, and does not inspect connection-specific suffixes, disclose or save suffix values, query DNS or change settings. See [Microsoft Get-DnsClientGlobalSetting](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientglobalsetting).
 
