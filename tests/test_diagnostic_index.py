@@ -239,7 +239,9 @@ def test_actual_diagnostic_index_filter_keyboard_cancel_and_reset(monkeypatch):
             assert dialog.search.hasFocus() and dialog.results.count()==24
             assert not dialog.btn_go.isEnabled() and dialog.results.currentItem() is None
             dialog.search.setText("wifi")
-            assert dialog.results.count()==5 and not dialog.btn_go.isEnabled()
+            assert dialog.results.count()==6 and not dialog.btn_go.isEnabled()
+            assert tuple(dialog.results.item(i).data(Qt.ItemDataRole.UserRole) for i in range(dialog.results.count())) == (
+                "wifi_guide","wifi_saved","wlan_history","wlan_radio","wlan_phy","wlan_autoconfig")
             _select(dialog,"wlan_radio")
             dialog.search.setText(".* cmd.exe")
             assert dialog.results.count()==0 and not dialog.btn_go.isEnabled()

@@ -109,17 +109,29 @@ def _restore_styles(controls, styles):
 
 
 def _assert_button_natural_width(button,semantic):
+    from PySide6.QtCore import Qt
     from PySide6.QtGui import QFontMetrics
-    natural=QFontMetrics(button.font()).horizontalAdvance(button.text())
-    preferred=button.sizeHint().width()
-    minimum=button.minimumSizeHint().width()
-    assert button.width()>=max(natural,preferred,minimum)>0, (
+    from PySide6.QtWidgets import QStyle, QStyleOptionButton
+    metrics=QFontMetrics(button.font())
+    lines=button.text().split("\n")
+    assert all(lines)
+    natural=max(metrics.horizontalAdvance(line) for line in lines)
+    natural_height=metrics.height()+(len(lines)-1)*metrics.lineSpacing()
+    preferred=button.sizeHint()
+    minimum=button.minimumSizeHint()
+    option=QStyleOptionButton()
+    button.initStyleOption(option)
+    assert option.text==button.text()
+    contents=button.style().subElementRect(QStyle.SubElement.SE_PushButtonContents,option,button)
+    text_size=metrics.size(Qt.TextFlag.TextShowMnemonic.value,button.text())
+    assert button.width()>=max(natural,preferred.width(),minimum.width())>0, (
         "WLAN AutoConfig button text width",semantic,"actual",button.width(),
-        "natural text",natural,"preferred",preferred,"minimum",minimum,
-        "font height",QFontMetrics(button.font()).height())
-
-
-
+        "natural line",natural,"preferred",preferred.width(),"minimum",minimum.width())
+    assert button.height()>=max(natural_height,preferred.height(),minimum.height())>0, (
+        "WLAN AutoConfig button text height",semantic,"actual",button.height(),
+        "natural",natural_height,"preferred",preferred.height(),"minimum",minimum.height())
+    assert contents.width()>=max(natural,text_size.width()) and contents.height()>=max(natural_height,text_size.height()), (
+        "WLAN AutoConfig native content rectangle",semantic,contents,text_size,natural,natural_height)
 
 
 def _setup(tmp_path,monkeypatch):
@@ -479,6 +491,12 @@ def test_actual_autoconfig_narrow_scaled_geometry_no_horizontal_regression(monke
                     page.resize(width,700);page.show();app.processEvents()
                     assert page.size()==QSize(width,700)
                     scroll=page._scenario_scroll;panel=page.wlan_autoconfig
+                    details=panel.btn_details.text()
+                    assert panel.btn_details.accessibleName()==details.replace("\n"," ")
+                    if language=="en":
+                        assert details.count("\n")==1 and details.replace("\n"," ")=="WLAN automatic configuration details"
+                    else:
+                        assert details==i18n.t("wlan_autoconfig.details") and "\n" not in details
                     if width==813:assert scroll.horizontalScrollBar().maximum()==0
                     panel.entry_input.setPlainText(_GUID)
                     token=object();assert panel.begin(token,_GUID);panel.finish(token,sample())

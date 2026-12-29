@@ -185,13 +185,13 @@ class WlanAutoConfigPanel(Panel):
         dialog = QDialog(self)
         self._dialog = dialog
         try:
-            dialog.setWindowTitle(t("wlan_autoconfig.details"))
+            dialog.setWindowTitle(t("wlan_autoconfig.details").replace("\n", " "))
             layout = QVBoxLayout(dialog)
             scroll = QScrollArea()
             scroll.setWidgetResizable(True)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             scroll.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
-            scroll.setAccessibleName(t("wlan_autoconfig.details"))
+            scroll.setAccessibleName(t("wlan_autoconfig.details").replace("\n", " "))
             content = QWidget()
             content_layout = QVBoxLayout(content)
             content_layout.setContentsMargins(8, 8, 8, 8)
@@ -256,5 +256,6 @@ class WlanAutoConfigPanel(Panel):
         self.btn_read.setText(t("wlan_autoconfig.read"))
         self.btn_stop.setText(t("wlan_autoconfig.stop"))
         self.btn_details.setText(t("wlan_autoconfig.details"))
+        self.btn_details.setAccessibleName(t("wlan_autoconfig.details").replace("\n", " "))
         self.btn_clear.setText(t("wlan_autoconfig.clear"))
         self._render()

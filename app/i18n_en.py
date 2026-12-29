@@ -3406,7 +3406,7 @@ CATALOG: dict[str, str] = {
     "wlan_autoconfig.input": "Current WLAN interface GUID",
     "wlan_autoconfig.read": "Read automatic configuration",
     "wlan_autoconfig.stop": "Stop and discard",
-    "wlan_autoconfig.details": "WLAN automatic configuration details",
+    "wlan_autoconfig.details": "WLAN automatic configuration\ndetails",
     "wlan_autoconfig.clear": "Clear result",
     "wlan_autoconfig.reading": "Reading the reported interface automatic configuration flag…",
     "wlan_autoconfig.stopping": "Discarding this result; waiting for the task to finish…",
