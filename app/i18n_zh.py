@@ -2916,7 +2916,7 @@ CATALOG: dict[str, str] = {
     "wifi_saved.managed": "工作、学校或受管理的网络，更改或忘记配置文件前请先咨询 IT。",
     "wifi_saved.disruption": "忘记网络可能中断连接；只有确认能安全重新连接时，才自行操作。",
     "wifi_saved.no_change": "LanPulse 仅请求打开设置页面，不读取、忘记、重连或修改已保存的网络配置。",
-    "wifi_saved.settings": "打开 Windows 设置",
+    "wifi_saved.settings": "打开系统设置",
     "wifi_saved.unavailable": "无法请求打开“管理已知网络”。请手动打开「设置 → 网络和 Internet → Wi-Fi → 管理已知网络」；若不可用或设备受管理，请联系 IT。",
     "diagnostic_index.wifi_saved.title": "查看已保存的 Wi-Fi 网络",
     "diagnostic_index.wifi_saved.description": "以前用过的无线网络无法重连？仅供手动查看相关设置。",

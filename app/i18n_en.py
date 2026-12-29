@@ -3060,7 +3060,7 @@ CATALOG: dict[str, str] = {
     "wifi_saved.managed": "For work, school or managed networks, ask IT before changing or forgetting a profile.",
     "wifi_saved.disruption": "Forgetting can interrupt connectivity; only proceed yourself if you can safely reconnect.",
     "wifi_saved.no_change": "LanPulse only requests the Settings page; it does not read, forget, reconnect or change profiles.",
-    "wifi_saved.settings": "Open Windows Settings",
+    "wifi_saved.settings": "Open Settings",
     "wifi_saved.unavailable": "Could not request Manage known networks. Open Settings → Network & internet → Wi-Fi → Manage known networks manually. If unavailable or managed, contact IT.",
     "diagnostic_index.wifi_saved.title": "Review saved Wi-Fi networks",
     "diagnostic_index.wifi_saved.description": "For a previously used wireless network that will not reconnect; manual settings review only.",
