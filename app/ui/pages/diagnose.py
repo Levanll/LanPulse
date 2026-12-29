@@ -31,7 +31,7 @@ from app.ui.i18n_ui import (
 
 _COLUMNS = ("diagnose.col_check", "diagnose.col_state", "diagnose.col_result", "diagnose.col_time")
 _RESULT_STATUSES = ("ok", "info", "warn", "critical", "skip", "failed")
-_FILTER_KEYS = ("all", "attention", *_RESULT_STATUSES)
+_FILTER_KEYS = ("all", "attention", "incomplete", *_RESULT_STATUSES)
 
 
 def _result_status(result: CheckResult) -> str:
@@ -45,7 +45,13 @@ def _filter_key(value: object) -> str:
 def _matches_filter(result: CheckResult, key: object) -> bool:
     key = _filter_key(key)
     status = _result_status(result)
-    return key == "all" or (status in ("warn", "critical") if key == "attention" else status == key)
+    if key == "all":
+        return True
+    if key == "attention":
+        return status in ("warn", "critical")
+    if key == "incomplete":
+        return status in ("skip", "failed")
+    return status == key
 
 
 class DiagnosePage(QWidget):
@@ -160,7 +166,7 @@ class DiagnosePage(QWidget):
         root.addWidget(split, 1)
         self._retranslate_accessibility()
         self._populate_filter()
-        self.filter_count.setText(t("diagnose.filter.no_report"))
+        self._set_filter_count(t("diagnose.filter.no_report"))
 
     # ------------------------------------------------------------------ #
     def on_report(self, report: DiagnosticReport) -> None:
@@ -189,7 +195,10 @@ class DiagnosePage(QWidget):
         with QSignalBlocker(self.filter_combo):
             self.filter_combo.clear()
             for key in _FILTER_KEYS:
-                text = t(f"diagnose.filter.{key}") if key in ("all", "attention") else t(f"sev.{key}")
+                if key == "incomplete":
+                    text = t("diagnose.filter.incomplete")
+                else:
+                    text = t(f"diagnose.filter.{key}") if key in ("all", "attention") else t(f"sev.{key}")
                 self.filter_combo.addItem(text, key)
             self.filter_combo.setCurrentIndex(_FILTER_KEYS.index(self._filter))
 
@@ -263,7 +272,14 @@ class DiagnosePage(QWidget):
             count += "\n" + t("diagnose.filter.empty_report")
         elif not shown:
             count += "\n" + t("diagnose.filter.no_match")
-        self.filter_count.setText(count)
+        if total and self._filter == "incomplete":
+            count += "\n" + t("diagnose.filter.incomplete_note")
+        self._set_filter_count(count)
+
+    def _set_filter_count(self, text: str) -> None:
+        # Expose the same current view-only count and caveat to accessibility.
+        self.filter_count.setText(text)
+        self.filter_count.setAccessibleName(text)
 
     def _on_filter_changed(self, _index: int) -> None:
         # Capture the previous visible source row before changing any flags.
@@ -296,7 +312,7 @@ class DiagnosePage(QWidget):
             self.table.setRowCount(0)
         self._rendered_results = ()
         self.filter_combo.setEnabled(False)
-        self.filter_count.setText(t("diagnose.filter.no_report"))
+        self._set_filter_count(t("diagnose.filter.no_report"))
         self._clear_chips()
         self.meta.clear()
         self._clear_detail()

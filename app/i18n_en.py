@@ -2793,6 +2793,8 @@ CATALOG: dict[str, str] = {
     'diagnose.filter.label': 'Show result status',
     'diagnose.filter.all': 'All',
     'diagnose.filter.attention': 'Warnings and critical',
+    'diagnose.filter.incomplete': 'Skipped and failed',
+    'diagnose.filter.incomplete_note': 'A skip may be intentional. Neither status proves network health or a fault.',
     'diagnose.filter.count': 'Showing {shown} of {total} (view only)',
     'diagnose.filter.no_match': 'No results match this filter. Choose All to see every result.',
     'diagnose.filter.empty_report': 'This checkup has no results.',
