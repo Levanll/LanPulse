@@ -45,6 +45,8 @@ CATALOG: dict[str, str] = {
     # Common words
     # ------------------------------------------------------------------ #
     "common.none": "None",
+    "env.time.name": "System time",
+    "env.time.unverified": "Clock accuracy is not independently verified. File age is not a clock reference. If certificate dates seem wrong, review Windows Date and time; on managed devices, contact IT. Do not set an arbitrary time or bypass certificate checks.",
     "common.unknown": "Unknown",
     "common.empty": "(empty)",
     "common.truncated": "… (truncated)",
@@ -2801,6 +2803,9 @@ CATALOG: dict[str, str] = {
     'diagnose.filter.no_report': 'No checkup results to display.',
     'diagnose.accessible.results': 'Diagnostic results',
     'diagnose.accessible.details': 'Selected diagnostic details',
+    "diagnose.datetime_settings.open": "Review Windows date and time",
+    "diagnose.datetime_settings.tip": "Only requests opening Settings. The certificate observation does not prove the local clock is wrong. Do not set an arbitrary time or bypass certificate checks. On managed devices, consult IT.",
+    "diagnose.datetime_settings.unavailable": "Could not request Windows Date & time settings. Open Settings → Time & language → Date & time manually. The certificate observation does not prove a clock fault; do not set an arbitrary time or bypass verification. On managed devices, ask IT.",
     "diagnose.proxy_settings.open": "Open Windows proxy settings",
     "diagnose.proxy_settings.tip": "Only requests opening Settings; does not change configuration. On managed devices, ask IT before making changes.",
     "diagnose.proxy_settings.unavailable": "Could not request Windows proxy settings. Open Settings → Network & internet → Proxy manually. If unavailable or managed, contact your IT administrator.",

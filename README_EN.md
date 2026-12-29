@@ -219,6 +219,8 @@ Web samples also show the first parsed HTTP status token (such as 401/403/407 or
 
 Layered web timing describes LanPulse’s own sample requests, not the browser path. Certificate errors or slow DNS/TLS do not independently establish a cause or automatically recommend DNS changes or disabling protection; ask IT to review managed certificate, proxy and security policies.
 
+When a current selected warning or critical web-timing result reports a certificate as not yet valid or expired, **Review Windows date and time** explicitly requests the Windows Date & time Settings page. A certificate in the observed chain may be invalid even with the correct local clock; this observation does not diagnose a clock fault, a browser path or a server fault. Do not set an arbitrary time or bypass certificate verification. Consult IT on managed devices. LanPulse neither reads nor changes time settings here, initiates synchronization, adds a sample, nor changes report or repair logic. Other certificate failures alone do not trigger this control; older or hidden results cannot launch it. See [Microsoft's certificate validity error documentation](https://learn.microsoft.com/en-us/windows/win32/com/com-error-codes-4).
+
 If some names fail after using a VPN, explicitly inspect counts from Windows’ effective name-resolution policy (NRPT). Only exact all-name '.' entries, other namespace text, and unconfirmed records are counted. No names or server addresses are shown, no DNS query or policy changes are made. Legitimate policies may remain after VPN disconnect; counts do not prove an application's actual resolution path or the cause of failure. See [Microsoft Get-DnsClientNrptPolicy](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientnrptpolicy).
 
 For suspected name-resolution differences after VPN reconnects, explicitly enter one dotted ASCII DNS name without a trailing root dot (use already-encoded Punycode for internationalized names) in the read-only Exact DNS cache entry observation. It counts only matching local Windows cache rows reported as Success, NotExist, NoRecords or unconfirmed, without a full-cache query, echoing names, IPs, TTL, records or errors, or saving them in reports/logs (Windows command auditing may record the input). No matching rows is not NXDOMAIN; statuses do not establish actual resolver paths, cache validity or reachability. No new DNS query, automatic flush or settings change. Ask IT on managed networks. See [Microsoft Get-DnsClientCache](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientcache).
@@ -558,6 +560,8 @@ Released under the **[MIT License](LICENSE)**, Copyright (c) 2026 LanPulse Contr
 Use it, modify it, redistribute it, ship it commercially, even closed-source — just keep the copyright notice and the license text.
 
 > **A note on modifying system configuration.** MIT provides this software "as is", without warranty. Supported repairs genuinely change Windows DNS, HOSTS, some TCP/IP parameters, and firewall settings. **Confirm the backup directory is writable first** (the environment self-check tells you), and take responsibility for your own machine.
+
+The environment self-check keeps a system-time row but marks clock accuracy as unverified: a local system-file timestamp is not an independent time reference. This row no longer reads file age or declares a clock fault or a successful clock check, and does not request synchronization or modify settings.
 
 ---
 

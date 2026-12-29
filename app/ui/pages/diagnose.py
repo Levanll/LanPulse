@@ -12,14 +12,14 @@ import json
 import os
 import time
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QEvent, QRect, QSignalBlocker, QSize, QTimer, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton, QSplitter, QTableWidget,
-    QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
+    QTableWidgetItem, QTextBrowser, QVBoxLayout, QStyle, QStyleOptionButton, QStylePainter, QWidget,
 )
 
-from core.models import CheckResult, DiagnosticReport, Severity
+from core.models import CheckResult, DiagnosticReport, Metric, Severity
 from core.i18n import t
 from app.ui.theme import T, mono_font, sev_color, ui_font
 from app.ui.widgets import Panel, SeverityBadge
@@ -52,6 +52,95 @@ def _matches_filter(result: CheckResult, key: object) -> bool:
     if key == "incomplete":
         return status in ("skip", "failed")
     return status == key
+
+
+class _DateTimeSettingsButton(QPushButton):
+    """Keep the complete translated label accessible; wrap only its display."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._last_display: str | None = None
+        self._fit_timer = QTimer(self)
+        self._fit_timer.setSingleShot(True)
+        self._fit_timer.timeout.connect(self._refresh_display)
+
+    def _wrapped_text(self) -> str:
+        # Both current translations have a natural break after Windows.
+        # The canonical QPushButton text and accessible name are not changed.
+        before, separator, after = self.text().partition("Windows ")
+        return before + "Windows\n" + after if separator and after else self.text()
+
+    def _available_width(self) -> int:
+        panel = self.parentWidget()
+        if isinstance(panel, Panel):
+            margins = panel.body.contentsMargins()
+            available = max(0, panel.contentsRect().width() - margins.left() - margins.right())
+            if self.isVisible() and self.width() > 0:
+                available = min(available, self.width())
+            return available
+        return self.width()
+
+    def _display_text(self) -> str:
+        text = self.text()
+        if super().sizeHint().width() > self._available_width():
+            return self._wrapped_text()
+        return text
+
+    def _display_option(self, text: str | None = None) -> QStyleOptionButton:
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.text = self._display_text() if text is None else text
+        return option
+
+    def _native_wrapped_size(self, text: str) -> QSize:
+        option = self._display_option(text)
+        size = self.fontMetrics().size(Qt.TextFlag.TextShowMnemonic.value, text)
+        option.rect = QRect(0, 0, size.width(), size.height())
+        return self.style().sizeFromContents(QStyle.ContentsType.CT_PushButton, option, size, self)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        text = self._display_text()
+        return super().sizeHint() if text == self.text() else self._native_wrapped_size(text)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        text = self._wrapped_text()
+        # Permit the details splitter to shrink to the natural wrapped size
+        # rather than forcing the unwrapped label's width onto the page.
+        if text == self.text():
+            return super().minimumSizeHint()
+        wrapped = self._native_wrapped_size(text)
+        return QSize(wrapped.width(), self.sizeHint().height())
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if self._display_text() == self.text():
+            super().paintEvent(event)
+            return
+        painter = QStylePainter(self)
+        painter.drawControl(QStyle.ControlElement.CE_PushButton, self._display_option())
+        painter.end()
+
+    def _refresh_display(self) -> None:
+        display = self._display_text()
+        if display != self._last_display:
+            self._last_display = display
+            self.updateGeometry()
+            self.update()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if hasattr(self, "_fit_timer") and event.oldSize().width() != event.size().width():
+            # Let the layout finish assigning width before updating geometry.
+            self._fit_timer.start(0)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._fit_timer.start(0)
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if hasattr(self, "_fit_timer") and event.type() in (
+                QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._fit_timer.start(0)
 
 
 class DiagnosePage(QWidget):
@@ -161,6 +250,12 @@ class DiagnosePage(QWidget):
         self.btn_proxy_settings.hide()
         self.btn_proxy_settings.clicked.connect(self._open_proxy_settings)
         detail_panel.body.addWidget(self.btn_proxy_settings)
+        self.btn_datetime_settings = _DateTimeSettingsButton()
+        self.btn_datetime_settings.setObjectName("Ghost")
+        self.btn_datetime_settings.setAutoDefault(False)
+        self.btn_datetime_settings.hide()
+        self.btn_datetime_settings.clicked.connect(self._open_datetime_settings)
+        detail_panel.body.addWidget(self.btn_datetime_settings)
         split.addWidget(detail_panel)
         split.setSizes([620, 440])
         root.addWidget(split, 1)
@@ -186,6 +281,10 @@ class DiagnosePage(QWidget):
         self.detail_view.setAccessibleName(t("diagnose.accessible.details"))
         self.btn_proxy_settings.setText(t("diagnose.proxy_settings.open"))
         self.btn_proxy_settings.setToolTip(t("diagnose.proxy_settings.tip"))
+        self.btn_datetime_settings.setText(t("diagnose.datetime_settings.open"))
+        self.btn_datetime_settings.setToolTip(t("diagnose.datetime_settings.tip"))
+        self.btn_datetime_settings.setAccessibleName(self.btn_datetime_settings.text())
+        self.btn_datetime_settings.setAccessibleDescription(self.btn_datetime_settings.toolTip())
 
     def _populate_filter(self) -> None:
         self._filter = _filter_key(self._filter)
@@ -391,6 +490,7 @@ class DiagnosePage(QWidget):
     def _clear_detail(self) -> None:
         self._detail_result = None
         self.btn_proxy_settings.hide()
+        self.btn_datetime_settings.hide()
         self.detail_title.setText(t("diagnose.pick_one"))
         self.detail_badge.hide()
         self.detail_view.clear()
@@ -398,6 +498,7 @@ class DiagnosePage(QWidget):
     def _show_detail(self, r: CheckResult) -> None:
         self._detail_result = r
         self.btn_proxy_settings.setVisible(self._proxy_settings_relevant())
+        self.btn_datetime_settings.setVisible(self._datetime_settings_relevant())
         self.detail_title.setText(tr_result_title(r))
         self.detail_badge.set_severity(_result_status(r))
         self.detail_badge.show()
@@ -431,6 +532,52 @@ class DiagnosePage(QWidget):
             startfile("ms-settings:network-proxy")  # noqa: S606 - fixed OS page, explicit click
         except (OSError, NotImplementedError):
             QMessageBox.warning(self, t("err.open_failed"), t("diagnose.proxy_settings.unavailable"))
+
+    def _datetime_settings_relevant(self) -> bool:
+        # Use exactly the current checker-generated neutral validity note,
+        # not translated strings, certificate subjects, URLs or error text.
+        r = self._detail_result
+        report = self._current_report()
+        if (r is None or report is None or getattr(self.state, "report_historical", False)):
+            return False
+        row = self._selected_visible_row()
+        if (row is None or report.results[row] is not r or type(r) is not CheckResult
+                or type(r.check_id) is not str or r.check_id != "web_timing"
+                or r.failed or type(r.severity) is not Severity
+                or r.severity not in (Severity.WARN, Severity.CRITICAL)
+                or type(r.metrics) is not list or type(r.advice) is not list or not r.advice):
+            return False
+        # A malformed metric cannot establish a current validity observation.
+        if any(type(metric) is not Metric for metric in r.metrics):
+            return False
+        return any(type(metric.name) is str and metric.name == "metric.web_tls_verification"
+                   and type(metric.note) is str and metric.note in (
+                       "check.web_timing.cert_not_yet_valid", "check.web_timing.cert_expired")
+                   and metric.ok is None and type(metric.value) is str and bool(metric.value.strip())
+                   for metric in r.metrics)
+
+    def _open_datetime_settings(self) -> None:
+        # Never interpret links or diagnostics as launch targets. A current
+        # visible selection is required even for this no-settings-write action.
+        if (not self.isVisible() or not self.btn_datetime_settings.isVisible()
+                or not self.btn_datetime_settings.isEnabled()):
+            return
+        if not self._datetime_settings_relevant():
+            if self._current_report() is None or not self._rendered_current():
+                self._clear_report_view()
+            elif self._selected_visible_row() is None:
+                self._clear_selection()
+                self._clear_detail()
+            else:
+                self.btn_datetime_settings.hide()
+            return
+        try:
+            startfile = getattr(os, "startfile", None)
+            if not callable(startfile):
+                raise NotImplementedError
+            startfile("ms-settings:dateandtime")  # noqa: S606 - fixed OS page, explicit click
+        except (OSError, NotImplementedError):
+            QMessageBox.warning(self, t("err.open_failed"), t("diagnose.datetime_settings.unavailable"))
 
     def _render_html(self, r: CheckResult) -> str:
         c = sev_color(_result_status(r))

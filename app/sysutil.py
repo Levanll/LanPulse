@@ -30,6 +30,8 @@ except ImportError:  # 以 PYTHONPATH=<项目根> 导入 app.sysutil
     from core.backup import BACKUP_ROOT_NAME  # type: ignore[no-redef]
     from core.branding import WINDOW_TITLE  # type: ignore[no-redef]
 
+from core.i18n import t
+
 log = logging.getLogger("lanpulse.sysutil")
 
 #: 窗口标题的唯一来源是 core.branding，这里只是转发。
@@ -240,9 +242,9 @@ class SingleInstance:
 @dataclass
 class EnvCheck:
     name: str
-    ok: bool
+    ok: bool | None  # None = neither success nor failure established
     detail: str
-    severity: str  # "ok" / "warn" / "critical"
+    severity: str  # "ok" / "warn" / "critical" / "unknown"
     fix_hint: str = ""
 
 
@@ -462,52 +464,24 @@ def _check_backup_disk() -> EnvCheck:
     )
 
 
-_NTDLL_PATH = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
-                           "System32", "ntdll.dll")
-
-
 def _check_system_time() -> EnvCheck:
-    """启发式时间检查。
+    """No independent clock reference is available here.
 
-    依据：ntdll.dll 的 mtime 约等于当前系统文件版本（安装 / 最近一次更新）的时间。
-    它只会比"现在"旧，不会更未来；因此只要本机时间与它相差超过一年，
-    基本可以判定系统时间跑偏。时间错会导致 TLS 证书校验失败（所有 https 报错），
-    这是"能上 QQ 打不开网页"的典型原因之一。误差容忍一年，避免老系统误报。
+    File modification times are not a reference clock. Keep the familiar
+    self-check row, but report an unverified result without reading a file,
+    contacting a time source, or implying the system clock is wrong.
     """
-    try:
-        mtime = os.stat(_NTDLL_PATH).st_mtime
-    except OSError as exc:
-        return EnvCheck(
-            name="系统时间",
-            ok=True,
-            detail=f"无法读取 {_NTDLL_PATH} 的时间戳（{exc}），跳过时间启发式检查。",
-            severity="ok",
-        )
-    drift_days = abs(time.time() - mtime) / 86400.0
-    if drift_days <= 365:
-        return EnvCheck(
-            name="系统时间",
-            ok=True,
-            detail=f"本机时间与系统文件 ntdll.dll 的时间戳相差 {drift_days:.0f} 天，"
-                   f"在合理范围内（阈值 365 天）。",
-            severity="ok",
-        )
     return EnvCheck(
-        name="系统时间",
-        ok=False,
-        detail=f"本机时间与 ntdll.dll 时间戳相差 {drift_days:.0f} 天（阈值 365 天）。"
-               f"该项为启发式判断：ntdll.dll 的修改时间应接近系统安装或最近更新的时间，"
-               f"差值过大通常意味着系统时间被改错。时间错误会导致证书校验失败、网页打不开。",
-        severity="warn",
-        fix_hint="在「设置 → 时间和语言」中开启自动同步时间，或手动校正日期与时间。",
+        name=t("env.time.name"),
+        ok=None,
+        detail=t("env.time.unverified"),
+        severity="unknown",
     )
 
-
 def run_env_checks() -> list[EnvCheck]:
-    """按"最可能出问题、最容易修"的顺序跑完 8 项环境自检。
+    """按既有顺序返回 7 项环境检查及 1 项未验证的时钟准确性说明。
 
-    每项都真实探测（执行命令 / 读文件 / 写探测文件），不做任何假设；
-    单项内部已把异常转成 EnvCheck，因此本函数不会因为环境残缺而抛异常。
+    前七项保留原有探测流程；时钟说明不执行系统读取或联网，也不臆测准确性。
     """
     checks = (
         _check_os,

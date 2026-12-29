@@ -3275,7 +3275,7 @@ class _EnvDialog(QDialog):
             det.setObjectName("Caption")
             h.addWidget(det, 1)
             lay.addWidget(row)
-            if not c.ok and c.fix_hint:
+            if c.ok is False and c.fix_hint:
                 hint = QLabel(f"    → {c.fix_hint}")
                 hint.setStyleSheet(f"color:{T.TEXT_FAINT};font-size:8.5pt;")
                 hint.setWordWrap(True)
