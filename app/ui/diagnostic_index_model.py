@@ -7,7 +7,7 @@ import unicodedata
 from core.i18n import t
 
 QUERY_LIMIT = 120
-INDEX_IDS = ("ncsi", "profiles", "wifi_guide", "wlan_history", "wlan_radio", "wlan_phy", "counters", "resume", "proxy_env", "wpad", "dns_suffix", "dns_policy", "dns_cache", "lan_route", "neighbor", "local_tcp", "local_udp", "remote_tcp", "bind_guide", "mtu", "wired", "rsc")
+INDEX_IDS = ("ncsi", "profiles", "wifi_guide", "wifi_saved", "wlan_history", "wlan_radio", "wlan_phy", "counters", "resume", "proxy_env", "wpad", "dns_suffix", "dns_policy", "dns_cache", "lan_route", "neighbor", "local_tcp", "local_udp", "remote_tcp", "bind_guide", "mtu", "wired", "rsc")
 
 
 @dataclass(frozen=True)
@@ -24,6 +24,7 @@ def index_entries() -> tuple[IndexEntry, ...]:
         IndexEntry("ncsi", t("diagnostic_index.ncsi.title"), t("diagnostic_index.ncsi.description"), ("ncsi", "offline", "internet", "未联网")),
         IndexEntry("profiles", t("diagnostic_index.profiles.title"), t("diagnostic_index.profiles.description"), ("profile", "nas", "sharing", "共享")),
         IndexEntry("wifi_guide", t("diagnostic_index.wifi_guide.title"), t("diagnostic_index.wifi_guide.description"), ("wifi", "wi-fi", "wlan", "无线")),
+        IndexEntry("wifi_saved", t("diagnostic_index.wifi_saved.title"), t("diagnostic_index.wifi_saved.description"), ("wifi", "wi-fi", "wlan", "saved", "known network", "reconnect", "forget", "已保存", "重连", "忘记网络")),
         IndexEntry("wlan_history", t("diagnostic_index.wlan_history.title"), t("diagnostic_index.wlan_history.description"), ("wifi", "wi-fi", "wlan", "disconnect", "掉线")),
         IndexEntry("wlan_radio", t("diagnostic_index.wlan_radio.title"), t("diagnostic_index.wlan_radio.description"), ("wifi", "wi-fi", "wlan", "radio", "无线")),
         IndexEntry("wlan_phy", t("diagnostic_index.wlan_phy.title"), t("diagnostic_index.wlan_phy.description"), ("wifi", "wi-fi", "wlan", "phy", "6ghz", "无线")),

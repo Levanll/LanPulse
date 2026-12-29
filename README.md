@@ -150,6 +150,8 @@ Wi-Fi 选项消失时，可在场景页主动读取 WLAN 自动配置服务、�
 
 若无线网卡仍显示但没有 Wi-Fi 网络，或 Wi-Fi 控件消失，可打开其旁边的“找不到 Wi-Fi 网络？手动指引”。分别查看无线开关说明、Windows Wi-Fi 与飞行模式（可能记忆过去的 Wi-Fi 偏好），方便时比较另一设备的预期网络列表，并核对频段支持文档；受管理环境咨询管理员，不绕过或据此修改设置。此独立静态指引不是检测，不读取无线电状态、不扫描、联网、执行命令、修改系统或保存数据；网卡可见、服务运行或开关状态不能证明网络可见或可达。
 
+若能看到以前用过的 Wi-Fi 却无法重连，可选择 **查看已保存的 Wi-Fi**。忘记个人网络前先确认已掌握所需的登录信息，受管理的网络先咨询 IT。忘记网络可能造成断网。另行明确点击按钮，仅请求 Windows 打开“管理已知网络”页面；若不可用，会提示手动设置路径。LanPulse 在此不读取或修改配置、不忘记或重连网络、不进行连通性检测。查找诊断的入口只定位该控件。参考 [Microsoft Windows 网络连接问题排查](https://support.microsoft.com/zh-cn/windows/experience/connectivity-networking/fix-wi-fi-connection-issues-in-windows)。
+
 若能上网却找不到 NAS、打印机或共享文件夹，可在场景页主动读取 Windows 报告的本地网络配置文件类别。仅显示接口序号及公用、专用、域已验证或未知类别，保留多条记录并标明未显示或无法验证的数量；不扫描设备、不测试 SMB 或端口、不修改网络类别或安全设置。请先确认所需网络与设备权限；专用类别不是共享可用的证明，不受信任的网络不应为共享而降低防护。参考[微软 Windows 文件共享指南](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/file-sharing-over-a-network-in-windows)。
 
 若 Windows 显示未联网但浏览器或部分应用正常，可在场景页相邻的“NCSI 探测配置（只读）”直接点击读取，无需输入。仅独立显示本机三个固定 DWORD 配置项 EnableActiveProbing、NoActiveProbe、DisablePassivePolling 的确认 0/1 或缺失/其他/未确认/拒绝访问/不可用状态；不等于有效 GPO、默认值、策略优先级、实际 NCSI 探测、联网可达或故障原因。不能仅凭结果修改探测配置，受管理网络咨询管理员。实际 Windows 注册表读取兼容性未验证，不联网、DNS、改注册表或配置、自动修复，结果不写日志、设置、报告或导出。停止只丢弃结果；等待超时后工作者可能继续，主动再次读取可能显示忙。线程启动不确定时锁止本项读取至应用进程结束，清除不能解锁。参考[微软 NCSI 排查指南](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/troubleshoot-ncsi-guidance)。

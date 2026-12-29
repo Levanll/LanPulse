@@ -69,6 +69,7 @@ from app.ui.pages.wlan_phy_capability import WlanPhyPanel
 from app.ui.pages.ipv4_neighbor_cache import IPv4NeighborPanel
 from app.ui.pages.port_bind_guide import PortBindGuidePanel
 from app.ui.pages.wifi_manual_guide import WifiManualGuideButton
+from app.ui.pages.wifi_saved_networks import WifiSavedNetworksButton
 
 
 def _dispose_button_items(items, delete_item=_delete_layout_item, valid_item=_valid_layout_item) -> None:
@@ -762,6 +763,8 @@ class ScenarioPage(QWidget):
         history.body.addWidget(self.wifi_availability_result)
         self.wifi_manual_guide = _ScenarioWifiManualGuideButton(scroll)
         history.body.addWidget(self.wifi_manual_guide, 0, Qt.AlignmentFlag.AlignLeft)
+        self.wifi_saved_networks = WifiSavedNetworksButton()
+        history.body.addWidget(self.wifi_saved_networks, 0, Qt.AlignmentFlag.AlignLeft)
         self.net_device_codes_hint = QLabel("")
         self.net_device_codes_hint.setWordWrap(True)
         history.body.addWidget(self.net_device_codes_hint)
@@ -1447,6 +1450,7 @@ class ScenarioPage(QWidget):
             "ncsi": (self.ncsi_probe.hint, self.ncsi_probe.btn_read),
             "profiles": (self.network_profiles_hint, self.btn_network_profiles),
             "wifi_guide": (self.wifi_manual_guide, self.wifi_manual_guide),
+            "wifi_saved": (self.wifi_saved_networks, self.wifi_saved_networks),
             "wlan_history": (self.wlan_history_hint, self.btn_wlan_history),
             "wlan_radio": (self.wlan_radio.hint, self.wlan_radio.entry_input),
             "wlan_phy": (self.wlan_phy.hint, self.wlan_phy.entry_input),
@@ -3302,6 +3306,7 @@ class ScenarioPage(QWidget):
         self.btn_wifi_availability.setText(t("wifi_availability.button"))
         self._render_wifi_availability()
         self.wifi_manual_guide.retranslate()
+        self.wifi_saved_networks.retranslate()
         self.net_device_codes_hint.setText(t("net_device_codes.hint"))
         self.btn_net_device_codes.setText(t("net_device_codes.button"))
         self._render_net_device_codes()
