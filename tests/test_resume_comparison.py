@@ -362,11 +362,25 @@ def test_scaled_narrow_scenario_grid_and_resume_panel_fit(monkeypatch):
                     app.processEvents()
                     scroll=page._scenario_scroll
                     assert scroll.horizontalScrollBar().maximum()==0
-                    for control in (page.resume_hint,page.btn_resume_baseline,page.btn_resume_after,
-                                    page.btn_resume_stop,page.btn_resume_clear,page.btn_resume_details,page.resume_status):
+                    for control in (page.resume_hint,page.resume_history_hint,page.btn_resume_history,
+                                    page.btn_resume_baseline,page.btn_resume_after,page.btn_resume_stop,
+                                    page.btn_resume_clear,page.btn_resume_details,page.resume_status):
                         scroll.ensureWidgetVisible(control);app.processEvents()
                         assert control.mapTo(scroll.viewport(),QPoint(0,0)).x()>=0
                         assert control.mapTo(scroll.viewport(),QPoint(control.width()-1,0)).x()<scroll.viewport().width()
+                    assert page.resume_history_hint.height()>=page.resume_history_hint.heightForWidth(
+                        page.resume_history_hint.width())
+                    from PySide6.QtWidgets import QStyle,QStyleOptionButton
+                    button=page.btn_resume_history
+                    opt=QStyleOptionButton()
+                    button.initStyleOption(opt)
+                    assert opt.text==button.text() and button.rect().contains(
+                        button.style().subElementRect(QStyle.SubElement.SE_PushButtonContents,opt,button))
+                    content=button.style().subElementRect(QStyle.SubElement.SE_PushButtonContents,opt,button)
+                    required=button.fontMetrics().size(Qt.TextFlag.TextShowMnemonic.value,opt.text)
+                    assert content.width()>=required.width() and content.height()>=required.height()
+                    assert button.width()>=button.sizeHint().width()>=button.minimumSizeHint().width()
+                    assert button.height()>=button.sizeHint().height()>=button.minimumSizeHint().height()
                     _assert_resume_dialog(page,"\n".join(rc.display_lines(page._resume_before,page._resume_after)))
 
                     for card in page._cards:
@@ -385,3 +399,111 @@ def test_scaled_narrow_scenario_grid_and_resume_panel_fit(monkeypatch):
                     page.close();page.deleteLater();app.processEvents()
     finally:
         i18n.set_language(old)
+
+
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_resume_no_baseline_history_navigation_is_not_a_read(language, monkeypatch):
+    import socket
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QSignalSpy,QTest
+    from PySide6.QtWidgets import QApplication
+    from app.ui import main_window as mw
+    from app.ui.pages.scenario import ScenarioPage
+    from app.ui.theme import QSS
+
+    guards=[]
+    for owner,name in ((mw,"read_wlan_history"),(pw,"run_ps_json"),(pw,"run_cmd"),
+                       (pw,"collect_adapters"),(socket,"socket"),(socket,"getaddrinfo")):
+        guard=Mock(side_effect=AssertionError("unexpected provider or query"))
+        monkeypatch.setattr(owner,name,guard)
+        guards.append(guard)
+    app=QApplication.instance() or QApplication(["resume-history-jump","-platform","offscreen"])
+    i18n.register_all({"en":i18n_en.CATALOG,"zh":i18n_zh.CATALOG})
+    previous=i18n.get_language()
+    page=None
+    try:
+        i18n.set_language(language)
+        sentinel=object()
+        page=ScenarioPage(SimpleNamespace(report=sentinel))
+        page.setStyleSheet(QSS)
+        page.resize(813,700);page.show();app.processEvents()
+        scroll=page._scenario_scroll
+        assert page.width()==813 and page.height()==700
+        source=page.btn_resume_history
+        target=page.btn_wlan_history
+        spies=[QSignalSpy(getattr(page,name)) for name in (
+            "resume_requested","resume_stop_requested","wlan_history_requested",
+            "scenario_chosen","diagnostics_requested","dhcp_history_requested","net_device_codes_requested")]
+        assert page._resume_before is None and page._resume_after is None
+        assert not page.btn_resume_after.isEnabled()
+        assert page.resume_history_hint.isVisible() and source.isVisible()
+        assert source.focusPolicy()==Qt.FocusPolicy.StrongFocus and not source.autoDefault()
+        assert page.resume_history_hint.text()==i18n.t("resume.history_hint")
+        assert source.text()==source.accessibleName()==i18n.t("resume.history_jump")
+        assert source.accessibleDescription()==i18n.t("resume.history_jump_description")
+
+        def state():
+            return (page._resume_before,page._resume_after,page._resume_owner,page._resume_state,
+                    page._wlan_history,page._wlan_history_loading,page.wlan_history_result.text(),
+                    page.resume_status.text(),page.state.report)
+
+        def jump(method, enabled=True):
+            expected=state()
+            scroll.ensureWidgetVisible(source);source.setFocus();app.processEvents()
+            assert source.hasFocus()
+            if method=="keyboard":
+                QTest.keyClick(source,Qt.Key.Key_Space)
+            else:
+                QTest.mouseClick(source,Qt.MouseButton.LeftButton)
+            app.processEvents()
+            assert state()==expected and page.state.report is sentinel
+            assert target.isEnabled()==enabled
+            assert (target if enabled else source).hasFocus()
+            for widget in (page.wlan_history_hint,target):
+                start=widget.mapTo(scroll.viewport(),widget.rect().topLeft())
+                end=widget.mapTo(scroll.viewport(),widget.rect().bottomRight())
+                assert start.y()>=0 and end.y()<scroll.viewport().height()
+            assert scroll.horizontalScrollBar().maximum()==0
+            assert all(spy.count()==0 for spy in spies)
+
+        # The very first route is usable without a baseline or a prior log read.
+        jump("keyboard")
+        assert page._wlan_history is None and not page._wlan_history_loading
+        # Synthetic existing records and completed captures must survive navigation.
+        page.finish_wlan_history({"state":"ok","limited":False,"buckets":[
+            {"connected":3,"failed":1,"disconnected":2},
+            {"connected":0,"failed":1,"disconnected":0},
+            {"connected":1,"failed":0,"disconnected":0},
+            {"connected":0,"failed":0,"disconnected":0}]})
+        owner=object();assert page.begin_resume("baseline",owner)
+        page.finish_resume(owner,before())
+        owner=object();assert page.begin_resume("after",owner)
+        page.finish_resume(owner,after())
+        app.processEvents()
+        assert page._wlan_history is not None and page.wlan_history_result.text()
+        assert page._resume_before==before() and page._resume_after==after()
+        jump("mouse")
+        jump("keyboard")
+
+        # Language changes rerender existing state without reading anything.
+        original=(page._resume_before,page._resume_after,page._wlan_history)
+        i18n.set_language("zh" if language=="en" else "en")
+        page.retranslate();app.processEvents()
+        assert (page._resume_before,page._resume_after,page._wlan_history)==original
+        assert source.text()==source.accessibleName()==i18n.t("resume.history_jump")
+        assert source.accessibleDescription()==i18n.t("resume.history_jump_description")
+        jump("keyboard")
+
+        # If an already-started read disables its existing target, stop at the
+        # same navigation-only behavior; do not restart or clear the active read.
+        page.begin_wlan_history();app.processEvents()
+        assert page._wlan_history_loading and not target.isEnabled()
+        jump("keyboard",enabled=False)
+        assert all(spy.count()==0 for spy in spies)
+        for guard in guards:
+            guard.assert_not_called()
+    finally:
+        if page is not None:
+            page.close();page.deleteLater()
+        i18n.set_language(previous)
+        app.processEvents()
