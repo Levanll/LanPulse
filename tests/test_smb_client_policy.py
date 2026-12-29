@@ -339,15 +339,70 @@ def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,mo
         def assert_hint_reachable(lang):
             _assert_manual_guest_hint(page,lang)
             hint=page.smb_policy_hint
-            # Drain deferred size/layout updates before checking the actual
-            # viewport. The measured minimum must equal the wrapped height.
+            def geometry():
+                # Read-only, bounded diagnostics: no text, provider values or
+                # extra event-loop turns. Capture focus and scroll movement
+                # separately from the existing visibility oracle.
+                try:
+                    inner=scroll.widget()
+                    viewport=scroll.viewport()
+                    vbar=scroll.verticalScrollBar()
+                    hbar=scroll.horizontalScrollBar()
+                    focus=app.focusWidget()
+                    roles=(("hint",hint),("read",page.btn_smb_policy),
+                           ("stop",page.btn_smb_stop),("details",page.btn_smb_details),
+                           ("clear",page.btn_smb_clear),("status",page.smb_policy_status))
+                    position=hint.mapTo(viewport,QPoint(0,0))
+                    anchor=hint.mapTo(inner,QPoint(0,0))
+                    panel=page._smb_panel
+                    panel_anchor=panel.mapTo(inner,QPoint(0,0))
+                    bottom=hint.mapTo(viewport,QPoint(hint.width()-1,hint.height()-1))
+                    return {
+                        "viewport":(viewport.width(),viewport.height()),
+                        "inner":(inner.width(),inner.height(),inner.minimumWidth(),inner.minimumHeight()),
+                        "hint":(hint.width(),hint.height(),hint.minimumWidth(),hint.minimumHeight()),
+                        "position":(position.x(),position.y()),
+                        "bottom":(bottom.x(),bottom.y()),
+                        "anchor":(anchor.x(),anchor.y()),
+                        "panel":(panel_anchor.x(),panel_anchor.y(),panel.width(),panel.height(),
+                                 panel.minimumWidth(),panel.minimumHeight(),panel.maximumWidth()),
+                        "vertical":(vbar.minimum(),vbar.maximum(),vbar.value(),vbar.pageStep()),
+                        "horizontal":(hbar.minimum(),hbar.maximum(),hbar.value(),hbar.pageStep()),
+                        "focus":next((name for name,widget in roles if focus is widget),
+                                     "none" if focus is None else "other"),
+                    }
+                except Exception:
+                    return "unavailable"
+
+            # Preserve the existing wait, single ensure call and event order.
+            # Do not retry or move the scrollbar after a failure.
+            before_wait=geometry()
             QTest.qWait(30);app.processEvents()
-            scroll.ensureWidgetVisible(hint);app.processEvents()
-            assert hint.minimumHeight()==hint.heightForWidth(hint.width())
+            before_ensure=geometry()
+            scroll.ensureWidgetVisible(hint)
+            after_ensure=geometry()
+            app.processEvents()
+            after_events=geometry()
+            def failure_geometry():
+                try:
+                    actual_hfw=hint.heightForWidth(hint.width())
+                except Exception:
+                    actual_hfw="unavailable"
+                # Only after an original predicate fails, measure natural HFW
+                # with the pre-existing independent QLabel witness. A failed
+                # witness cannot replace the original visibility failure.
+                try:
+                    natural_hfw=_natural_smb_hint_height(hint)
+                except Exception:
+                    natural_hfw="unavailable"
+                return (lang,before_wait,before_ensure,after_ensure,after_events,
+                        actual_hfw,natural_hfw)
+
+            assert hint.minimumHeight()==hint.heightForWidth(hint.width()), failure_geometry()
             top=hint.mapTo(scroll.viewport(),QPoint(0,0))
             bottom=hint.mapTo(scroll.viewport(),QPoint(hint.width()-1,hint.height()-1))
-            assert scroll.viewport().rect().contains(top)
-            assert scroll.viewport().rect().contains(bottom)
+            assert scroll.viewport().rect().contains(top), failure_geometry()
+            assert scroll.viewport().rect().contains(bottom), failure_geometry()
             assert hint.heightForWidth(hint.width())>0
             assert hint.height()>=hint.heightForWidth(hint.width())
             # Own HFW can reflect a stale minimum; independently require natural fit.
