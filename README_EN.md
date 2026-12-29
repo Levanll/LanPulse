@@ -45,8 +45,8 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.78-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.78-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| `LanPulse-1.7.79-Setup.exe` | You want a normal install with a Start-menu shortcut |
+| `LanPulse-1.7.79-win64-portable.zip` | You want the portable build — unzip and run without installing |
 
 Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
@@ -55,6 +55,8 @@ Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` fr
 ### 2. Results, immediately
 
 It starts scanning on launch. A few seconds later you get the health score and the problem list. **Scanning needs no admin rights** — only repair actions do.
+
+In diagnostic details, **Skipped and failed** groups those existing result statuses without changing the report, score or repair suggestions. A skip may be intentional; neither status proves network health or a fault.
 
 ### 3. When something needs fixing
 
