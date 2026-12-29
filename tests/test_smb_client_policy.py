@@ -306,7 +306,7 @@ def _natural_smb_hint_height(hint):
 
 def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,monkeypatch):
     import socket
-    from PySide6.QtCore import QPoint
+    from PySide6.QtCore import QPoint,QTimer
     from PySide6.QtGui import QFont
     from PySide6.QtTest import QSignalSpy,QTest
     from PySide6.QtWidgets import QApplication,QMessageBox
@@ -370,43 +370,79 @@ def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,mo
                         "horizontal":(hbar.minimum(),hbar.maximum(),hbar.value(),hbar.pageStep()),
                         "focus":next((name for name,widget in roles if focus is widget),
                                      "none" if focus is None else "other"),
+                        "pending_zero_timers":sum(
+                            timer.isActive() and timer.isSingleShot() and timer.interval()==0
+                            for timer in inner.findChildren(QTimer)),
                     }
                 except Exception:
                     return "unavailable"
 
-            # Preserve the existing wait, single ensure call and event order.
-            # Do not retry or move the scrollbar after a failure.
+            # The scenario page's wrapped labels schedule 0-ms height
+            # fits on retranslation/resize. A fixed wait does not guarantee
+            # that the scroll target or viewport has completed layout.
+            # Observe bounded, timer-free geometry stability before exactly
+            # one explicit scroll; never use visibility as the wait criterion.
             before_wait=geometry()
-            QTest.qWait(30);app.processEvents()
-            before_ensure=geometry()
-            scroll.ensureWidgetVisible(hint)
-            after_ensure=geometry()
-            app.processEvents()
-            after_events=geometry()
-            def failure_geometry():
+            before_ensure=after_ensure=after_events="not_reached"
+            previous=last_change="not_reached"
+            stable=rounds=0
+
+            def failure_geometry(check):
                 try:
                     actual_hfw=hint.heightForWidth(hint.width())
                 except Exception:
                     actual_hfw="unavailable"
-                # Only after an original predicate fails, measure natural HFW
-                # with the pre-existing independent QLabel witness. A failed
-                # witness cannot replace the original visibility failure.
+                # Keep the existing independent natural-HFW witness, and
+                # never allow a diagnostic exception to replace the failure.
                 try:
                     natural_hfw=_natural_smb_hint_height(hint)
                 except Exception:
                     natural_hfw="unavailable"
-                return (lang,before_wait,before_ensure,after_ensure,after_events,
-                        actual_hfw,natural_hfw)
+                payload={
+                    "check":check,"lang":lang,"rounds":rounds,"stable_transitions":stable,
+                    "before_wait":before_wait,"last_change":last_change,
+                    "before_ensure":before_ensure,"after_ensure":after_ensure,
+                    "after_events":after_events,"actual_hfw":actual_hfw,"natural_hfw":natural_hfw,
+                }
+                try:
+                    # Captured stdout keeps a complete compact receipt even
+                    # when pytest truncates the assertion's object repr.
+                    print("SMB_LAYOUT_V3 "+json.dumps(payload,separators=(",",":")),flush=True)
+                except Exception:
+                    return "SMB_LAYOUT_V3 unavailable"
+                return "SMB_LAYOUT_V3 "+check
 
-            assert hint.minimumHeight()==hint.heightForWidth(hint.width()), failure_geometry()
+            QTest.qWait(30);app.processEvents()
+            for rounds in range(1,41):
+                QTest.qWait(5);app.processEvents()
+                current=geometry()
+                before_ensure=current
+                if current!=previous:
+                    last_change=previous
+                if (isinstance(current,dict) and current["pending_zero_timers"]==0
+                        and current==previous):
+                    stable+=1
+                else:
+                    stable=0
+                previous=current
+                if stable>=3:
+                    break
+            # A never-settling layout is itself a test failure, not a skip.
+            assert stable>=3, failure_geometry("pre_scroll_stability")
+            scroll.ensureWidgetVisible(hint)
+            after_ensure=geometry()
+            app.processEvents()
+            after_events=geometry()
+
+            assert hint.minimumHeight()==hint.heightForWidth(hint.width()), failure_geometry("owned_height")
             top=hint.mapTo(scroll.viewport(),QPoint(0,0))
             bottom=hint.mapTo(scroll.viewport(),QPoint(hint.width()-1,hint.height()-1))
-            assert scroll.viewport().rect().contains(top), failure_geometry()
-            assert scroll.viewport().rect().contains(bottom), failure_geometry()
-            assert hint.heightForWidth(hint.width())>0
-            assert hint.height()>=hint.heightForWidth(hint.width())
+            assert scroll.viewport().rect().contains(top), failure_geometry("top_visible")
+            assert scroll.viewport().rect().contains(bottom), failure_geometry("bottom_visible")
+            assert hint.heightForWidth(hint.width())>0, failure_geometry("positive_height")
+            assert hint.height()>=hint.heightForWidth(hint.width()), failure_geometry("height_fit")
             # Own HFW can reflect a stale minimum; independently require natural fit.
-            assert hint.minimumHeight()==_natural_smb_hint_height(hint)>0
+            assert hint.minimumHeight()==_natural_smb_hint_height(hint)>0, failure_geometry("natural_fit")
         for lang in ("zh","en"):
             i18n.set_language(lang);page.retranslate();app.processEvents()
             assert_hint_reachable(lang)
