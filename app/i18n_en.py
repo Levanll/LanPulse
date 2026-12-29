@@ -1550,6 +1550,14 @@ CATALOG: dict[str, str] = {
     "preview.adapter_renew.after": "Requests an address from the DHCP server again; the resulting "
                                    "IP may differ from the current one",
     "preview.adapter_renew.note": "Release and renew use the prepared adapter alias only after fresh identity and mode checks. If the second check fails, renew is not sent; the connection may remain unavailable. These checks are not atomic. The backup records the original address and gateway but cannot automatically restore a DHCP lease. Verification is limited to address state and reported mode, not Internet reachability.",
+    "repair.dhcp.output_omitted": "Raw command output is not included in this receipt.",
+    "repair.dhcp.command_timeout": "The command wait timed out; its effect was not established.",
+    "repair.dhcp.command_launch_failed": "The command runner reported that the command could not be executed; no successful return was recorded.",
+    "repair.dhcp.release_status_unconfirmed": "Release status could not be obtained. Renew was not sent; connectivity may remain unavailable. Check locally or consult IT before taking further action. No automatic retry or compensation.",
+    "repair.dhcp.renew_status_unconfirmed": "Renew status could not be obtained. The address state and connectivity were not confirmed; connectivity may remain unavailable.",
+    "repair.dhcp.failure_next": "Check the expected local connection and, if needed, use Read DHCP Client in Scenarios to review local service state. Consult IT or the router administrator before changing settings. A failed command or service observation alone does not identify the cause; no automatic retry or compensation.",
+    "repair.dhcp.readback_target_unconfirmed": "Could not uniquely confirm the original adapter by GUID {guid} in the current readback (planned alias: {alias}).",
+    "repair.dhcp.verify_read_unconfirmed": "Could not obtain current adapter data; address-layer verification remains unconfirmed. This does not establish an outage.",
     "repair.dhcp.target_unconfirmed": "The planned adapter or its explicitly enabled IPv4 DHCP mode could not be uniquely confirmed. DHCP renewal was not started; check the current adapter and plan again.",
     "repair.dhcp.no_change": "The current plan's DHCP target could not be confirmed. No backup was created and no repair was run.",
     "repair.dhcp.post_release_stop": "Release was attempted, but the original adapter or its enabled IPv4 DHCP mode could not be uniquely confirmed afterward. Renew was not sent; the connection may remain unavailable. Check locally or contact IT before taking further action. No automatic retry or compensation.",
@@ -1559,11 +1567,11 @@ CATALOG: dict[str, str] = {
     "detail.ipconfig_rc": "ipconfig /{command} \"{alias}\" -> exit code {rc}",
     "detail.release_warn": "Warning: release returned {rc}; continuing with renew (some adapters "
                            "cannot release a lease)",
-    "msg.renew_failed": "Failed to reacquire an IP address; the network may still be unusable",
+    "msg.renew_failed": "The renew command did not report success; the network may still be unusable",
     "err.renew_failed": "ipconfig /renew returned {rc}: {out}\n"
                         "Previous address {ip}; check the cable / Wi-Fi connection and the router's "
                         "DHCP service",
-    "msg.renew_adapter_missing": "Cannot locate the adapter after reacquiring an address",
+    "msg.renew_adapter_missing": "The renew command returned, but the original adapter could not be uniquely confirmed",
     "err.renew_adapter_missing": "No adapter found by GUID {guid} or alias {alias}",
     "msg.renew_no_ip": "Renewal command completed, but no IPv4 address was observed on the selected adapter.",
     "err.renew_no_ip": "No IPv4 address observed after renewal; check the router's DHCP settings and connection.",
