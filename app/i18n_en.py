@@ -901,8 +901,7 @@ CATALOG: dict[str, str] = {
                                         "has power",
     "check.adapter.advice.physical_disabled": "Check whether the physical adapter is disabled or "
                                               "a virtual adapter took over the route",
-    "check.adapter.advice.apipa": "Use “Reacquire IP address” under One-click Fix, or confirm "
-                                  "DHCP is enabled on the router",
+    "check.adapter.advice.apipa": "For a home network that expects DHCP, confirm DHCP is enabled on the router; use “Reacquire IP address” under One-click Fix if needed. On managed networks, ask IT before changes or repeated renewals. If 802.1X is required, IT can review authentication and the relevant Wired-AutoConfig or WLAN-AutoConfig Operational log. Do not change authentication policy or certificates yourself. Missing or link-local IPv4 alone does not establish the cause.",
     "check.adapter.note.adapter_count": "{up} connected / {virtual} virtual",
     "check.adapter.detail.line": "• {name} | {status} | {ip}{virtual}",
     "check.adapter.detail.virtual": " | virtual",
@@ -932,10 +931,8 @@ CATALOG: dict[str, str] = {
                            "same subnet",
     "check.ip.advice.connect": "Plug in the cable or turn on Wi-Fi, and confirm the router has "
                                "power",
-    "check.ip.advice.regain": "Click “Reacquire IP address”, or confirm DHCP is enabled on the "
-                              "router",
-    "check.ip.advice.apipa": "First confirm DHCP is enabled on the router; if it still fails, "
-                             "reset the lease with “Reacquire IP address”",
+    "check.ip.advice.regain": "For a home network that expects DHCP, confirm DHCP is enabled on the router; use “Reacquire IP address” if needed. On managed networks, ask IT before changes or repeated renewals. If 802.1X is required, IT can review authentication and the relevant Wired-AutoConfig or WLAN-AutoConfig Operational log. Do not change authentication policy or certificates yourself. Missing or link-local IPv4 alone does not establish the cause.",
+    "check.ip.advice.apipa": "For a home network that expects DHCP, first confirm DHCP is enabled on the router; if needed reset the lease with “Reacquire IP address”. On managed networks, ask IT before changes or repeated renewals. If 802.1X is required, IT can review authentication and the relevant Wired-AutoConfig or WLAN-AutoConfig Operational log. Do not change authentication policy or certificates yourself. Missing or link-local IPv4 alone does not establish the cause.",
     "check.ip.advice.invalid_prefix": "Set the adapter to obtain an IP automatically, or re-enter "
                                       "it to match the router subnet",
     "check.ip.advice.gw_diff": "Check whether the subnet mask is wrong; home networks should use "
@@ -2741,7 +2738,7 @@ CATALOG: dict[str, str] = {
     'scenario.full.desc': 'Run all 14 checks (about 10-15 seconds)',
     "rootcause.dhcp_failed.title": "The adapter has an IPv4 link-local address",
     "rootcause.dhcp_failed.impact": "A 169.254 address only works on the local link. It does not establish reachability through other addresses or IPv6.",
-    "rootcause.dhcp_failed.advice": "Check this adapter’s IPv4 configuration. If it is managed by an organization or VPN, review its requirements first.",
+    "rootcause.dhcp_failed.advice": "Check this adapter’s expected IPv4 configuration. For a home network that expects DHCP, check DHCP on the router. If it is managed by an organization or VPN, review its requirements with IT first. On managed networks, ask IT before changes or repeated renewals. If 802.1X is required, IT can review authentication and the relevant Wired-AutoConfig or WLAN-AutoConfig Operational log. Do not change authentication policy or certificates yourself. Missing or link-local IPv4 alone does not establish the cause.",
     'rootcause.hosts_hijack.title': 'Suspicious entries in the HOSTS file',
     'rootcause.hosts_hijack.impact': "HOSTS mappings may override normal name resolution; their intent and effect are not established by this snapshot.",
     'rootcause.hosts_hijack.advice': "Open the HOSTS page to reload and review the mappings before confirming unwanted entries. If unexpected, consider a security scan.",
