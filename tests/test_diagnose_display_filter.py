@@ -477,3 +477,92 @@ def test_actual_combined_skipped_failed_filter_note_and_stale_owner(surface):
         assert all(report.results[i] is r for i, r in enumerate(results))
         launch.assert_not_called()
         warning.assert_not_called()
+
+
+def test_actual_missing_or_link_local_ipv4_guidance_retains_renew_scope(surface):
+    """Only the advice changes; the synthetic report and actual Qt path remain scoped."""
+    from types import SimpleNamespace
+
+    from core.checks.adapter_check import AdapterCheck
+    from core.checks.ip_check import IpConfigCheck
+    from core.rootcause import analyze, suggested_repair_actions
+
+    app, state, host, _, page, launch, warning = surface
+    host.resize(1080, 700)
+    app.processEvents()
+    keys = ("check.adapter.advice.apipa", "check.ip.advice.regain",
+            "check.ip.advice.apipa", "rootcause.dhcp_failed.advice")
+
+    for lang in ("zh", "en"):
+        i18n.set_language(lang)
+        catalog = {key: i18n.t(key) for key in keys}
+        for key, text in catalog.items():
+            for term in ("802.1X", "Wired-AutoConfig", "WLAN-AutoConfig", "Operational", "DHCP", "IT"):
+                assert term in text
+            if lang == "zh":
+                assert "家庭网络" in text and "路由器" in text
+                assert "受管理网络在修改或重复续租前应先咨询 IT" in text
+                assert "不要自行修改认证策略或证书" in text
+                assert "不能确定故障原因" in text
+                assert ("重新获取 IP 地址" in text) == (key != keys[3])
+            else:
+                assert "home network that expects DHCP" in text and "router" in text
+                assert "On managed networks, ask IT before changes or repeated renewals" in text
+                assert "Do not change authentication policy or certificates yourself" in text
+                assert "does not establish the cause" in text
+                assert ("Reacquire IP address" in text) == (key != keys[3])
+
+        observed_overflow = False
+        # Synthetic exact current adapter identity only; no provider, service or
+        # authentication observation. The eligible missing-IP case explicitly
+        # supplies the existing origin flag to exercise that bounded branch.
+        for eligible in (True, False):
+            for address in ("169.254.3.4", ""):
+                adapter = pw.AdapterInfo(
+                    name="Synthetic Ethernet", status="Up", if_index=17,
+                    interface_guid="{00000000-0000-0000-0000-000000000001}",
+                    ipv4=[address] if address else [], prefix_len=16 if address else 0,
+                    dhcp=True, ipv4_dhcp_enabled=eligible, dhcp_renew_identity_valid=True)
+                ctx = SimpleNamespace(adapters=[adapter], primary=adapter)
+                ip = IpConfigCheck().run(ctx)
+                expected = ["adapter.renew_dhcp"] if eligible else []
+                assert ip.severity is Severity.CRITICAL and ip.action_ids == expected
+                ip_key = (keys[2] if address else keys[1]) if eligible else keys[3]
+                assert ip.advice == [catalog[ip_key]]
+                results = [ip]
+                if address:
+                    link = AdapterCheck().run(ctx)
+                    assert link.severity is Severity.CRITICAL and link.action_ids == expected
+                    assert link.advice == [catalog[keys[0] if eligible else keys[3]]]
+                    results.append(link)
+                    cause, = analyze(results).root_causes
+                    assert cause.rule_id == ("dhcp_failed" if eligible else "ipv4_link_local")
+                    assert cause.title_key == "rootcause.dhcp_failed.title"
+                    assert cause.advice_key == (keys[2] if eligible else keys[3])
+                    assert cause.action_ids == expected
+                report = DiagnosticReport(host="synthetic-host", results=results)
+                assert report.score == (10 if address else 55)
+                assert suggested_repair_actions(report) == expected
+                before = report.to_dict()
+                _publish(state, report)
+                page.retranslate()
+                app.processEvents()
+                _set_filter(page, "all")
+                for row, result in enumerate(results):
+                    _click_row(page, row)
+                    app.processEvents()
+                    assert page._detail_result is result
+                    assert result.advice[0] in page.detail_view.toPlainText()
+                    assert not page.btn_proxy_settings.isVisible()
+                    assert page.detail_view.isVisible() and page.detail_view.height() > 0
+                    bar = page.detail_view.verticalScrollBar()
+                    if bar.maximum() > 0:
+                        observed_overflow = True
+                        bar.setValue(bar.maximum())
+                        app.processEvents()
+                        assert bar.value() == bar.maximum()
+                        bar.setValue(bar.minimum())
+                assert report.to_dict() == before
+        assert observed_overflow
+    launch.assert_not_called()
+    warning.assert_not_called()
