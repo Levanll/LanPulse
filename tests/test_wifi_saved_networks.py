@@ -210,3 +210,132 @@ def test_bilingual_sanitized_failure_and_no_auto_retry(surface, monkeypatch):
     warning.assert_called_with(button, i18n.t("err.open_failed"), i18n.t("wifi_saved.unavailable"))
     forbidden.assert_not_called()
     assert page.state.report is report
+
+
+
+def test_actual_bilingual_narrow_dialog_large_text_and_initial_close_focus(surface):
+    """No settings launch from focus, scrolling, Tab traversal, or closing."""
+    from PySide6.QtCore import QSize
+    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtWidgets import QLabel
+
+    app, page, button, report, launch, warning, forbidden = surface
+
+    def settle():
+        for _ in range(6):
+            app.processEvents()
+            QTest.qWait(8)
+
+    def natural_height(label):
+        # Independent fresh QLabel avoids reusing _GuideText's owned minimum.
+        ref = QLabel(label.parentWidget())
+        try:
+            ref.setObjectName(label.objectName())
+            ref.setStyleSheet(label.styleSheet())
+            ref.setFont(label.font())
+            ref.setTextFormat(label.textFormat())
+            ref.setWordWrap(label.wordWrap())
+            ref.setAlignment(label.alignment())
+            ref.setMargin(label.margin())
+            ref.setIndent(label.indent())
+            ref.setFrameStyle(label.frameStyle())
+            ref.setContentsMargins(label.contentsMargins())
+            ref.setSizePolicy(label.sizePolicy())
+            ref.setText(label.text())
+            ref.ensurePolished()
+            assert ref.minimumHeight() == 0
+            assert ref.font() == label.font()
+            return ref.heightForWidth(label.width())
+        finally:
+            ref.deleteLater()
+
+    for lang in ("en", "zh"):
+        i18n.set_language(lang)
+        page.retranslate()
+        app.processEvents()
+
+        def close_initially(dialog):
+            # Observe the default real keyboard focus before manipulating it.
+            for _ in range(30):
+                app.processEvents()
+                if dialog.focusWidget() is dialog.close_button and dialog.close_button.hasFocus():
+                    break
+                QTest.qWait(10)
+            assert dialog.focusWidget() is dialog.close_button and dialog.close_button.hasFocus()
+            launch.assert_not_called()
+            QTest.keyClick(dialog.close_button, Qt.Key.Key_Space)
+            assert not dialog.isVisible()
+
+        _open(surface, close_initially, keyboard=True)
+
+        def geometry_and_navigation(dialog):
+            controls = (*dialog.labels, dialog.open_button, dialog.close_button)
+            styles = tuple(control.styleSheet() for control in controls)
+            normal_heights = tuple(QFontMetrics(control.font()).height() for control in controls)
+
+            def profile(width, height, enlarged):
+                for control, style, normal in zip(controls, styles, normal_heights):
+                    control.setStyleSheet(style + (f"\nfont-size:{max(16, (normal * 5 + 3) // 4)}px;"
+                                                   if enlarged else ""))
+                dialog.resize(width, height)
+                settle()
+                assert dialog.size() == QSize(width, height), (lang, enlarged, dialog.size())
+                heights = tuple(QFontMetrics(control.font()).height() for control in controls)
+                assert (all(now > before for now, before in zip(heights, normal_heights))
+                        if enlarged else heights == normal_heights)
+                scroll = dialog.scroll
+                viewport = scroll.viewport()
+                assert scroll.horizontalScrollBar().maximum() == 0
+                last = None
+                for label in dialog.labels:
+                    # Timer-driven _GuideText HFW adjustment must be stable and
+                    # match a clean QLabel, not its own possibly stale minimum.
+                    settle()
+                    actual, expected = label.height(), natural_height(label)
+                    assert label.width() > 0 and actual >= expected == label.minimumHeight() > 0
+                    assert last is None or last.geometry().bottom() < label.geometry().top()
+                    last = label
+                    if label.height() <= viewport.height():
+                        scroll.ensureWidgetVisible(label, 0, 0)
+                        settle()
+                        assert viewport.rect().contains(label.mapTo(viewport, label.rect().topLeft()))
+                        assert viewport.rect().contains(label.mapTo(viewport, label.rect().bottomRight()))
+                    else:
+                        for local in (label.rect().topLeft(), label.rect().bottomRight()):
+                            point = label.mapTo(scroll.widget(), local)
+                            scroll.ensureVisible(point.x(), point.y(), 1, 1)
+                            settle()
+                            assert viewport.rect().contains(label.mapTo(viewport, local))
+                    assert label.wordWrap()
+                    assert label.textFormat() == Qt.TextFormat.PlainText
+                for control in (dialog.open_button, dialog.close_button):
+                    assert dialog.rect().contains(control.geometry())
+                    assert control.width() >= max(control.sizeHint().width(),
+                                                  QFontMetrics(control.font()).horizontalAdvance(control.text()))
+                assert dialog.scroll.geometry().bottom() < dialog.open_button.geometry().top()
+                assert dialog.open_button.geometry().bottom() < dialog.close_button.geometry().top()
+                launch.assert_not_called()
+
+            profile(520, 365, False)
+            profile(380, 310, True)
+            profile(520, 365, False)
+            # Traverse actual keyboard focus; never use setFocus to synthesize
+            # reaching Open, and never launch while simply tabbing.
+            for _ in range(12):
+                if dialog.open_button.hasFocus():
+                    break
+                focus = app.focusWidget()
+                assert focus is not None and (focus is dialog or dialog.isAncestorOf(focus))
+                QTest.keyClick(focus, Qt.Key.Key_Tab)
+                settle()
+                launch.assert_not_called()
+            assert dialog.open_button.hasFocus()
+            # Cancel with Escape after focus traverses the Open button.
+            QTest.keyClick(dialog.open_button, Qt.Key.Key_Escape)
+            assert not dialog.isVisible()
+
+        _open(surface, geometry_and_navigation, keyboard=True)
+        launch.assert_not_called()
+    warning.assert_not_called()
+    forbidden.assert_not_called()
+    assert page.state.report is report
