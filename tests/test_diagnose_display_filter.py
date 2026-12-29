@@ -40,7 +40,8 @@ def _results():
             _result(8, Severity.WARN, check_id="proxy")]
 
 
-_EXPECTED = {"all": list(range(9)), "attention": [2, 3, 8], "ok": [0], "info": [1],
+_EXPECTED = {"all": list(range(9)), "attention": [2, 3, 8], "incomplete": [4, 5, 6, 7],
+             "ok": [0], "info": [1],
              "warn": [2, 8], "critical": [3], "skip": [4], "failed": [5, 6, 7]}
 _CHIPS = {"ok": 1, "info": 1, "warn": 2, "critical": 1, "skip": 1, "failed": 3}
 
@@ -122,7 +123,11 @@ def _check_rows(page, report, key, expected):
         count += "\n" + i18n.t("diagnose.filter.empty_report")
     elif not expected:
         count += "\n" + i18n.t("diagnose.filter.no_match")
-    assert page.filter_count.text() == count
+    if report.results and key == "incomplete":
+        count += "\n" + i18n.t("diagnose.filter.incomplete_note")
+    assert page.filter_count.text() == count and page.filter_count.accessibleName() == count
+    accessible = QAccessible.queryAccessibleInterface(page.filter_count)
+    assert accessible.text(QAccessible.Text.Name) == count
 
 
 def _check_chips(page):
@@ -221,7 +226,7 @@ def test_actual_bilingual_filter_keyboard_pointer_geometry_and_full_report(surfa
         assert accessible.text(QAccessible.Text.Name) == i18n.t("diagnose.filter.label")
         assert [page.filter_combo.itemData(i) for i in range(page.filter_combo.count())] == list(dp._FILTER_KEYS)
         for i, key in enumerate(dp._FILTER_KEYS):
-            expected = i18n.t(f"diagnose.filter.{key}" if key in ("all", "attention") else f"sev.{key}")
+            expected = i18n.t(f"diagnose.filter.{key}" if key in ("all", "attention", "incomplete") else f"sev.{key}")
             assert page.filter_combo.itemText(i) == expected
         _check_geometry(host, page)
         normal = page.filter_combo.font().pointSizeF()
@@ -387,3 +392,88 @@ def test_actual_empty_historical_and_stale_filter_never_launch_hidden_proxy(surf
         assert report.to_dict() == snapshot
         warning.assert_not_called()
         launch.reset_mock()
+
+
+def test_actual_combined_skipped_failed_filter_note_and_stale_owner(surface):
+    app, state, host, before, page, launch, warning = surface
+    for lang in ("zh", "en"):
+        i18n.set_language(lang)
+        host.setStyleSheet(QSS + "\nQLabel#DiagnosisFilterLabel, QLabel#DiagnosisFilterCount, "
+                           "QComboBox#DiagnosisFilter { font-size: 14pt; }")
+        host.resize(1080, 700)
+        results = [_result(0, Severity.SKIP), _result(1, Severity.SKIP, "Synthetic execution error"),
+                   _result(2, Severity.WARN, check_id="proxy"),
+                   _result(3, Severity.WARN, "Synthetic execution error", check_id="proxy"),
+                   _result(4, Severity.OK)]
+        report = DiagnosticReport(host="synthetic-host", results=results)
+        snapshot, score = report.to_dict(), report.score
+        _publish(state, report)
+        page.retranslate()
+        app.processEvents()
+        assert host.width() == 1080 and host.height() == 700
+        assert page.filter_count.font().pointSizeF() >= 14
+        _click_row(page, 2)
+        assert page._detail_result is results[2] and page.btn_proxy_settings.isVisible()
+        before.setFocus()
+        QTest.keyClick(before, Qt.Key.Key_Tab)
+        assert app.focusWidget() is page.filter_combo
+        QTest.keyClick(page.filter_combo, Qt.Key.Key_Down)
+        _check_rows(page, report, "attention", [2])
+        assert page._detail_result is results[2]
+        QTest.keyClick(page.filter_combo, Qt.Key.Key_Down)
+        app.processEvents()
+        _check_rows(page, report, "incomplete", [0, 1, 3])
+        _no_selection(page)
+        assert app.focusWidget() is page.filter_combo
+        _check_geometry(host, page)
+        assert page.table.item(0, 1).data(Qt.ItemDataRole.AccessibleTextRole) == i18n.t("sev.skip")
+        assert page.table.item(1, 1).data(Qt.ItemDataRole.AccessibleTextRole) == i18n.t("sev.failed")
+        assert page.table.item(3, 1).data(Qt.ItemDataRole.AccessibleTextRole) == i18n.t("sev.failed")
+        _click_filter(app, page, "skip")
+        _check_rows(page, report, "skip", [0])
+        assert i18n.t("diagnose.filter.incomplete_note") not in page.filter_count.text()
+        _click_row(page, 0)
+        _click_filter(app, page, "incomplete")
+        assert page._detail_result is results[0] and page.table.currentRow() == 0
+        _click_row(page, 1)
+        _click_filter(app, page, "failed")
+        _check_rows(page, report, "failed", [1, 3])
+        assert page._detail_result is results[1] and page.table.currentRow() == 1
+        _click_filter(app, page, "incomplete")
+        _check_rows(page, report, "incomplete", [0, 1, 3])
+        assert page._detail_result is results[1] and page.table.currentRow() == 1
+        state.report_historical = True
+        page.retranslate()
+        _check_rows(page, report, "incomplete", [0, 1, 3])
+        assert page._detail_result is results[1] and page.btn_proxy_settings.isHidden()
+        state.report_historical = False
+        page.retranslate()
+        _check_rows(page, report, "incomplete", [0, 1, 3])
+        _click_row(page, 3)
+        assert page._detail_result is results[3] and page.btn_proxy_settings.isHidden()
+        page._open_proxy_settings()  # Failed proxy row must not launch an OS action.
+        launch.assert_not_called()
+        stale = DiagnosticReport(host="late synthetic", results=[_result(0, Severity.SKIP)])
+        state.report_changed.emit(stale)
+        _check_rows(page, report, "incomplete", [0, 1, 3])
+        assert page._detail_result is results[3] and page.table.currentRow() == 3
+        _check_geometry(host, page)
+        new = DiagnosticReport(host="current synthetic", results=[_result(0, Severity.OK)])
+        state.report = new
+        state.report_changed.emit(stale)
+        assert page.table.rowCount() == 0 and not page.filter_combo.isEnabled()
+        assert page.filter_count.text() == page.filter_count.accessibleName() == i18n.t("diagnose.filter.no_report")
+        _no_selection(page)
+        _publish(state, new)
+        _check_rows(page, new, "all", [0])
+        _click_filter(app, page, "incomplete")
+        _check_rows(page, new, "incomplete", [])
+        _no_selection(page)
+        _check_geometry(host, page)
+        _set_filter(page, "all")
+        _check_rows(page, new, "all", [0])
+        _no_selection(page)
+        assert report.to_dict() == snapshot and report.score == score and report.results is results
+        assert all(report.results[i] is r for i, r in enumerate(results))
+        launch.assert_not_called()
+        warning.assert_not_called()

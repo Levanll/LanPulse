@@ -2650,6 +2650,8 @@ CATALOG: dict[str, str] = {
     'diagnose.filter.label': '显示检测状态',
     'diagnose.filter.all': '全部',
     'diagnose.filter.attention': '警告及严重',
+    'diagnose.filter.incomplete': '跳过与执行失败',
+    'diagnose.filter.incomplete_note': '跳过可能是有意的；两种状态均不能证明网络正常或故障。',
     'diagnose.filter.count': '显示 {shown}/{total} 项（仅筛选此列表）',
     'diagnose.filter.no_match': '当前筛选无匹配项。切换“全部”查看完整结果。',
     'diagnose.filter.empty_report': '此体检没有检测结果。',
