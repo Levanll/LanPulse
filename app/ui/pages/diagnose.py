@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from core.models import CheckResult, DiagnosticReport, Severity
+from core.models import CheckResult, DiagnosticReport, Metric, Severity
 from core.i18n import t
 from app.ui.theme import T, mono_font, sev_color, ui_font
 from app.ui.widgets import Panel, SeverityBadge
@@ -161,6 +161,12 @@ class DiagnosePage(QWidget):
         self.btn_proxy_settings.hide()
         self.btn_proxy_settings.clicked.connect(self._open_proxy_settings)
         detail_panel.body.addWidget(self.btn_proxy_settings)
+        self.btn_datetime_settings = QPushButton()
+        self.btn_datetime_settings.setObjectName("Ghost")
+        self.btn_datetime_settings.setAutoDefault(False)
+        self.btn_datetime_settings.hide()
+        self.btn_datetime_settings.clicked.connect(self._open_datetime_settings)
+        detail_panel.body.addWidget(self.btn_datetime_settings)
         split.addWidget(detail_panel)
         split.setSizes([620, 440])
         root.addWidget(split, 1)
@@ -186,6 +192,10 @@ class DiagnosePage(QWidget):
         self.detail_view.setAccessibleName(t("diagnose.accessible.details"))
         self.btn_proxy_settings.setText(t("diagnose.proxy_settings.open"))
         self.btn_proxy_settings.setToolTip(t("diagnose.proxy_settings.tip"))
+        self.btn_datetime_settings.setText(t("diagnose.datetime_settings.open"))
+        self.btn_datetime_settings.setToolTip(t("diagnose.datetime_settings.tip"))
+        self.btn_datetime_settings.setAccessibleName(self.btn_datetime_settings.text())
+        self.btn_datetime_settings.setAccessibleDescription(self.btn_datetime_settings.toolTip())
 
     def _populate_filter(self) -> None:
         self._filter = _filter_key(self._filter)
@@ -391,6 +401,7 @@ class DiagnosePage(QWidget):
     def _clear_detail(self) -> None:
         self._detail_result = None
         self.btn_proxy_settings.hide()
+        self.btn_datetime_settings.hide()
         self.detail_title.setText(t("diagnose.pick_one"))
         self.detail_badge.hide()
         self.detail_view.clear()
@@ -398,6 +409,7 @@ class DiagnosePage(QWidget):
     def _show_detail(self, r: CheckResult) -> None:
         self._detail_result = r
         self.btn_proxy_settings.setVisible(self._proxy_settings_relevant())
+        self.btn_datetime_settings.setVisible(self._datetime_settings_relevant())
         self.detail_title.setText(tr_result_title(r))
         self.detail_badge.set_severity(_result_status(r))
         self.detail_badge.show()
@@ -431,6 +443,52 @@ class DiagnosePage(QWidget):
             startfile("ms-settings:network-proxy")  # noqa: S606 - fixed OS page, explicit click
         except (OSError, NotImplementedError):
             QMessageBox.warning(self, t("err.open_failed"), t("diagnose.proxy_settings.unavailable"))
+
+    def _datetime_settings_relevant(self) -> bool:
+        # Use exactly the current checker-generated neutral validity note,
+        # not translated strings, certificate subjects, URLs or error text.
+        r = self._detail_result
+        report = self._current_report()
+        if (r is None or report is None or getattr(self.state, "report_historical", False)):
+            return False
+        row = self._selected_visible_row()
+        if (row is None or report.results[row] is not r or type(r) is not CheckResult
+                or type(r.check_id) is not str or r.check_id != "web_timing"
+                or r.failed or type(r.severity) is not Severity
+                or r.severity not in (Severity.WARN, Severity.CRITICAL)
+                or type(r.metrics) is not list or type(r.advice) is not list or not r.advice):
+            return False
+        # A malformed metric cannot establish a current validity observation.
+        if any(type(metric) is not Metric for metric in r.metrics):
+            return False
+        return any(type(metric.name) is str and metric.name == "metric.web_tls_verification"
+                   and type(metric.note) is str and metric.note in (
+                       "check.web_timing.cert_not_yet_valid", "check.web_timing.cert_expired")
+                   and metric.ok is None and type(metric.value) is str and bool(metric.value.strip())
+                   for metric in r.metrics)
+
+    def _open_datetime_settings(self) -> None:
+        # Never interpret links or diagnostics as launch targets. A current
+        # visible selection is required even for this no-settings-write action.
+        if (not self.isVisible() or not self.btn_datetime_settings.isVisible()
+                or not self.btn_datetime_settings.isEnabled()):
+            return
+        if not self._datetime_settings_relevant():
+            if self._current_report() is None or not self._rendered_current():
+                self._clear_report_view()
+            elif self._selected_visible_row() is None:
+                self._clear_selection()
+                self._clear_detail()
+            else:
+                self.btn_datetime_settings.hide()
+            return
+        try:
+            startfile = getattr(os, "startfile", None)
+            if not callable(startfile):
+                raise NotImplementedError
+            startfile("ms-settings:dateandtime")  # noqa: S606 - fixed OS page, explicit click
+        except (OSError, NotImplementedError):
+            QMessageBox.warning(self, t("err.open_failed"), t("diagnose.datetime_settings.unavailable"))
 
     def _render_html(self, r: CheckResult) -> str:
         c = sev_color(_result_status(r))

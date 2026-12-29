@@ -46,6 +46,8 @@ CATALOG: dict[str, str] = {
     # 通用词
     # ------------------------------------------------------------------ #
     "common.none": "无",
+    "env.time.name": "系统时间",
+    "env.time.unverified": "未独立验证时钟准确性。文件时间戳不是校时基准。若出现证书有效期问题，可核对 Windows 日期和时间；受管理的设备请咨询 IT。不要随意修改时间或绕过证书校验。",
     "common.unknown": "未知",
     "common.empty": "（空）",
     "common.truncated": "…（已截断）",
@@ -2658,6 +2660,9 @@ CATALOG: dict[str, str] = {
     'diagnose.filter.no_report': '暂无可显示的体检结果。',
     'diagnose.accessible.results': '诊断结果',
     'diagnose.accessible.details': '所选检测项详情',
+    "diagnose.datetime_settings.open": "核对 Windows 日期和时间",
+    "diagnose.datetime_settings.tip": "仅请求打开设置。证书观察结果不能证明本机时钟错误。不要随意修改时间或绕过证书校验；受管理的设备请咨询 IT。",
+    "diagnose.datetime_settings.unavailable": "无法请求打开 Windows 日期和时间设置。请手动打开「设置 → 时间和语言 → 日期和时间」。证书观察结果不能证明时钟故障，不要随意修改时间或绕过证书校验；受管理的设备请咨询 IT。",
     "diagnose.proxy_settings.open": "打开 Windows 代理设置",
     "diagnose.proxy_settings.tip": "仅请求打开设置，不修改配置。受管理的设备更改前请咨询管理员。",
     "diagnose.proxy_settings.unavailable": "无法请求打开 Windows 代理设置。请手动打开「设置 → 网络和 Internet → 代理」；若不可用或设备受管理，请联系 IT 管理员。",
