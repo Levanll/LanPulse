@@ -127,6 +127,76 @@ def test_current_exact_neutral_validity_selection_and_language(surface):
     assert button.text() == "核对 Windows 日期和时间"
     assert button.accessibleName() == button.text() and button.accessibleDescription() == button.toolTip()
     assert raw in page.detail_view.toPlainText()
+    from PySide6.QtCore import QRect, QSize
+    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtWidgets import QSplitter, QStyle
+
+    def settle():
+        for _ in range(6):
+            app.processEvents()
+            QTest.qWait(8)
+
+    def assert_geometry(*, require_wrap=False):
+        settle()
+        canonical = button.text()
+        assert button.accessibleName() == canonical
+        option = button._display_option()
+        display = option.text
+        assert display.replace("\n", " ") == canonical
+        metrics = QFontMetrics(button.font())
+        full_content = metrics.size(Qt.TextFlag.TextShowMnemonic.value, canonical)
+        full_option = button._display_option()
+        full_option.text = canonical
+        full_option.rect = QRect(0, 0, full_content.width(), full_content.height())
+        full_native = button.style().sizeFromContents(QStyle.ContentsType.CT_PushButton,
+                                                       full_option, full_content, button)
+        full_width = max(full_native.width(), metrics.horizontalAdvance(canonical))
+        if require_wrap:
+            # The original unwrapped label demonstrably exceeds this layout;
+            # require the complete two-line display, not truncation/elision.
+            assert full_width > button.width()
+            assert display == canonical.replace("Windows ", "Windows\n", 1)
+            assert len(display.splitlines()) == 2
+        elif full_width <= button.width():
+            assert display == canonical
+        lines = display.splitlines()
+        content = metrics.size(Qt.TextFlag.TextShowMnemonic.value, display)
+        if require_wrap:
+            assert content.height() > metrics.height()
+        native_option = button._display_option()
+        native_option.rect = QRect(0, 0, content.width(), content.height())
+        native = button.style().sizeFromContents(QStyle.ContentsType.CT_PushButton,
+                                                  native_option, content, button)
+        # Keep the original native-width requirement for every visible line,
+        # plus the native multiline height and actual panel containment.
+        assert button.width() >= max(button.sizeHint().width(), native.width(),
+                                     *(metrics.horizontalAdvance(line) for line in lines))
+        assert button.height() >= max(button.sizeHint().height(), native.height(), content.height())
+        assert button.parentWidget().rect().contains(button.geometry())
+        assert button.isVisible() and button.isEnabled()
+
+    def enlarge():
+        page.resize(900, 650)
+        normal = QFontMetrics(button.font()).height()
+        original_style = button.styleSheet()
+        button.setStyleSheet(original_style + f"\nfont-size:{max(16, (normal * 5 + 3) // 4)}px;")
+        settle()
+        assert page.size() == QSize(900, 650)
+        assert QFontMetrics(button.font()).height() > normal
+        return original_style, normal
+
+    def restore(style, normal):
+        button.setStyleSheet(style)
+        page.resize(1080, 700)
+        settle()
+        assert page.size() == QSize(1080, 700)
+        assert QFontMetrics(button.font()).height() == normal
+        assert_geometry()
+
+    assert_geometry()
+    original_style, normal = enlarge()
+    assert_geometry()
+    restore(original_style, normal)
     launch.assert_not_called()
     QTest.mouseClick(button, Qt.MouseButton.LeftButton)
     launch.assert_called_once_with("ms-settings:dateandtime")
@@ -139,19 +209,26 @@ def test_current_exact_neutral_validity_selection_and_language(surface):
     assert button.accessibleName() == button.text()
     assert "does not prove" in button.toolTip()
     _select(surface, 1)
-    from PySide6.QtCore import QSize
-    from PySide6.QtGui import QFontMetrics
-    page.resize(900, 650)
-    normal = QFontMetrics(button.font()).height()
-    button.setStyleSheet(f"font-size:{max(16, (normal * 5 + 3) // 4)}px;")
-    app.processEvents()
+    assert_geometry()
+    original_style, normal = enlarge()
+    # First keep the original natural-layout geometry acceptance. Then
+    # explicitly exercise the user-adjustable details splitter at the old
+    # narrow width, so a layout ratio change cannot mask the wrap case.
+    assert_geometry()
+    [splitter] = page.findChildren(QSplitter)
+    total = sum(splitter.sizes())
+    assert total > 380
+    splitter.setSizes([total - 380, 380])
+    settle()
     assert page.size() == QSize(900, 650)
-    assert QFontMetrics(button.font()).height() > normal
-    assert button.width() >= max(button.sizeHint().width(),
-                                 QFontMetrics(button.font()).horizontalAdvance(button.text()))
-    assert button.parentWidget().rect().contains(button.geometry())
+    assert button.width() <= 380
+    assert_geometry(require_wrap=True)
     button.setFocus()
+    settle()
+    assert button.hasFocus()
     QTest.keyClick(button, Qt.Key.Key_Space)
+    assert launch.call_count == 2
+    restore(original_style, normal)
     assert launch.call_count == 2
     assert all(call.args == ("ms-settings:dateandtime",) for call in launch.call_args_list)
 

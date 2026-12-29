@@ -12,11 +12,11 @@ import json
 import os
 import time
 
-from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtCore import QEvent, QRect, QSignalBlocker, QSize, QTimer, Qt
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox, QPushButton, QSplitter, QTableWidget,
-    QTableWidgetItem, QTextBrowser, QVBoxLayout, QWidget,
+    QTableWidgetItem, QTextBrowser, QVBoxLayout, QStyle, QStyleOptionButton, QStylePainter, QWidget,
 )
 
 from core.models import CheckResult, DiagnosticReport, Metric, Severity
@@ -52,6 +52,95 @@ def _matches_filter(result: CheckResult, key: object) -> bool:
     if key == "incomplete":
         return status in ("skip", "failed")
     return status == key
+
+
+class _DateTimeSettingsButton(QPushButton):
+    """Keep the complete translated label accessible; wrap only its display."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._last_display: str | None = None
+        self._fit_timer = QTimer(self)
+        self._fit_timer.setSingleShot(True)
+        self._fit_timer.timeout.connect(self._refresh_display)
+
+    def _wrapped_text(self) -> str:
+        # Both current translations have a natural break after Windows.
+        # The canonical QPushButton text and accessible name are not changed.
+        before, separator, after = self.text().partition("Windows ")
+        return before + "Windows\n" + after if separator and after else self.text()
+
+    def _available_width(self) -> int:
+        panel = self.parentWidget()
+        if isinstance(panel, Panel):
+            margins = panel.body.contentsMargins()
+            available = max(0, panel.contentsRect().width() - margins.left() - margins.right())
+            if self.isVisible() and self.width() > 0:
+                available = min(available, self.width())
+            return available
+        return self.width()
+
+    def _display_text(self) -> str:
+        text = self.text()
+        if super().sizeHint().width() > self._available_width():
+            return self._wrapped_text()
+        return text
+
+    def _display_option(self, text: str | None = None) -> QStyleOptionButton:
+        option = QStyleOptionButton()
+        self.initStyleOption(option)
+        option.text = self._display_text() if text is None else text
+        return option
+
+    def _native_wrapped_size(self, text: str) -> QSize:
+        option = self._display_option(text)
+        size = self.fontMetrics().size(Qt.TextFlag.TextShowMnemonic.value, text)
+        option.rect = QRect(0, 0, size.width(), size.height())
+        return self.style().sizeFromContents(QStyle.ContentsType.CT_PushButton, option, size, self)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        text = self._display_text()
+        return super().sizeHint() if text == self.text() else self._native_wrapped_size(text)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        text = self._wrapped_text()
+        # Permit the details splitter to shrink to the natural wrapped size
+        # rather than forcing the unwrapped label's width onto the page.
+        if text == self.text():
+            return super().minimumSizeHint()
+        wrapped = self._native_wrapped_size(text)
+        return QSize(wrapped.width(), self.sizeHint().height())
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        if self._display_text() == self.text():
+            super().paintEvent(event)
+            return
+        painter = QStylePainter(self)
+        painter.drawControl(QStyle.ControlElement.CE_PushButton, self._display_option())
+        painter.end()
+
+    def _refresh_display(self) -> None:
+        display = self._display_text()
+        if display != self._last_display:
+            self._last_display = display
+            self.updateGeometry()
+            self.update()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if hasattr(self, "_fit_timer") and event.oldSize().width() != event.size().width():
+            # Let the layout finish assigning width before updating geometry.
+            self._fit_timer.start(0)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._fit_timer.start(0)
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if hasattr(self, "_fit_timer") and event.type() in (
+                QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._fit_timer.start(0)
 
 
 class DiagnosePage(QWidget):
@@ -161,7 +250,7 @@ class DiagnosePage(QWidget):
         self.btn_proxy_settings.hide()
         self.btn_proxy_settings.clicked.connect(self._open_proxy_settings)
         detail_panel.body.addWidget(self.btn_proxy_settings)
-        self.btn_datetime_settings = QPushButton()
+        self.btn_datetime_settings = _DateTimeSettingsButton()
         self.btn_datetime_settings.setObjectName("Ghost")
         self.btn_datetime_settings.setAutoDefault(False)
         self.btn_datetime_settings.hide()
