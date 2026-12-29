@@ -2164,6 +2164,7 @@ CATALOG: dict[str, str] = {
     "ip_states.skip_dns": "不能证明实际 DNS 注册、路由、防护或可达性。",
     "ip_states.skip_consult": "受管理网络请咨询 IT，不据此修改设置或降低防护。",
     "proxy_env.hint": "浏览器可以联网但命令行工具或其他应用无法联网？检查 LanPulse 进程环境及已保存的用户和系统设置中是否存在常见代理环境变量。",
+    "proxy_env.wsl_guest_hint": "仅针对 WSL2：Windows 应用可能可以联网，而 Linux 发行版无法连接。主机端结果不能证实 WSL2 的连通性或故障原因。请参考微软 WSL 文档核对预期的 WSL 版本、网络模式（NAT 或受支持的镜像模式）、DNS 隧道和代理集成，或咨询 IT。本指引不运行 WSL，也不读取其设置。不要仅凭此结果切换网络模式、关闭 VPN／防火墙保护或重置主机。",
     "proxy_env.button": "检查代理变量来源",
     "proxy_env.reading": "正在读取本机代理变量状态…",
     "proxy_env.busy": "请等待当前任务完成，再读取代理变量来源。",
