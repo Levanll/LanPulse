@@ -539,3 +539,181 @@ def test_mixed_dns_flush_and_dhcp_receipt(tmp_path,monkeypatch,no_native,passed)
         call(["ipconfig","/release",original.name],timeout=30.0),
         call(["ipconfig","/renew",original.name],timeout=60.0)],key=str)
     no_native.assert_not_called()
+
+
+
+def _receipt_runner(tmp_path, monkeypatch, command_results, adapter_reads):
+    original = adapter("192.168.1.70", "preferred")
+    commands = Mock(side_effect=command_results)
+    collect = Mock(side_effect=adapter_reads)
+    pause = Mock()
+    monkeypatch.setattr(pw, "run_cmd", commands)
+    monkeypatch.setattr(pw, "collect_adapters", collect)
+    monkeypatch.setattr(aa.time, "sleep", pause)
+    store = BackupStore(str(tmp_path))
+    c = context(original)
+    eng = E.RepairEngine(store=store)
+    report = eng.execute(eng.plan([ID], c), c)
+    [result] = report.results
+    [item] = store.load(report.session_id).items
+    # Privacy change must not discard intentional target/lease backup data.
+    assert item.kind == "dhcp"
+    assert item.payload["interface_guid"] == GUID
+    assert item.payload["alias"] == original.name
+    assert item.payload["ipv4"] == ["192.168.1.70"]
+    assert report.rollback_hint == i18n.t("msg.renew.receipt", session=report.session_id)
+    return report, result, commands, collect, pause
+
+
+def _receipt_reads():
+    original = adapter("192.168.1.70", "preferred")
+    released = adapter(None, None)
+    released.dhcp = False
+    early = adapter("192.168.1.71", "preferred")
+    final = adapter("192.168.1.71", "preferred")
+    return [[original], [released], [early], [final]]
+
+
+def _assert_no_console_sentinel(report, result):
+    for value in (str(result.to_dict()), str(report.to_dict()),
+                  "\n".join(E.repair_summary_lines(report))):
+        assert "PRIVATE-DHCP-CONSOLE" not in value
+        assert "PRIVATE-DHCP-EXCEPTION" not in value
+        assert "PRIVATE-DHCP-STATUS" not in value
+
+
+def test_dhcp_receipt_numeric_phase_status_redaction_bilingual_no_extra_operations(tmp_path, monkeypatch, no_native):
+    from app import i18n_en, i18n_zh
+    i18n.register_all({"en": i18n_en.CATALOG, "zh": i18n_zh.CATALOG})
+    previous = i18n.get_language()
+    raw = "PRIVATE-DHCP-CONSOLE\nprivate-dns.example.invalid"
+    try:
+        for lang in ("en", "zh"):
+            i18n.set_language(lang)
+            # Existing nonzero release policy still allows the planned renew
+            # only after the fresh original target/mode admission passes.
+            for n, (release_rc, renew_rc) in enumerate(((0, 0), (5, 0), (-1, 0), (-2, 0),
+                                                        (0, 5), (0, -1), (0, -2))):
+                report, result, commands, collect, pause = _receipt_runner(
+                    tmp_path / f"{lang}-{n}", monkeypatch,
+                    [(release_rc, raw), (renew_rc, raw)], _receipt_reads())
+                passed = renew_rc == 0
+                assert result.state is (ActionState.APPLIED if passed else ActionState.FAILED)
+                assert result.verified is passed and report.partial is (not passed)
+                assert report.ok_count == int(passed) and report.fail_count == int(not passed)
+                assert commands.call_args_list == [
+                    call(["ipconfig", "/release", "EXAMPLE Ethernet"], timeout=30.0),
+                    call(["ipconfig", "/renew", "EXAMPLE Ethernet"], timeout=60.0)]
+                pause.assert_called_once_with(1.0)
+                assert collect.call_count == (4 if passed else 2)
+                assert i18n.t("detail.ipconfig_rc", command="release", alias="EXAMPLE Ethernet",
+                              rc=release_rc) in result.detail
+                assert i18n.t("detail.ipconfig_rc", command="renew", alias="EXAMPLE Ethernet",
+                              rc=renew_rc) in result.detail
+                assert result.detail.count(i18n.t("repair.dhcp.output_omitted")) == 2
+                assert ((i18n.t("repair.dhcp.release_uncertain", rc=release_rc) in result.detail)
+                        == (release_rc != 0))
+                for rc, key in ((-1, "repair.dhcp.command_timeout"),
+                                (-2, "repair.dhcp.command_launch_failed")):
+                    assert (i18n.t(key) in result.detail) == (rc in (release_rc, renew_rc))
+                if passed:
+                    assert result.message == i18n.t("msg.renew_done", old="192.168.1.70", new="192.168.1.71")
+                    assert i18n.t("detail.ip_changed", old="192.168.1.70") in result.detail
+                    assert not result.error
+                else:
+                    assert result.message == i18n.t("msg.renew_failed")
+                    assert i18n.t("err.renew_failed", rc=renew_rc, out=i18n.t("repair.dhcp.output_omitted"),
+                                  ip="192.168.1.70") in result.error
+                    assert i18n.t("repair.dhcp.failure_next") in result.error
+                _assert_no_console_sentinel(report, result)
+        no_native.assert_not_called()
+    finally:
+        i18n.set_language(previous)
+
+
+def test_dhcp_receipt_uncertain_phase_and_readback_exceptions_no_raw_leak_or_retry(tmp_path, monkeypatch, no_native):
+    from app import i18n_en, i18n_zh
+    i18n.register_all({"en": i18n_en.CATALOG, "zh": i18n_zh.CATALOG})
+    previous = i18n.get_language()
+    raw = "PRIVATE-DHCP-CONSOLE"
+    bad_rc = "PRIVATE-DHCP-STATUS"
+    try:
+        for lang in ("zh", "en"):
+            i18n.set_language(lang)
+            cases = (
+                ([RuntimeError("PRIVATE-DHCP-EXCEPTION")], _receipt_reads()[:1],
+                 1, 1, 0, "repair.dhcp.release_status_unconfirmed", None),
+                ([(bad_rc, raw)], _receipt_reads()[:1],
+                 1, 1, 0, "repair.dhcp.release_status_unconfirmed", None),
+                ([(0, raw), RuntimeError("PRIVATE-DHCP-EXCEPTION")], _receipt_reads()[:2],
+                 2, 2, 1, "repair.dhcp.renew_status_unconfirmed", None),
+                ([(0, raw), (bad_rc, raw)], _receipt_reads()[:2],
+                 2, 2, 1, "repair.dhcp.renew_status_unconfirmed", None),
+                ([(5, raw)], [_receipt_reads()[0], []],
+                 1, 2, 1, "repair.dhcp.post_release_stop", False),
+                ([(0, raw), (0, raw)], _receipt_reads()[:3] + [RuntimeError("PRIVATE-DHCP-EXCEPTION")],
+                 2, 4, 1, "repair.dhcp.verify_read_unconfirmed", False),
+            )
+            for n, (cmds, reads, nc, nr, sleeps, key, verified) in enumerate(cases):
+                report, result, commands, collect, pause = _receipt_runner(
+                    tmp_path / f"{lang}-{n}", monkeypatch, cmds, reads)
+                assert result.state is ActionState.FAILED and result.verified is verified
+                assert report.partial and report.fail_count == 1 and report.ok_count == 0
+                assert commands.call_args_list == [
+                    call(["ipconfig", "/release", "EXAMPLE Ethernet"], timeout=30.0),
+                    call(["ipconfig", "/renew", "EXAMPLE Ethernet"], timeout=60.0)][:nc]
+                assert collect.call_count == nr and pause.call_count == sleeps
+                assert i18n.t(key) in result.error
+                _assert_no_console_sentinel(report, result)
+        no_native.assert_not_called()
+    finally:
+        i18n.set_language(previous)
+
+
+def test_dhcp_early_failure_next_steps_and_actual_tooltip_do_not_expose_console(tmp_path, monkeypatch, no_native):
+    from PySide6.QtWidgets import QApplication
+    from app import i18n_en, i18n_zh
+    from app.ui.pages.repair import ActionRow
+    from core.action_ids import ACTIONS
+
+    app = QApplication.instance() or QApplication(["dhcp-receipt", "-platform", "offscreen"])
+    i18n.register_all({"en": i18n_en.CATALOG, "zh": i18n_zh.CATALOG})
+    previous = i18n.get_language()
+    raw = "PRIVATE-DHCP-CONSOLE"
+    try:
+        for lang in ("en", "zh"):
+            i18n.set_language(lang)
+            for n, (early, key) in enumerate((
+                    ([], "msg.renew_adapter_missing"),
+                    ([adapter(None)], "msg.renew_no_ip"),
+                    ([adapter("169.254.1.7")], "msg.renew_apipa"))):
+                report, result, commands, collect, pause = _receipt_runner(
+                    tmp_path / f"{lang}-{n}", monkeypatch, [(0, raw), (0, raw)],
+                    _receipt_reads()[:2] + [early])
+                assert result.state is ActionState.FAILED and result.verified is False
+                assert result.message == i18n.t(key)
+                assert i18n.t("repair.dhcp.failure_next") in result.error
+                if not early:
+                    assert i18n.t("repair.dhcp.readback_target_unconfirmed", guid=GUID,
+                                  alias="EXAMPLE Ethernet") in result.error
+                assert commands.call_args_list == [
+                    call(["ipconfig", "/release", "EXAMPLE Ethernet"], timeout=30.0),
+                    call(["ipconfig", "/renew", "EXAMPLE Ethernet"], timeout=60.0)]
+                assert collect.call_count == 3
+                pause.assert_called_once_with(1.0)
+                row = ActionRow(ACTIONS[ID])
+                row.show()
+                try:
+                    row.set_state(result)
+                    app.processEvents()
+                    assert result.message in row.state_label.text()
+                    assert row.state_label.toolTip() == result.error
+                    assert "PRIVATE-DHCP-CONSOLE" not in row.state_label.toolTip()
+                finally:
+                    row.close()
+                    row.deleteLater()
+                    app.processEvents()
+                _assert_no_console_sentinel(report, result)
+        no_native.assert_not_called()
+    finally:
+        i18n.set_language(previous)

@@ -31,6 +31,31 @@ from .tcp_actions import TCPIP_PARAMS, WINSOCK_PARAMS
 _RESTART_NOTE = "该操作需要重启计算机才能完全生效"
 
 
+def _dhcp_status_hint(rc: int) -> str:
+    # run_cmd uses these fixed sentinels for timeout and execution failure;
+    # do not parse localized command output or infer the network's condition.
+    if rc == -1:
+        return t("repair.dhcp.command_timeout")
+    if rc == -2:
+        return t("repair.dhcp.command_launch_failed")
+    return ""
+
+
+def _dhcp_command_receipt(command: str, alias: str, rc: int) -> list[str]:
+    # Only fixed release/renew phases, selected target and numeric return codes
+    # are retained; stdout/stderr and exception text may contain local data.
+    lines = [t("detail.ipconfig_rc", command=command, alias=alias, rc=rc),
+             t("repair.dhcp.output_omitted")]
+    hint = _dhcp_status_hint(rc)
+    if hint:
+        lines.append(hint)
+    return lines
+
+
+def _dhcp_failure_next(message: str) -> str:
+    return message + "\n" + t("repair.dhcp.failure_next")
+
+
 # --------------------------------------------------------------------------- #
 # adapter.renew_dhcp
 # --------------------------------------------------------------------------- #
@@ -134,13 +159,19 @@ class AdapterRenewDhcpAction(BaseAction):
         remember_target_guid(ctx, self.action_id, primary.interface_guid)
         result = ActionResult(action_id=self.action_id, state=ActionState.APPLIED,
                               started_at=pw.now())
-        before_ip = primary.primary_ipv4 or "无"
+        original_ip = primary.primary_ipv4
+        before_ip = original_ip or t("common.none")
 
-        rc_rel, out_rel = pw.run_cmd(["ipconfig", "/release", alias],
-                                     timeout=self.release_timeout)
-        result.detail.append(f"ipconfig /release \"{alias}\" -> 返回码 {rc_rel}")
-        if out_rel:
-            result.detail.extend(line for line in out_rel.splitlines() if line.strip())
+        try:
+            rc_rel, _output = pw.run_cmd(["ipconfig", "/release", alias],
+                                         timeout=self.release_timeout)
+            if type(rc_rel) is not int:
+                raise ValueError("invalid release command status")
+        except Exception:
+            # Preserve the engine's existing exception/failure path, but
+            # never pass the provider's exception text to the receipt.
+            raise ValueError(t("repair.dhcp.release_status_unconfirmed")) from None
+        result.detail.extend(_dhcp_command_receipt("release", alias, rc_rel))
 
         # release 失败不直接中止：某些网卡（尤其 USB 网卡 / 虚拟机）不支持 release，
         # 但 renew 仍然有效。真正决定成败的是 renew 之后有没有拿到可用地址。
@@ -161,20 +192,23 @@ class AdapterRenewDhcpAction(BaseAction):
             result.finished_at = pw.now()
             return result
 
-        rc_new, out_new = pw.run_cmd(["ipconfig", "/renew", alias],
-                                     timeout=self.renew_timeout)
-        result.detail.append(f"ipconfig /renew \"{alias}\" -> 返回码 {rc_new}")
-        if out_new:
-            result.detail.extend(line for line in out_new.splitlines() if line.strip())
+        try:
+            rc_new, _output = pw.run_cmd(["ipconfig", "/renew", alias],
+                                         timeout=self.renew_timeout)
+            if type(rc_new) is not int:
+                raise ValueError("invalid renew command status")
+        except Exception:
+            raise ValueError(_dhcp_failure_next(t("repair.dhcp.renew_status_unconfirmed"))) from None
+        result.detail.extend(_dhcp_command_receipt("renew", alias, rc_new))
         result.finished_at = pw.now()
 
         if rc_new != 0:
             result.state = ActionState.FAILED
-            result.message = "重新获取 IP 地址失败，网络可能仍不可用"
-            result.error = (
-                f"ipconfig /renew 返回码 {rc_new}：{out_new or '（无输出）'}\n"
-                f"原地址 {before_ip}；请检查网线 / Wi-Fi 连接与路由器 DHCP 服务"
-            )
+            result.message = t("msg.renew_failed")
+            status = t("err.renew_failed", rc=rc_new, out=t("repair.dhcp.output_omitted"),
+                       ip=before_ip)
+            hint = _dhcp_status_hint(rc_new)
+            result.error = _dhcp_failure_next(status + ("\n" + hint if hint else ""))
             return result
 
         # 现采集一次，用真实结果说话（renew 返回 0 也可能拿到 APIPA）
@@ -184,31 +218,37 @@ class AdapterRenewDhcpAction(BaseAction):
             latest = None
         if latest is None:
             result.state = ActionState.FAILED
-            result.message = "重新获取地址后无法定位该网卡"
-            result.error = f"按 GUID {primary.interface_guid} 未找到网卡"
+            result.message = t("msg.renew_adapter_missing")
+            result.error = _dhcp_failure_next(t("repair.dhcp.readback_target_unconfirmed",
+                                               guid=primary.interface_guid, alias=alias))
             return result
 
         new_ip = latest.primary_ipv4
         if not new_ip:
             result.state = ActionState.FAILED
             result.message = t("msg.renew_no_ip")
-            result.error = t("err.renew_no_ip")
+            result.error = _dhcp_failure_next(t("err.renew_no_ip"))
             return result
         if new_ip.startswith("169.254."):
             result.state = ActionState.FAILED
             result.message = t("msg.renew_apipa")
-            result.error = f"当前地址 {new_ip}；请检查路由器 DHCP 服务与网线连接"
+            result.error = _dhcp_failure_next(t("err.renew_apipa", ip=new_ip))
             return result
 
         result.message = t("msg.renew_done", old=before_ip, new=new_ip)
-        result.detail.append(f"新地址 {new_ip}/{latest.prefix_len}，网关 {latest.gateway or '无'}")
-        if before_ip and before_ip != new_ip:
-            result.detail.append(f"地址已变化，旧地址 {before_ip} 记录在备份中")
+        result.detail.append(t("detail.new_ip", ip=new_ip, prefix=latest.prefix_len,
+                               gateway=latest.gateway or t("common.none")))
+        if original_ip and original_ip != new_ip:
+            result.detail.append(t("detail.ip_changed", old=original_ip))
         return result
 
     def verify(self, ctx: Any) -> tuple[bool, str]:
         # verify 是对 apply 结果的独立复核，必须重新采集而不是读 ctx 缓存
-        latest = _unique_adapter_by_guid(_remembered_guid(ctx, self.action_id))
+        try:
+            latest = _unique_adapter_by_guid(_remembered_guid(ctx, self.action_id))
+        except Exception:
+            # Keep the existing failed verification semantics without raw provider errors.
+            return False, t("repair.dhcp.verify_read_unconfirmed")
         if latest is None:
             return False, t("msg.verify_no_adapter")
         if latest.ipv4_dhcp_enabled is not True:
