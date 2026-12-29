@@ -986,6 +986,13 @@ class ScenarioPage(QWidget):
         self.proxy_env_result.setWordWrap(True)
         self.proxy_env_result.setTextFormat(Qt.TextFormat.PlainText)
         proxy_env.body.addWidget(self.proxy_env_result)
+        # Host-side proxy observations do not describe a WSL2 guest.
+        self.wsl_guest_hint = _WlanHistoryResultLabel()
+        self.wsl_guest_hint.setObjectName("wsl_guest_hint")
+        self.wsl_guest_hint.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        self.wsl_guest_hint.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.wsl_guest_hint.setOpenExternalLinks(False)
+        proxy_env.body.addWidget(self.wsl_guest_hint)
         lay.addWidget(proxy_env)
 
         wpad = Panel()
@@ -3343,6 +3350,7 @@ class ScenarioPage(QWidget):
             button.setAccessibleName(text)
             button.setAccessibleDescription(description)
         self.proxy_env_hint.setText(t("proxy_env.hint"))
+        self.wsl_guest_hint.setText(t("proxy_env.wsl_guest_hint"))
         self.btn_proxy_env.setText(t("proxy_env.button"))
         self._render_proxy_env()
         self.dns_suffix_hint.setText(t("dns_suffix.hint"))

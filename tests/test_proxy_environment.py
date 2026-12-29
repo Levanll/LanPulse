@@ -167,3 +167,129 @@ def test_shared_runner_ownership_and_close_with_probes_off(tmp_path,monkeypatch)
         socket.socket.assert_not_called();socket.getaddrinfo.assert_not_called()
     finally:
         release.set();window._runner.wait();app.processEvents();window.close();window.deleteLater();app.processEvents()
+
+
+def test_wsl2_host_guest_guidance_is_inert_bilingual_and_reachable(monkeypatch):
+    """Only static guidance; a host result is not a guest-network diagnosis."""
+    import os
+    import socket
+    import subprocess
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QDesktopServices, QFontMetrics
+    from PySide6.QtTest import QSignalSpy, QTest
+    from PySide6.QtWidgets import QApplication, QLabel
+    from app.ui.pages.scenario import ScenarioPage
+    from app.ui.theme import QSS
+
+    forbidden = Mock(side_effect=AssertionError("unexpected local read or probe"))
+    for owner, name in ((pe, "_read_local"), (pw, "run_ps"), (pw, "run_ps_json"),
+                        (pw, "run_cmd"), (pw, "collect_adapters"), (socket, "socket"),
+                        (socket, "getaddrinfo"), (subprocess, "run"), (subprocess, "Popen")):
+        monkeypatch.setattr(owner, name, forbidden)
+    monkeypatch.setattr(os, "startfile", forbidden, raising=False)
+    monkeypatch.setattr(QDesktopServices, "openUrl", forbidden)
+    app = QApplication.instance() or QApplication(["wsl-guest-guide", "-platform", "offscreen"])
+    i18n.register_all({"en": i18n_en.CATALOG, "zh": i18n_zh.CATALOG})
+    original = i18n.get_language()
+    page = None
+
+    def settle():
+        for _ in range(6):
+            app.processEvents()
+            QTest.qWait(12)
+
+    def independent_height(label):
+        ref = QLabel(label.parentWidget())
+        try:
+            ref.setObjectName(label.objectName())
+            ref.setStyleSheet(label.styleSheet())
+            ref.setFont(label.font())
+            ref.setTextFormat(label.textFormat())
+            ref.setWordWrap(label.wordWrap())
+            ref.setAlignment(label.alignment())
+            ref.setMargin(label.margin())
+            ref.setIndent(label.indent())
+            ref.setFrameStyle(label.frameStyle())
+            ref.setContentsMargins(label.contentsMargins())
+            ref.setSizePolicy(label.sizePolicy())
+            ref.setText(label.text())
+            ref.ensurePolished()
+            assert ref.minimumHeight() == 0 and ref.font() == label.font()
+            return ref.heightForWidth(label.width())
+        finally:
+            ref.deleteLater()
+
+    try:
+        sentinel = object()
+        page = ScenarioPage(SimpleNamespace(report=sentinel))
+        page.setStyleSheet(QSS)
+        page.resize(1080, 700)
+        page.show()
+        settle()
+        label = page.wsl_guest_hint
+        assert page.findChildren(QLabel, "wsl_guest_hint") == [label]
+        body = page.proxy_env_hint.parentWidget().layout()
+        assert body.itemAt(body.count() - 1).widget() is label
+        assert label.textFormat() == Qt.TextFormat.PlainText and label.wordWrap()
+        assert label.focusPolicy() == Qt.FocusPolicy.NoFocus
+        assert label.textInteractionFlags() == Qt.TextInteractionFlag.NoTextInteraction
+        assert not label.openExternalLinks()
+        spies = [QSignalSpy(signal) for signal in (
+            page.proxy_env_requested, page.wpad_config_requested,
+            page.ipv6_global_policy_requested, page.diagnostics_requested,
+            page.scenario_chosen, label.linkActivated)]
+        scroll = page._scenario_scroll
+        viewport = scroll.viewport()
+        style = label.styleSheet()
+        normal = QFontMetrics(label.font()).height()
+        initial_index = tuple(page._diagnostic_index_targets())
+        assert "wsl_guest_hint" not in initial_index
+        for lang, required in (
+            ("en", ("WSL2", "Host-side results do not establish", "NAT", "mirrored",
+                    "DNS tunneling", "proxy integration", "does not run WSL",
+                    "Do not switch", "VPN/firewall")),
+            ("zh", ("WSL2", "主机端结果不能证实", "NAT", "镜像模式",
+                    "DNS 隧道", "代理集成", "不运行 WSL", "不要仅凭", "VPN／防火墙")),
+        ):
+            i18n.set_language(lang)
+            page.retranslate()
+            expected = i18n.t("proxy_env.wsl_guest_hint")
+            assert all(term in expected for term in required)
+            assert label.text() == expected
+            for width, height, large in ((1080, 700, False), (810, 540, True),
+                                         (1080, 700, False)):
+                label.setStyleSheet(style + (f"\nfont-size:{max(16, (normal * 8 + 4) // 5)}px;"
+                                            if large else ""))
+                page.resize(width, height)
+                settle()
+                assert page.width() == width and page.height() == height
+                assert (QFontMetrics(label.font()).height() > normal if large
+                        else QFontMetrics(label.font()).height() == normal)
+                assert label.isVisible() and label.width() > 0
+                expected_height = independent_height(label)
+                assert label.height() >= expected_height == label.minimumHeight() > 0
+                # Each edge is separately reachable, even if a tall or wide
+                # label does not fit entirely in the current viewport.
+                for corner in (label.rect().topLeft(), label.rect().bottomRight()):
+                    point = label.mapTo(scroll.widget(), corner)
+                    scroll.ensureVisible(point.x(), point.y(), 1, 1)
+                    settle()
+                    assert viewport.rect().contains(label.mapTo(viewport, corner))
+                QTest.mouseClick(label, Qt.MouseButton.LeftButton)
+                settle()
+                assert not label.hasFocus()
+                assert all(spy.count() == 0 for spy in spies)
+                assert page.state.report is sentinel
+                assert tuple(page._diagnostic_index_targets()) == initial_index
+                forbidden.assert_not_called()
+        page.hide()
+        page.show()
+        settle()
+        assert all(spy.count() == 0 for spy in spies)
+        forbidden.assert_not_called()
+    finally:
+        if page is not None:
+            page.close()
+            page.deleteLater()
+        i18n.set_language(original)
+        app.processEvents()
