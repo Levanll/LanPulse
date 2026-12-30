@@ -12,8 +12,8 @@ from app import i18n_en, i18n_zh
 from core import i18n, platform_win as pw, wired_link_rates as wired
 
 
-def pair(rx=None, tx=None):
-    return dict(rx=rx, tx=tx)
+def pair(rx=None, tx=None, auth_indicator=None):
+    return dict(rx=rx, tx=tx, auth_indicator=auth_indicator)
 
 
 def payload(total=0, invalid=0, excluded=0, medium_unknown=0, connection_unknown=0,
@@ -66,6 +66,30 @@ def test_strict_closed_coverage_and_uint64_independence():
     assert not wired.valid_result(wired.WiredSnapshot("observed", connected=1, total=1, pairs=(pair(1, 1),)))
 
 
+def test_default_port_indicator_strict_independent_of_speed():
+    for flag in ("reported", "not_reported", None):
+        for rx, tx, status in ((None, None, "unknown"), (1, None, "partial"), (1, 2, "result")):
+            raw = payload(1, connected=1, pairs=[pair(rx, tx, flag)])
+            value = wired.validate_result(raw)
+            assert value.pairs == (wired.WiredRatePair(rx, tx, flag),)
+            assert wired.valid_result(value) and wired.status_key(value) == status
+    for bad in (True, False, 0, 1, 2, 1.0, "", "Reported", "authenticated", [],
+                {}, "reported ", "PRIVATE"):
+        raw = payload(1, connected=1, pairs=[pair(1, 2, bad)])
+        assert wired.validate_result(raw) == wired.WiredSnapshot("malformed")
+        value = wired.WiredSnapshot("observed", total=1, connected=1,
+                                   pairs=(wired.WiredRatePair(1, 2, bad),))
+        assert not wired.valid_result(value)
+    for bad in ({"rx": 1, "tx": 2},
+                {**pair(1, 2, "reported"), "oper_status": 2},
+                {**pair(1, 2, "reported"), "identity": "PRIVATE"}):
+        assert wired.validate_result(payload(1, connected=1, pairs=[bad])) == wired.WiredSnapshot("malformed")
+    worst = payload(64, connected=64, capped=True,
+                    pairs=[pair((1 << 64) - 2, (1 << 64) - 2, "not_reported")] * 64)
+    assert len(json.dumps(worst)) <= 8192
+    assert wired.status_key(wired.validate_result(worst)) == "capped"
+
+
 def test_fixed_local_read_timeout_and_strict_output(monkeypatch):
     expected=complete_payload();run=Mock(return_value=(0,json.dumps(expected)))
     monkeypatch.setattr(pw,"run_ps",run);owner=object()
@@ -73,16 +97,22 @@ def test_fixed_local_read_timeout_and_strict_output(monkeypatch):
     run.assert_called_once_with(wired._READ_PS,timeout=5.0,merge_stderr=False)
     script=run.call_args.args[0]
     assert script.count("Get-NetAdapter -Physical -ErrorAction Stop | Select-Object -First 65")==1
+    assert script.count("Get-NetAdapter") == 1
+    assert script.count("['InterfaceOperationalStatus']") == 1
+    assert script.count("['OperationalStatusDownDefaultPortNotAuthenticated']") == 1
     for forbidden in ("-IncludeHidden", "Set-NetAdapter", "Enable-NetAdapter", "Disable-NetAdapter", "Get-NetIPAddress",
                       "InterfaceAlias", "InterfaceIndex", "InstanceID", "MacAddress", "PnPDeviceID", "NdisMedium']",
-                      "CimSession", "ComputerName", "Credential", "MediaDuplexState", "Test-NetConnection"):
+                      "CimSession", "ComputerName", "Credential", "MediaDuplexState", "Test-NetConnection",
+                      "Get-CimClass", "Get-WinEvent", "Get-Service", "netsh", "Cert:", "EapHost"):
         assert forbidden not in script
     for rc in (-1,-2,1,False):
         run.return_value=(rc,"PRIVATE");assert wired.read_wired_rates()==wired.WiredSnapshot()
     run.return_value=(0,json.dumps(payload(64,connected=64,capped=True,pairs=[pair((1<<64)-2,1)]*64)))
     assert wired.status_key(wired.read_wired_rates())=="capped"
     duplicate=json.dumps(expected).replace('"rx": 100000000','"rx": 100000000, "rx": 1')
-    for out in (None,"","PRIVATE",duplicate,"x"*8193,json.dumps({**expected,"name":"PRIVATE"})):
+    duplicate_auth=json.dumps(expected).replace('"auth_indicator": null','"auth_indicator": null, "auth_indicator": "reported"',1)
+    assert duplicate_auth != json.dumps(expected)
+    for out in (None,"","PRIVATE",duplicate,duplicate_auth,"x"*8193,json.dumps({**expected,"name":"PRIVATE"})):
         run.return_value=(0,out);assert wired.read_wired_rates()==wired.WiredSnapshot("malformed")
     run.side_effect=RuntimeError("PRIVATE")
     assert wired.read_wired_rates()==wired.WiredSnapshot()
@@ -121,6 +151,15 @@ function New-WiredRow {
     [void]$o.CimInstanceProperties.Add([Microsoft.Management.Infrastructure.CimProperty]::Create('Name','PRIVATE','String',$f))
     $o
 }
+function New-AuthRow {
+    param($Op=[uint32]2,$OpType='UInt32',$Flag=$true,$FlagType='Boolean',
+          $MissingOp=$false,$MissingFlag=$false,$Connection=1,$Medium=14,$MissingRx=$false,$MissingTx=$false)
+    $o=New-WiredRow -Connection $Connection -Medium $Medium -MissingRx $MissingRx -MissingTx $MissingTx
+    $f=[Microsoft.Management.Infrastructure.CimFlags]::None
+    if(-not $MissingOp){[void]$o.CimInstanceProperties.Add([Microsoft.Management.Infrastructure.CimProperty]::Create('InterfaceOperationalStatus',$Op,$OpType,$f))}
+    if(-not $MissingFlag){[void]$o.CimInstanceProperties.Add([Microsoft.Management.Infrastructure.CimProperty]::Create('OperationalStatusDownDefaultPortNotAuthenticated',$Flag,$FlagType,$f))}
+    $o
+}
 $a=New-WiredRow
 $b=New-WiredRow -Rx ([uint64]::Parse('18446744073709551614',[System.Globalization.CultureInfo]::InvariantCulture)) -Tx 1
 $c=New-WiredRow -Rx 0 -Tx ([uint64]::MaxValue)
@@ -148,6 +187,47 @@ $p=Project-WiredLinks @((New-WiredRow -Connection 2));if($p.disconnected -ne 1 -
 foreach($record in @((New-WiredRow -Class 'MSFT_Other'),(New-WiredRow -Namespace 'root/Other'),(New-WiredRow -BadHardware $true),(New-WiredRow -BadVirtual $true),[pscustomobject]@{HardwareInterface=$true})){
     $p=Project-WiredLinks @($record);if($p.invalid -ne 1 -or $p.connected -ne 0 -or $p.pairs.Count -ne 0){throw 'Invalid record accepted'}
 }
+$authCases=@(
+    @{row=(New-AuthRow);want='reported'},
+    @{row=(New-AuthRow -Flag $false);want='not_reported'},
+    @{row=(New-AuthRow -Op ([uint32]1) -Flag $false);want='not_reported'},
+    @{row=(New-AuthRow -Op ([uint32]1));want=$null},
+    @{row=(New-AuthRow -Op ([uint32]0));want=$null},
+    @{row=(New-AuthRow -Op ([uint32]3) -Flag $false);want=$null},
+    @{row=(New-AuthRow -Op ([uint32]4) -Flag $false);want=$null},
+    @{row=(New-AuthRow -Op ([uint32]5) -Flag $false);want=$null},
+    @{row=(New-AuthRow -Op ([uint32]6));want=$null},
+    @{row=(New-AuthRow -Op ([uint32]7));want=$null},
+    @{row=(New-AuthRow -Op ([uint32]99));want=$null},
+    @{row=(New-AuthRow -Op ([uint16]2) -OpType 'UInt16');want=$null},
+    @{row=(New-AuthRow -Op ([uint64]2) -OpType 'UInt64');want=$null},
+    @{row=(New-AuthRow -Op '2' -OpType 'String');want=$null},
+    @{row=(New-AuthRow -Op $true -OpType 'Boolean');want=$null},
+    @{row=(New-AuthRow -Flag 'true' -FlagType 'String');want=$null},
+    @{row=(New-AuthRow -Flag ([uint32]1) -FlagType 'UInt32');want=$null},
+    @{row=(New-AuthRow -Flag ([uint32]0) -FlagType 'UInt32');want=$null},
+    @{row=(New-AuthRow -MissingOp $true);want=$null},
+    @{row=(New-AuthRow -MissingFlag $true);want=$null}
+)
+foreach($case in $authCases){
+    $p=Project-WiredLinks @($case.row)
+    if($p.total -ne 1 -or $p.connected -ne 1 -or $p.pairs.Count -ne 1 -or
+       $p.pairs[0].rx -ne 100000000 -or $p.pairs[0].tx -ne 1000000000 -or
+       $case.want -cne $p.pairs[0].auth_indicator){throw 'Auth projection mismatch'}
+}
+$p=Project-WiredLinks @((New-AuthRow -MissingRx $true -MissingTx $true))
+if($p.connected -ne 1 -or $null -ne $p.pairs[0].rx -or $null -ne $p.pairs[0].tx -or $p.pairs[0].auth_indicator -cne 'reported'){throw 'Auth/rate independence'}
+$p=Project-WiredLinks @((New-AuthRow -Connection 2),(New-AuthRow -Medium 9))
+if($p.connected -ne 0 -or $p.disconnected -ne 1 -or $p.excluded -ne 1 -or $p.pairs.Count -ne 0){throw 'Auth eligibility mismatch'}
+# An exception in this optional new property must not discard the speed
+# values or change established count/status. Suppressed exception is not raw output.
+$authOriginal=(Get-Command Read-WiredAuthIndicator).ScriptBlock
+function Read-WiredAuthIndicator($r){throw 'PRIVATE'}
+try {
+    $p=Project-WiredLinks @($a)
+    if($p.connected -ne 1 -or $p.pairs[0].rx -ne 100000000 -or $p.pairs[0].tx -ne 1000000000 -or
+       $null -ne $p.pairs[0].auth_indicator){throw 'Auth optional read failure'}
+} finally {Set-Item Function:Read-WiredAuthIndicator $authOriginal}
 $p=Project-WiredLinks @();if($p.total -ne 0 -or $p.pairs.Count -ne 0){throw 'Empty mismatch'}
 $many=@(1..65 | ForEach-Object {$a});$p=Project-WiredLinks $many
 if($p.total -ne 64 -or $p.connected -ne 64 -or -not $p.capped -or $p.pairs.Count -ne 64){throw 'Cap mismatch'}
@@ -185,6 +265,16 @@ def test_bilingual_exact_rate_format_and_limits():
             lines=wired.display_lines(wired.validate_result(complete_payload()))
             assert lines[0]==i18n.t("wired_rates.result")
             assert lines[2]==i18n.t("wired_rates.row",index=1,rx="100 Mbit/s",tx="1000 Mbit/s")
+            assert lines[3]==i18n.t("wired_rates.auth_row",index=1,state=i18n.t("wired_rates.value_unknown"))
+            auth = wired.validate_result(payload(3,connected=3,pairs=[pair(None,None,"reported"),
+                pair(1,2,"not_reported"),pair(None,None)]))
+            detail = wired.display_lines(auth)
+            for index,state in ((1,"auth_reported"),(2,"auth_not_reported"),(3,"value_unknown")):
+                assert detail[2*index+1]==i18n.t("wired_rates.auth_row",index=index,state=i18n.t("wired_rates."+state))
+            boundaries = (("未报告不代表认证成功或无需认证","并非 TCP/UDP 端口或交换机端口编号","不要据此禁用认证")
+                          if lang=="zh" else ("Not reported does not mean authentication succeeded or is unnecessary",
+                          "not a TCP/UDP port or switch port number","do not disable authentication"))
+            assert all(fragment in detail[-1] for fragment in boundaries)
             assert wired._rate_label(1)=="0.000001 Mbit/s"
             assert wired._rate_label(2_500_123_456)=="2500.123456 Mbit/s"
             assert wired._rate_label((1<<64)-2)=="18446744073709.551614 Mbit/s"
@@ -250,12 +340,17 @@ def test_qt_explicit_read_partial_stale_cancel_clear_and_language(monkeypatch):
         assert not page.btn_wired_rates.isEnabled() and page.btn_wired_stop.isEnabled()
         page.finish_wired_rates(object(),wired.validate_result(complete_payload()))
         assert page._wired_rates is None
-        page.finish_wired_rates(owner,wired.validate_result(payload(1,connected=1,pairs=[pair(1,None)])))
+        # Positive auth indication is independent of missing rates. No new
+        # read, owner, or action; use the exact existing dialog.
+        observed=wired.validate_result(payload(3,connected=3,pairs=[pair(1,None,"reported"),
+            pair(None,None,"not_reported"),pair(None,None)]))
+        page.finish_wired_rates(owner,observed)
         for lang in ("zh","en"):
             i18n.set_language(lang);page.retranslate();app.processEvents()
             assert page.wired_rates_status.text()==i18n.t("wired_rates.partial")
-            _inspect_dialog(page,"\n".join(wired.display_lines(wired.validate_result(payload(1,connected=1,pairs=[pair(1,None)])))))
-            assert reads.count()==1
+            _inspect_dialog(page,"\n".join(wired.display_lines(observed)))
+            assert reads.count()==1 and stops.count()==0
+            assert page._wired_rates is observed and page.state.report is sentinel
         owner=object();assert page.begin_wired_rates(owner)
         assert page._wired_rates is None and not page.btn_wired_details.isEnabled()
         page.btn_wired_stop.click();assert stops.count()==1

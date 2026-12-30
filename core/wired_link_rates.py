@@ -22,6 +22,22 @@ function Read-WiredRate($r,$name) {
     }
     return $null
 }
+# NDIS operational-down flag is not an authentication verdict. Only the
+# provider's exact typed indication and coherent operational status count.
+function Read-WiredAuthIndicator($r) {
+    $op=$r.CimInstanceProperties['InterfaceOperationalStatus']
+    $flag=$r.CimInstanceProperties['OperationalStatusDownDefaultPortNotAuthenticated']
+    if ($null -eq $op -or $null -eq $flag -or
+        $op.CimType -ne [Microsoft.Management.Infrastructure.CimType]::UInt32 -or
+        $op.Value -isnot [uint32] -or $op.Value -notin @(1,2) -or
+        $flag.CimType -ne [Microsoft.Management.Infrastructure.CimType]::Boolean -or
+        $flag.Value -isnot [bool]) { return $null }
+    if ($flag.Value) {
+        if ($op.Value -eq 2) { return 'reported' }
+        return $null
+    }
+    return 'not_reported'
+}
 function Project-WiredLinks($rows) {
     if ($rows.Count -gt 65) { throw 'Unexpected result size' }
     $n=[Math]::Min(64,$rows.Count)
@@ -54,10 +70,11 @@ function Project-WiredLinks($rows) {
                 $counts.connection_unknown++; continue
             }
             if ($c.Value -eq 2) { $counts.disconnected++; continue }
-            $rx=$null; $tx=$null
+            $rx=$null; $tx=$null; $auth=$null
             try { $rx=Read-WiredRate $r 'ReceiveLinkSpeed' } catch {}
             try { $tx=Read-WiredRate $r 'TransmitLinkSpeed' } catch {}
-            $pairs.Add(@{rx=$rx;tx=$tx})
+            try { $auth=Read-WiredAuthIndicator $r } catch {}
+            $pairs.Add(@{rx=$rx;tx=$tx;auth_indicator=$auth})
             $counts.connected++
         } catch { $counts.invalid++ }
     }
@@ -81,6 +98,7 @@ _READ_PS = r"""
 class WiredRatePair:
     rx: int | None = None
     tx: int | None = None
+    auth_indicator: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +125,10 @@ def _valid_rate(value: object) -> bool:
     return value is None or (type(value) is int and 0 < value < _UINT64_MAX)
 
 
+def _valid_auth_indicator(value: object) -> bool:
+    return value is None or (type(value) is str and value in ("reported", "not_reported"))
+
+
 def valid_result(value: object) -> bool:
     if type(value) is not WiredSnapshot or type(value.state) is not str or type(value.capped) is not bool:
         return False
@@ -114,7 +136,8 @@ def valid_result(value: object) -> bool:
         return False
     if type(value.pairs) is not tuple or len(value.pairs) != value.connected:
         return False
-    if any(type(pair) is not WiredRatePair or not _valid_rate(pair.rx) or not _valid_rate(pair.tx) for pair in value.pairs):
+    if any(type(pair) is not WiredRatePair or not _valid_rate(pair.rx) or not _valid_rate(pair.tx)
+           or not _valid_auth_indicator(pair.auth_indicator) for pair in value.pairs):
         return False
     if value.state in ("unavailable", "malformed"):
         return not value.capped and not any(getattr(value, key) for key in _COUNT_KEYS)
@@ -129,10 +152,10 @@ def validate_result(raw: object) -> WiredSnapshot:
     pairs = raw["pairs"]
     if type(pairs) is not list or len(pairs) > _LIMIT:
         return malformed
-    if any(type(pair) is not dict or set(pair) != {"rx", "tx"} for pair in pairs):
+    if any(type(pair) is not dict or set(pair) != {"rx", "tx", "auth_indicator"} for pair in pairs):
         return malformed
     value = WiredSnapshot("observed", *(raw[key] for key in _COUNT_KEYS), raw["capped"],
-                          tuple(WiredRatePair(pair["rx"], pair["tx"]) for pair in pairs))
+                          tuple(WiredRatePair(pair["rx"], pair["tx"], pair["auth_indicator"]) for pair in pairs))
     return value if valid_result(value) else malformed
 
 
@@ -200,5 +223,8 @@ def display_lines(value: WiredSnapshot) -> list[str]:
         lines.append(t("wired_rates.counts", **{key: getattr(value, key) for key in _COUNT_KEYS}))
         for index, pair in enumerate(value.pairs, 1):
             lines.append(t("wired_rates.row", index=index, rx=_rate_label(pair.rx), tx=_rate_label(pair.tx)))
+            auth_label = ("wired_rates.value_unknown" if pair.auth_indicator is None
+                          else "wired_rates.auth_" + pair.auth_indicator)
+            lines.append(t("wired_rates.auth_row", index=index, state=t(auth_label)))
     lines.append(t("wired_rates.caution"))
     return lines
