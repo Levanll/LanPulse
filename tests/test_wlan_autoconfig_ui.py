@@ -259,7 +259,7 @@ def test_actual_autoconfig_inputs_bool_locale_and_details(tmp_path,monkeypatch):
         token=object();assert panel.begin(token,_GUID)
         panel.finish(object(),value);assert panel._owner is token and panel._snapshot is None
         panel.finish(token,value);assert panel._snapshot==value
-        controls=(panel.hint,panel.hint_entry,panel.hint_source,panel.entry_input,panel.btn_read,
+        controls=(panel.hint,panel.hint_entry,panel.hint_source,panel.hint_wcm,panel.hint_wcm_boundary,panel.hint_wcm_safety,panel.entry_input,panel.btn_read,
                   panel.btn_stop,panel.btn_details,panel.btn_clear,panel.status)
         for lang in ("zh","en"):
             i18n.set_language(lang);page.retranslate();app.processEvents()
@@ -313,6 +313,94 @@ def test_actual_autoconfig_inputs_bool_locale_and_details(tmp_path,monkeypatch):
         assert not panel.btn_read.isEnabled() and panel.status.text()==i18n.t("wlan_autoconfig.session_blocked")
         assert svc.session_blocked() and requests.count()==0 and state.report is None and not window._runner.busy
         forbidden.assert_not_called()
+    finally:
+        window.close();window.deleteLater();i18n.set_language(old);app.processEvents()
+
+
+def test_actual_wcm_guidance_is_static_and_keeps_existing_result(tmp_path,monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtTest import QSignalSpy,QTest
+    from app.ui import main_window as mw
+    app,old,window,state,prefs,forbidden,audit=_setup(tmp_path,monkeypatch)
+    page=window.scenario_page;panel=page.wlan_autoconfig;scroll=page._scenario_scroll
+    labels=(panel.hint_wcm,panel.hint_wcm_boundary,panel.hint_wcm_safety)
+    keys=("wlan_autoconfig.hint_wcm","wlan_autoconfig.hint_wcm_boundary","wlan_autoconfig.hint_wcm_safety")
+    monkeypatch.setattr(mw,"read_owned_wlan_autoconfig",forbidden)
+    requests=QSignalSpy(panel.requested);stops=QSignalSpy(panel.stop_requested)
+    value=sample();before_prefs=prefs.as_dict();before_audit=audit.call_count
+    targets=page._diagnostic_index_targets()
+    expected={
+        "zh": (("网线","扩展坞","VPN","断开或无法重连","Windows 多连接管理","设备策略","同时保持多种连接"),
+               ("接口跃点数","WLAN 自动配置状态","不证明网卡故障"),
+               ("厂商或 IT","不要仅凭此提示","关闭 VPN","安全防护","绕过管理策略")),
+        "en": (("Ethernet","docking","VPN","drops or won't reconnect","Windows connection management","device policy","simultaneous connections"),
+               ("interface metrics","WLAN AutoConfig flag","does not establish an adapter fault"),
+               ("device vendor or IT","Do not disable VPN","security protections","bypass managed policy")),
+    }
+    def assert_ordered_geometry(language, scale):
+        # _fit_reach has already settled each label's complete visibility
+        # and measured natural height. Capture shared-parent coordinates
+        # twice; a stable overlap is a failure, not a reason to retry.
+        ordered=(panel.hint_source,*labels,panel.entry_input)
+        parent=ordered[0].parentWidget()
+        semantic=(language,scale,"wcm_order")
+        previous=None
+        for _ in range(10):
+            app.processEvents();QTest.qWait(3)
+            viewport=scroll.viewport()
+            geometry=tuple((c.x(),c.y(),c.width(),c.height()) for c in ordered)
+            sample=(viewport.width(),viewport.height(),
+                    None if parent is None else (parent.width(),parent.height()),geometry)
+            assert parent is not None and all(c.parentWidget() is parent for c in ordered), (
+                "WLAN AutoConfig shared-parent geometry",semantic,sample)
+            if sample==previous:
+                assert all(w>0 and h>0 for _,_,w,h in geometry) and all(
+                    a[1]+a[3]-1<b[1] for a,b in zip(geometry,geometry[1:])), (
+                    "WLAN AutoConfig stable ordered geometry",semantic,sample)
+                return
+            previous=sample
+        raise AssertionError(("WLAN AutoConfig ordered geometry unsettled",semantic,previous))
+
+    try:
+        assert len(targets)==24 and targets["wlan_autoconfig"]==(panel.hint,panel.entry_input)
+        panel.entry_input.setPlainText(_GUID)
+        token=object();assert panel.begin(token,_GUID);panel.finish(token,value)
+        for language in ("zh","en"):
+            i18n.set_language(language);page.retranslate();app.processEvents()
+            for label,key,fragments in zip(labels,keys,expected[language]):
+                assert label.text()==i18n.t(key)
+                assert all(part in label.text() for part in fragments)
+                assert label.textFormat()==Qt.TextFormat.PlainText and label.wordWrap()
+                assert label.textInteractionFlags()==Qt.TextInteractionFlag.NoTextInteraction
+                assert label.contextMenuPolicy()==Qt.ContextMenuPolicy.NoContextMenu
+            styles=tuple(label.styleSheet() for label in labels)
+            heights=tuple(QFontMetrics(label.font()).height() for label in labels)
+            try:
+                for larger in (False,True):
+                    if larger:
+                        for label,style,height in zip(labels,styles,heights):
+                            label.setStyleSheet(style+f"\nfont-size:{max(16,height*2)}px;")
+                        app.processEvents()
+                        assert all(QFontMetrics(label.font()).height()>height for label,height in zip(labels,heights))
+                    for n,label in enumerate(labels):
+                        _fit_reach(app,scroll,label,True,(language,larger,"wcm",n))
+                        QTest.mouseClick(label,Qt.MouseButton.LeftButton)
+                        app.processEvents()
+                        assert requests.count()==stops.count()==0
+                        assert panel._owner is window._wlan_autoconfig_owner is None
+                        assert panel.entry_input.toPlainText()==_GUID and panel._snapshot is value
+                        assert not window._runner.busy and not window._pending_kind
+                        assert state.report is None and prefs.as_dict()==before_prefs and audit.call_count==before_audit
+                        assert page._diagnostic_index_targets()==targets and panel._dialog is None
+                        forbidden.assert_not_called()
+                    assert_ordered_geometry(language,larger)
+            finally:
+                _restore_styles(labels,styles);app.processEvents()
+            assert all(QFontMetrics(label.font()).height()==height for label,height in zip(labels,heights))
+            for n,label in enumerate(labels):
+                _fit_reach(app,scroll,label,True,(language,"restored","wcm",n))
+            assert_ordered_geometry(language,"restored")
     finally:
         window.close();window.deleteLater();i18n.set_language(old);app.processEvents()
 
@@ -502,10 +590,28 @@ def test_actual_autoconfig_narrow_scaled_geometry_no_horizontal_regression(monke
                     token=object();assert panel.begin(token,_GUID);panel.finish(token,sample())
                     app.processEvents()
                     if width==813:assert scroll.horizontalScrollBar().maximum()==0
-                    for n,control in enumerate((panel.hint,panel.hint_entry,panel.hint_source,panel.entry_input,
+                    for n,control in enumerate((panel.hint,panel.hint_entry,panel.hint_source,panel.hint_wcm,panel.hint_wcm_boundary,panel.hint_wcm_safety,panel.entry_input,
                                                  panel.btn_read,panel.btn_stop,panel.btn_details,panel.btn_clear,panel.status)):
                         _fit_reach(app,scroll,control,isinstance(control,QLabel),(language,width,scale,n))
                         if isinstance(control,QPushButton):_assert_button_natural_width(control,(language,width,scale,n))
+                    if scale==1.0 and width in (813,570):
+                        from PySide6.QtGui import QFontMetrics
+                        labels=(panel.hint_wcm,panel.hint_wcm_boundary,panel.hint_wcm_safety)
+                        styles=tuple(label.styleSheet() for label in labels)
+                        heights=tuple(QFontMetrics(label.font()).height() for label in labels)
+                        try:
+                            for label,style,height in zip(labels,styles,heights):
+                                label.setStyleSheet(style+f"\nfont-size:{max(16,height*2)}px;")
+                            app.processEvents()
+                            assert all(QFontMetrics(label.font()).height()>height for label,height in zip(labels,heights))
+                            for n,label in enumerate(labels):
+                                _fit_reach(app,scroll,label,True,(language,width,"wcm_2x",n))
+                        finally:
+                            _restore_styles(labels,styles);app.processEvents()
+                        assert all(QFontMetrics(label.font()).height()==height for label,height in zip(labels,heights))
+                        if width==813:assert scroll.horizontalScrollBar().maximum()==0
+                        for n,label in enumerate(labels):
+                            _fit_reach(app,scroll,label,True,(language,width,"wcm_restored",n))
                     forbidden.assert_not_called()
                 finally:
                     page.close();page.deleteLater();app.processEvents()
