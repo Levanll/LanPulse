@@ -236,6 +236,8 @@ def test_main_window_owner_wrapper_busy_stop_and_failure():
     runner=Mock(busy=True);runner.run.return_value=True;runner.cancel.return_value=True
     page=Mock();page.begin_connection_cost.return_value=True
     w=SimpleNamespace(_closing=False,_runner=runner,_pending_kind="repair",_cost_owner=None,scenario_page=page,toast=Mock())
+    w._peer_admission_depth = 0
+    w._peer_begin = lambda begin, *args: mw.MainWindow._peer_begin(w, begin, *args)
     w._finish_connection_cost=lambda *a,**k:mw.MainWindow._finish_connection_cost(w,*a,**k)
     mw.MainWindow._on_connection_cost_requested(w)
     page.begin_connection_cost.assert_not_called();runner.run.assert_not_called()

@@ -354,6 +354,8 @@ def test_mtu_main_window_owner_wrapper_busy_stop_and_failure():
     page.begin_mtu_store.side_effect=begin
     page.finish_mtu_store.side_effect=finish
     w=SimpleNamespace(_closing=False,_runner=runner,_pending_kind="repair",_mtu_store_owner=None,scenario_page=page,toast=Mock())
+    w._peer_admission_depth = 0
+    w._peer_begin = lambda begin, *args: mw.MainWindow._peer_begin(w, begin, *args)
     w._finish_mtu_store=lambda *a,**k:mw.MainWindow._finish_mtu_store(w,*a,**k)
     mw.MainWindow._on_mtu_store_requested(w)
     page.begin_mtu_store.assert_not_called();runner.run.assert_not_called()

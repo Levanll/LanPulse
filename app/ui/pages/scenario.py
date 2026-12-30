@@ -69,6 +69,7 @@ from app.ui.pages.wlan_phy_capability import WlanPhyPanel
 from app.ui.pages.wlan_autoconfig import WlanAutoConfigPanel
 from app.ui.pages.ipv4_neighbor_cache import IPv4NeighborPanel
 from app.ui.pages.port_bind_guide import PortBindGuidePanel
+from app.ui.pages.port_exclusion_membership import PortExclusionMembership
 from app.ui.pages.wifi_manual_guide import WifiManualGuideButton
 from app.ui.pages.wifi_saved_networks import WifiSavedNetworksButton
 
@@ -1368,6 +1369,8 @@ class ScenarioPage(QWidget):
         self.remote_tcp = RemoteTcpPanel()
         lay.addWidget(self.remote_tcp, 0, Qt.AlignmentFlag.AlignLeft)
         self.port_bind_guide = PortBindGuidePanel()
+        self.port_exclusion = PortExclusionMembership()
+        self.port_bind_guide.body.addWidget(self.port_exclusion)
         lay.addWidget(self.port_bind_guide, 0, Qt.AlignmentFlag.AlignLeft)
         self._fit_bounded_panels()
 
@@ -1906,10 +1909,19 @@ class ScenarioPage(QWidget):
 
     def hideEvent(self, event) -> None:  # noqa: N802
         self._invalidate_diagnostic_index()
+        if hasattr(self, "port_exclusion"):
+            self.port_exclusion.drop()
         super().hideEvent(event)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        if hasattr(self, "port_exclusion"):
+            self.port_exclusion._render()
 
     def closeEvent(self, event) -> None:  # noqa: N802
         self._invalidate_diagnostic_index()
+        if hasattr(self, "port_exclusion"):
+            self.port_exclusion.drop()
         super().closeEvent(event)
 
     def _close_resume_dialog(self) -> None:
@@ -3213,6 +3225,7 @@ class ScenarioPage(QWidget):
         self.wlan_autoconfig.retranslate()
         self.ipv4_neighbor.retranslate()
         self.port_bind_guide.retranslate()
+        self.port_exclusion.retranslate()
         self.discovery_services_hint.setText(t("discovery_services.hint"))
         self.btn_discovery_services.setText(t("discovery_services.read"))
         self.btn_discovery_stop.setText(t("discovery_services.stop"))

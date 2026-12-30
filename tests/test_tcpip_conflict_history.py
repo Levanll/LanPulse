@@ -216,6 +216,8 @@ def test_main_window_owner_wrapper_busy_stop_and_failure():
     runner=Mock(busy=True);runner.run.return_value=True;runner.cancel.return_value=True
     page=Mock();page.begin_conflict_history.return_value=True
     w=SimpleNamespace(_closing=False,_runner=runner,_pending_kind="repair",_conflict_owner=None,scenario_page=page,toast=Mock())
+    w._peer_admission_depth = 0
+    w._peer_begin = lambda begin, *args: mw.MainWindow._peer_begin(w, begin, *args)
     w._finish_conflict_history=lambda *a,**k:mw.MainWindow._finish_conflict_history(w,*a,**k)
     mw.MainWindow._on_conflict_history_requested(w)
     page.begin_conflict_history.assert_not_called();runner.run.assert_not_called()

@@ -15,7 +15,7 @@ from threading import Event
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QButtonGroup, QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QMainWindow,
-    QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
+    QApplication, QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from core import platform_win as pw
@@ -62,6 +62,9 @@ from core.wlan_phy_capability import (WlanPhyReadResult, WlanPhySnapshot, read_o
     valid_result as valid_wlan_phy)
 from core.wlan_autoconfig import (WlanAutoConfigReadResult, WlanAutoConfigSnapshot, read_owned_wlan_autoconfig,
     valid_result as valid_wlan_autoconfig)
+from core.excluded_port_member_runner import (ExclusionReadResult, ExclusionSnapshot, read_for_ui as read_port_exclusion,
+    seal_session as seal_port_exclusion_session, session_blocked as port_exclusion_session_blocked,
+    valid_result as valid_port_exclusion)
 from core.dhcp_client_service import (DhcpClientServiceReadResult, DhcpClientServiceSnapshot,
     read_owned_dhcp_client_service, valid_result as valid_dhcp_client_service)
 from core.network_discovery_services import DiscoveryServiceSnapshot, DiscoveryReadResult, read_owned_discovery_services, valid_result as valid_discovery_services
@@ -152,6 +155,7 @@ class MainWindow(QMainWindow):
         self._runner.finished.connect(self._on_task_done)
         self._runner.failed.connect(self._on_task_failed)
         self._runner.cancelled.connect(self._on_task_cancelled)
+        self._runner.sensitive_blocked.connect(self._on_port_exclusion_quarantined)
         self._closing = False
         self._dns_flush_confirming = False
         self._prune_pending = False
@@ -171,6 +175,8 @@ class MainWindow(QMainWindow):
         self._wlan_radio_owner: object | None = None
         self._wlan_phy_owner: object | None = None
         self._wlan_autoconfig_owner: object | None = None
+        self._port_exclusion_lane = None
+        self._peer_admission_depth = 0
         self._ipv4_neighbor_owner: object | None = None
         self._discovery_owner: object | None = None
         self._binding_owner: object | None = None
@@ -457,6 +463,8 @@ class MainWindow(QMainWindow):
         self.scenario_page.wlan_phy.stop_requested.connect(self._on_wlan_phy_stop_requested)
         self.scenario_page.wlan_autoconfig.requested.connect(self._on_wlan_autoconfig_requested)
         self.scenario_page.wlan_autoconfig.stop_requested.connect(self._on_wlan_autoconfig_stop_requested)
+        self.scenario_page.port_exclusion.requested.connect(self._on_port_exclusion_requested)
+        self.scenario_page.port_exclusion.stop_requested.connect(self._on_port_exclusion_stop_requested)
         self.scenario_page.ipv4_neighbor.requested.connect(self._on_ipv4_neighbor_requested)
         self.scenario_page.ipv4_neighbor.stop_requested.connect(self._on_ipv4_neighbor_stop_requested)
         self.scenario_page.discovery_services_requested.connect(self._on_discovery_services_requested)
@@ -922,7 +930,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("resume.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_resume(kind, owner):
+        if not self._peer_begin(self.scenario_page.begin_resume, kind, owner):
             return
         self._resume_owner, self._resume_stop = owner, Event()
         self._pending_kind = "resume"
@@ -955,7 +963,7 @@ class MainWindow(QMainWindow):
         if normalize_port(port) is None:
             return
         owner = object()
-        if not self.scenario_page.local_listener.begin(owner, port):
+        if not self._peer_begin(self.scenario_page.local_listener.begin, owner, port):
             return
         self._listener_owner = owner
         self._pending_kind = "local_listener"
@@ -991,7 +999,7 @@ class MainWindow(QMainWindow):
         if normalize_port(port) is None:
             return
         owner = object()
-        if not panel.begin(owner, port):
+        if not self._peer_begin(panel.begin, owner, port):
             return
         # A dialog can reject during render and synchronously admit another task.
         if (self._closing or self._runner is not runner or self.scenario_page is not page
@@ -1041,7 +1049,7 @@ class MainWindow(QMainWindow):
         if normalize_index(index) is None or normalize_family(family) is None:
             return
         owner = object()
-        if not panel.begin(owner, index, family):
+        if not self._peer_begin(panel.begin, owner, index, family):
             return
         # Rendering a dialog can reenter another admission. Recheck the owner and inputs.
         if (self._closing or self._runner is not runner or self.scenario_page is not page
@@ -1094,7 +1102,7 @@ class MainWindow(QMainWindow):
         if normalize_dns_reg_index(index) is None:
             return
         owner = object()
-        if not panel.begin(owner, index):
+        if not self._peer_begin(panel.begin, owner, index):
             return
         # Rendering a dialog can reenter another admission. Recheck the owner and inputs.
         if (self._closing or self._runner is not runner or self.scenario_page is not page
@@ -1147,7 +1155,7 @@ class MainWindow(QMainWindow):
         if normalize_cache_entry(entry) is None:
             return
         owner = object()
-        if not panel.begin(owner, entry):
+        if not self._peer_begin(panel.begin, owner, entry):
             return
         # Rendering a dialog can reenter another admission. Recheck the owner and inputs.
         if (self._closing or self._runner is not runner or self.scenario_page is not page
@@ -1200,7 +1208,7 @@ class MainWindow(QMainWindow):
         if normalize_private_ipv4(entry) is None or normalize_neighbor_index(index) is None:
             return
         owner = object()
-        if not panel.begin(owner, entry, index):
+        if not self._peer_begin(panel.begin, owner, entry, index):
             return
         # Rendering a dialog can reenter another admission. Recheck the owner and inputs.
         if (self._closing or self._runner is not runner or self.scenario_page is not page
@@ -1252,7 +1260,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("dhcp_client_service.busy"))
             return
         owner = object()
-        if not panel.begin(owner):
+        if not self._peer_begin(panel.begin, owner):
             return
         # Rendering can reenter another admission. Recheck owner and task.
         if (self._closing or self._runner is not runner or self.scenario_page is not page
@@ -1304,7 +1312,7 @@ class MainWindow(QMainWindow):
         if normalize_remote_ipv4(entry) is None or normalize_port(port) is None:
             return
         owner = object()
-        if not panel.begin(owner, entry, port):
+        if not self._peer_begin(panel.begin, owner, entry, port):
             return
         # Recheck exact input and provisional ownership after synchronous render.
         if (self._closing or self._runner is not runner or self.scenario_page is not page
@@ -1371,7 +1379,7 @@ class MainWindow(QMainWindow):
         if not valid_wlan_guid(entry):
             return
         owner = object()
-        if not panel.begin(owner, entry):
+        if not self._peer_begin(panel.begin, owner, entry):
             self._refresh_wlan_latch(page, panel)
             return
         # Recheck the exact input, owner, latch and task after synchronous rendering.
@@ -1444,7 +1452,7 @@ class MainWindow(QMainWindow):
         if not valid_wlan_guid(entry):
             return
         owner = object()
-        if not panel.begin(owner, entry):
+        if not self._peer_begin(panel.begin, owner, entry):
             self._refresh_wlan_latch(page, panel)
             return
         # Recheck the exact input, owner, latch and task after synchronous rendering.
@@ -1517,7 +1525,7 @@ class MainWindow(QMainWindow):
         if not valid_wlan_guid(entry):
             return
         owner = object()
-        if not panel.begin(owner, entry):
+        if not self._peer_begin(panel.begin, owner, entry):
             self._refresh_wlan_latch(page, panel)
             return
         # Recheck the exact input, owner, latch and task after synchronous rendering.
@@ -1574,6 +1582,124 @@ class MainWindow(QMainWindow):
         panel.finish(owner, result, render=not self._closing)
         self._refresh_wlan_latch(page, panel)
 
+    def _peer_begin(self, begin, *args):
+        """Reserve the synchronous pre-pending render of an existing peer."""
+        self._peer_admission_depth += 1
+        try:
+            return begin(*args)
+        finally:
+            self._peer_admission_depth -= 1
+
+    def _on_port_exclusion_requested(self, entry: str, generation: object) -> None:
+        runner, page = self._runner, self.scenario_page
+        panel = page.port_exclusion
+        if self._closing or self.stack.currentIndex() != self.PAGE_SCENARIO or not panel.isVisible():
+            return
+        if not runner.sensitive_admissible:
+            seal_port_exclusion_session()
+        if QApplication.activeModalWidget() is not None or port_exclusion_session_blocked():
+            panel._render()
+            return
+        if (runner.busy or self._pending_kind or self._port_exclusion_lane is not None
+                or self._peer_admission_depth):
+            self.toast.show_message(t("port_exclusion_member.busy"))
+            return
+        try:
+            owner, cancel = object(), Event()
+        except Exception:
+            return
+        if not panel.begin(owner, entry, generation):
+            return
+        # Synchronous render can reenter Stop, edits, navigation or task start.
+        if (self._closing or self._runner is not runner or self.scenario_page is not page
+                or page.port_exclusion is not panel or self.stack.currentIndex() != self.PAGE_SCENARIO
+                or runner.busy or self._pending_kind or self._port_exclusion_lane is not None
+                or self._peer_admission_depth or not runner.sensitive_admissible
+                or port_exclusion_session_blocked() or not panel.current(owner, entry, generation)):
+            if not runner.sensitive_admissible:
+                seal_port_exclusion_session()
+            panel.finish(owner, None, render=not self._closing, accept=False)
+            return
+        lane = (runner, page, panel, owner, entry, generation, cancel)
+        self._port_exclusion_lane = lane
+        self._pending_kind = "port_exclusion"
+        disposition = runner.run_sensitive(read_port_exclusion, request_token=owner,
+                                           owner=owner, port=entry, cancel=cancel)
+        if self._port_exclusion_lane is not lane or self._pending_kind != "port_exclusion":
+            return
+        if disposition == "uncertain":
+            self._on_port_exclusion_quarantined(owner)
+        elif disposition != "started":
+            # Refusal is before the sensitive pool.start call. No fallback.
+            seal_port_exclusion_session()
+            self._pending_kind = ""
+            self._finish_port_exclusion(None, failed=True)
+
+    def _on_port_exclusion_quarantined(self, owner: object) -> None:
+        lane = self._port_exclusion_lane
+        if (lane is None or lane[3] is not owner or lane[0] is not self._runner
+                or self._pending_kind != "port_exclusion"):
+            return
+        runner, page, panel, current, entry, generation, cancel = lane
+        seal_port_exclusion_session()
+        cancel.set()
+        runner.cancel()
+        # Retain the exact lane/pending/busy gate; no fake task completion.
+        panel.quarantine(owner)
+        if self._closing:
+            self._closing = False
+            self.setEnabled(True)
+        self._set_status(t("port_exclusion_member.quarantined"))
+
+    def _on_port_exclusion_stop_requested(self, owner: object) -> None:
+        if self._closing or owner is None:
+            return
+        lane = self._port_exclusion_lane
+        if lane is None:
+            # Provisional begin has not yet published a worker. A synchronous
+            # Stop invalidates its generation; no native request is admitted.
+            panel = self.scenario_page.port_exclusion
+            if panel._owner is owner:
+                panel.stop(owner)
+            return
+        runner, page, panel, current, entry, generation, cancel = lane
+        if (owner is not current or panel._owner is not owner
+                or self._runner is not runner or self._pending_kind != "port_exclusion"):
+            return
+        # TaskRunner.cancel owns a different Event; explicitly cancel this
+        # exact native request before asking the runner to discard its result.
+        panel.stop(owner, render=False)
+        cancel.set()
+        runner.cancel()
+        if self._port_exclusion_lane is lane and not self._closing:
+            if runner.sensitive_quarantined:
+                panel.quarantine(owner)
+            else:
+                panel._render()
+
+    def _finish_port_exclusion(self, value, *, failed: bool = False) -> None:
+        lane, self._port_exclusion_lane = self._port_exclusion_lane, None
+        if lane is None:
+            return
+        runner, page, panel, owner, entry, generation, cancel = lane
+        if failed and self._runner is runner:
+            # A sensitive scheduler/worker failure outside read_for_ui has
+            # no verified native receipt. Seal this exact feature lane.
+            seal_port_exclusion_session()
+        same = (not self._closing and self._runner is runner and self.scenario_page is page
+                and page.port_exclusion is panel and self.stack.currentIndex() == self.PAGE_SCENARIO)
+        accepted = same and not cancel.is_set() and panel.current(owner, entry, generation)
+        if (type(value) is ExclusionReadResult and value.owner is owner
+                and valid_port_exclusion(value.snapshot)):
+            result = value.snapshot
+        elif failed:
+            result = ExclusionSnapshot()
+        elif value is not None:
+            result = ExclusionSnapshot("malformed")
+        else:
+            result = None
+        panel.finish(owner, result, render=same, accept=accepted)
+
     def _refresh_wlan_latch(self, page, source) -> None:
         """Reflect the shared permanent native latch in all independent peer panels."""
         if self._closing or self.scenario_page is not page or not wlan_radio_session_blocked():
@@ -1601,7 +1727,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("rsc_status.busy"))
             return
         owner = object()
-        if not panel.begin(owner):
+        if not self._peer_begin(panel.begin, owner):
             return
         # Rendering can reenter another admission. Recheck owner and task.
         if (self._closing or self._runner is not runner or self.scenario_page is not page
@@ -1651,7 +1777,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("prefix_precedence.busy"))
             return
         owner = object()
-        if not panel.begin(owner):
+        if not self._peer_begin(panel.begin, owner):
             return
         # Rendering can synchronously stop, clear, close or admit another task.
         if (self._closing or self._runner is not runner or self.scenario_page is not page
@@ -1712,7 +1838,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("ncsi_probe.task_busy"))
             return
         owner = object()
-        if not panel.begin(owner):
+        if not self._peer_begin(panel.begin, owner):
             return
         # Rendering can synchronously stop, clear, close or admit another task.
         if (self._closing or self._runner is not runner or self.scenario_page is not page
@@ -1767,7 +1893,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("smb_policy.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_smb_policy(owner):
+        if not self._peer_begin(self.scenario_page.begin_smb_policy, owner):
             return
         self._smb_owner = owner
         self._pending_kind = "smb_policy"
@@ -1798,7 +1924,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("discovery_services.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_discovery_services(owner):
+        if not self._peer_begin(self.scenario_page.begin_discovery_services, owner):
             return
         self._discovery_owner = owner
         self._pending_kind = "discovery_services"
@@ -1829,7 +1955,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("protocol_bindings.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_protocol_bindings(owner):
+        if not self._peer_begin(self.scenario_page.begin_protocol_bindings, owner):
             return
         self._binding_owner = owner
         self._pending_kind = "protocol_bindings"
@@ -1862,7 +1988,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("ipv6_global_policy.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_ipv6_global_policy(owner):
+        if not self._peer_begin(self.scenario_page.begin_ipv6_global_policy, owner):
             return
         self._ipv6_policy_owner = owner
         self._pending_kind = "ipv6_global_policy"
@@ -1895,7 +2021,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("firewall_profile.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_firewall_policy(owner):
+        if not self._peer_begin(self.scenario_page.begin_firewall_policy, owner):
             return
         self._firewall_owner = owner
         self._pending_kind = "firewall_policy"
@@ -1928,7 +2054,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("wired_rates.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_wired_rates(owner):
+        if not self._peer_begin(self.scenario_page.begin_wired_rates, owner):
             return
         self._wired_owner = owner
         self._pending_kind = "wired_rates"
@@ -1962,7 +2088,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("power_config.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_power_config(owner):
+        if not self._peer_begin(self.scenario_page.begin_power_config, owner):
             return
         self._power_owner = owner
         self._pending_kind = "power_config"
@@ -1995,7 +2121,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("default_neighbor.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_default_neighbor(owner):
+        if not self._peer_begin(self.scenario_page.begin_default_neighbor, owner):
             return
         self._neighbor_owner = owner
         self._pending_kind = "default_neighbor"
@@ -2028,7 +2154,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("dns_client_service.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_dns_client_service(owner):
+        if not self._peer_begin(self.scenario_page.begin_dns_client_service, owner):
             return
         self._dns_client_owner = owner
         self._pending_kind = "dns_client_service"
@@ -2063,7 +2189,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("mtu_store.busy"))
             return
         owner = object()
-        if not page.begin_mtu_store(owner):
+        if not self._peer_begin(page.begin_mtu_store, owner):
             return
         # Rendering can reject a modal and synchronously reenter another
         # admission or close callback. Do not overwrite the new task owner.
@@ -2105,7 +2231,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("conflict_history.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_conflict_history(owner):
+        if not self._peer_begin(self.scenario_page.begin_conflict_history, owner):
             return
         self._conflict_owner = owner
         self._pending_kind = "conflict_history"
@@ -2138,7 +2264,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("wpad_config.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_wpad_config(owner):
+        if not self._peer_begin(self.scenario_page.begin_wpad_config, owner):
             return
         self._wpad_owner = owner
         self._pending_kind = "wpad_config"
@@ -2171,7 +2297,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("connection_cost.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_connection_cost(owner):
+        if not self._peer_begin(self.scenario_page.begin_connection_cost, owner):
             return
         self._cost_owner = owner
         self._pending_kind = "connection_cost"
@@ -2204,7 +2330,7 @@ class MainWindow(QMainWindow):
             self.toast.show_message(t("doh_correlation.busy"))
             return
         owner = object()
-        if not self.scenario_page.begin_doh_correlation(owner):
+        if not self._peer_begin(self.scenario_page.begin_doh_correlation, owner):
             return
         self._doh_owner = owner
         self._pending_kind = "doh_correlation"
@@ -2716,6 +2842,9 @@ class MainWindow(QMainWindow):
         if kind == "wlan_autoconfig":
             self._finish_wlan_autoconfig(value)
             return
+        if kind == "port_exclusion":
+            self._finish_port_exclusion(value)
+            return
         if kind == "smb_policy":
             self._finish_smb_policy(value)
             return
@@ -2928,6 +3057,8 @@ class MainWindow(QMainWindow):
             self._finish_wlan_phy(None)
         if kind == "wlan_autoconfig":
             self._finish_wlan_autoconfig(None)
+        if kind == "port_exclusion":
+            self._finish_port_exclusion(None)
         if kind == "smb_policy":
             self._finish_smb_policy(None)
 
@@ -3046,6 +3177,13 @@ class MainWindow(QMainWindow):
             return
         if kind == "wlan_autoconfig":
             self._finish_wlan_autoconfig(None, failed=True)
+            return
+        if kind == "port_exclusion":
+            self._finish_port_exclusion(None, failed=True)
+            # This fixed failure arrives only after the exact sensitive
+            # terminal/pool drain. A prior confirmed close must not hang.
+            if self._closing:
+                self.close()
             return
         if kind == "smb_policy":
             self._finish_smb_policy(None, failed=True)
@@ -3310,9 +3448,24 @@ class MainWindow(QMainWindow):
             box.button(QMessageBox.StandardButton.Yes).setText(t("msg.exit_cancel_task"))
             box.button(QMessageBox.StandardButton.No).setText(t("msg.exit_keep_running"))
             box.setDefaultButton(QMessageBox.StandardButton.No)
+            prior_exclusion = self._port_exclusion_lane if self._pending_kind == "port_exclusion" else None
             if box.exec() != QMessageBox.StandardButton.Yes:
                 return
             if self._runner.busy:
+                # Confirmation for a finished exclusion must not cancel a
+                # replacement task that began in the nested modal loop.
+                if prior_exclusion is not None and self._port_exclusion_lane is not prior_exclusion:
+                    return
+                if self._pending_kind == "port_exclusion":
+                    lane = self._port_exclusion_lane
+                    if lane is None or lane is not prior_exclusion or lane[0] is not self._runner:
+                        return
+                    lane[6].set()
+                    if self._runner.sensitive_quarantined:
+                        self._on_port_exclusion_quarantined(lane[3])
+                        self.toast.show_message(t("port_exclusion_member.quarantine_close"))
+                        return
+                    lane[2].stop(lane[3], render=False)
                 if self._pending_kind == "resume" and self._resume_stop is not None:
                     self._resume_stop.set()
                 if self._pending_kind == "observation" and self._observation_stop is not None:
