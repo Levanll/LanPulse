@@ -351,7 +351,9 @@ def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,mo
                     vbar=scroll.verticalScrollBar()
                     hbar=scroll.horizontalScrollBar()
                     focus=app.focusWidget()
-                    roles=(("hint",hint),("read",page.btn_smb_policy),
+                    roles=(("hint",hint),("ntlm_hint",page.smb_policy_ntlm_hint),
+                           ("ntlm_boundary",page.smb_policy_ntlm_boundary),
+                           ("ntlm_safety",page.smb_policy_ntlm_safety),("read",page.btn_smb_policy),
                            ("stop",page.btn_smb_stop),("details",page.btn_smb_details),
                            ("clear",page.btn_smb_clear),("status",page.smb_policy_status))
                     position=hint.mapTo(viewport,QPoint(0,0))
@@ -479,7 +481,9 @@ def test_actual_main_min_window_both_locales_overflow_safe_no_probes(tmp_path,mo
             assert scroll.widget().width()>scroll.viewport().width()
             scroll.horizontalScrollBar().setValue(0)
             assert_hint_reachable(lang)
-            for control in (page.smb_policy_hint,page.btn_smb_policy,page.btn_smb_stop,
+            for control in (page.smb_policy_hint,page.smb_policy_ntlm_hint,
+                            page.smb_policy_ntlm_boundary,page.smb_policy_ntlm_safety,
+                            page.btn_smb_policy,page.btn_smb_stop,
                             page.btn_smb_details,page.btn_smb_clear,page.smb_policy_status):
                 scroll.ensureWidgetVisible(control);app.processEvents()
                 assert control.isVisible()
@@ -582,6 +586,135 @@ def test_smb_hint_owned_minimum_shrinks_and_preserves_external_minimum(monkeypat
         assert hint.minimumHeight()==external and hint.height()>=external
         assert reads.count()==stops.count()==0 and page._smb_policy is None and page.state.report is sentinel
         forbidden.assert_not_called()
+    finally:
+        if page is not None:page.close();page.deleteLater()
+        i18n.set_language(old);app.processEvents()
+
+
+def test_smb_ntlm_manual_hints_are_static_and_fit_shared_panel(monkeypatch):
+    import socket
+    from PySide6.QtCore import QPoint,Qt
+    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtTest import QSignalSpy,QTest
+    from PySide6.QtWidgets import QApplication
+    from app.ui.pages.scenario import ScenarioPage
+    from app.ui.theme import QSS
+    forbidden=Mock(side_effect=AssertionError("unexpected provider/network"))
+    for obj,attr in ((pw,"run_ps"),(pw,"run_ps_json"),(pw,"run_cmd"),(pw,"collect_adapters"),
+                     (socket,"socket"),(socket,"getaddrinfo"),(subprocess,"run"),(subprocess,"Popen")):
+        monkeypatch.setattr(obj,attr,forbidden)
+    app=QApplication.instance() or QApplication(["smb-ntlm-guide","-platform","offscreen"])
+    i18n.register_all({"zh":i18n_zh.CATALOG,"en":i18n_en.CATALOG})
+    old=i18n.get_language();sentinel=object();page=None
+    try:
+        page=ScenarioPage(SimpleNamespace(report=sentinel));page.setStyleSheet(QSS)
+        page.resize(570,700);page.show();app.processEvents()
+        hints=(page.smb_policy_ntlm_hint,page.smb_policy_ntlm_boundary,page.smb_policy_ntlm_safety)
+        keys=("smb_policy.ntlm_hint","smb_policy.ntlm_boundary","smb_policy.ntlm_safety")
+        labels=(page.smb_policy_hint,)+hints
+        controls=labels+(page.btn_smb_policy,page.btn_smb_stop,page.btn_smb_details,page.btn_smb_clear)
+        reads=QSignalSpy(page.smb_policy_requested);stops=QSignalSpy(page.smb_policy_stop_requested)
+        scroll=page._scenario_scroll
+        targets=page._diagnostic_index_targets()
+        observed=smb.SmbClientPolicy(True,False)
+        token=object();assert page.begin_smb_policy(token);page.finish_smb_policy(token,observed)
+        expected={
+            "en": (("24H2","configured SMB NTLM blocking","Kerberos","IP","workgroup","NAS"),
+                   ("does not check NTLM policy","determine the cause","IT/admin","server name","authentication","policy"),
+                   ("Do not disable NTLM blocking","add exceptions")),
+            "zh": (("24H2","若配置 SMB 阻止 NTLM","Kerberos","IP","工作组","NAS"),
+                   ("不核对 NTLM 策略","不确定故障原因","服务器管理员或 IT","服务器名称","身份验证","策略"),
+                   ("不要仅为恢复共享访问","关闭 NTLM 阻止","添加例外")),
+        }
+
+        def assert_guidance(lang):
+            for hint,key,fragments in zip(hints,keys,expected[lang]):
+                assert hint.isVisible() and hint.wordWrap() and hint.textFormat()==Qt.TextFormat.PlainText
+                assert hint.textInteractionFlags()==Qt.TextInteractionFlag.NoTextInteraction
+                assert hint.contextMenuPolicy()==Qt.ContextMenuPolicy.NoContextMenu
+                assert hint.text()==i18n.t(key)
+                assert all(x in hint.text() for x in fragments)
+
+        def assert_no_effect(current):
+            assert reads.count()==stops.count()==0
+            assert page._smb_policy is current and page._smb_owner is None and page._smb_dialog is None
+            assert page.state.report is sentinel and page._diagnostic_index_targets()==targets
+            forbidden.assert_not_called()
+
+        def settle_and_reach(lang,scale,current):
+            assert_guidance(lang)
+            parent=controls[0].parentWidget()
+            assert parent is not None and all(w.parentWidget() is parent for w in controls)
+            previous=None;sample=None
+            for _ in range(40):
+                app.processEvents();QTest.qWait(5);app.processEvents()
+                rects=tuple((w.x(),w.y(),w.width(),w.height()) for w in controls)
+                fits=tuple((h.minimumHeight(),h.heightForWidth(h.width()),
+                            _natural_smb_hint_height(h),h.height(),h._height_update.isActive())
+                           for h in labels)
+                sample=(parent.width(),parent.height(),scroll.viewport().width(),
+                        scroll.viewport().height(),rects,fits)
+                valid=(all(w>0 and h>0 for _,_,w,h in rects)
+                       and all(m==owned==natural>0 and actual>=natural and not active
+                               for m,owned,natural,actual,active in fits))
+                if valid and sample==previous:
+                    break
+                previous=sample if valid else None
+            else:raise AssertionError(("SMB_NTLM_SHARED_LAYOUT_UNSETTLED",lang,scale,sample))
+            # Same parent and two identical valid snapshots; a stable overlap is a failure.
+            assert all(a[1]+a[3]<=b[1] for a,b in zip(rects,rects[1:])), ("SMB_NTLM_ORDER",lang,scale,rects)
+            for n,hint in enumerate(hints):
+                previous=None;sample=None
+                for _ in range(10):
+                    app.processEvents();QTest.qWait(3)
+                    w,h=hint.width(),hint.height()
+                    viewport=scroll.viewport()
+                    assert 0<w<=viewport.width() and 0<h<=viewport.height(), (
+                        "SMB_NTLM_LABEL_SIZE",lang,scale,n,w,h,viewport.width(),viewport.height())
+                    centre=hint.mapTo(scroll.widget(),QPoint(w//2,h//2))
+                    scroll.ensureVisible(centre.x(),centre.y(),(w+1)//2,(h+1)//2)
+                    app.processEvents();QTest.qWait(3)
+                    top=hint.mapTo(viewport,QPoint(0,0))
+                    bottom=hint.mapTo(viewport,QPoint(hint.width()-1,hint.height()-1))
+                    natural=_natural_smb_hint_height(hint)
+                    measured=hint.heightForWidth(hint.width())
+                    sample=(hint.width(),hint.height(),hint.minimumHeight(),measured,natural,
+                            top.x(),top.y(),bottom.x(),bottom.y(),viewport.width(),viewport.height())
+                    valid=(hint.isVisible() and viewport.rect().contains(top) and viewport.rect().contains(bottom)
+                           and hint.height()>=hint.minimumHeight()==measured==natural>0
+                           and not hint._height_update.isActive())
+                    if valid and sample==previous:break
+                    previous=sample if valid else None
+                else:raise AssertionError(("SMB_NTLM_REACH",lang,scale,n,sample))
+                QTest.mouseClick(hint,Qt.MouseButton.LeftButton);app.processEvents()
+                assert_no_effect(current)
+            assert_no_effect(current)
+
+        for lang in ("zh","en"):
+            i18n.set_language(lang);page.retranslate();app.processEvents()
+            page.resize(570,700);app.processEvents()
+            settle_and_reach(lang,"normal",observed)
+            styles=tuple(h.styleSheet() for h in hints)
+            heights=tuple(QFontMetrics(h.font()).height() for h in hints)
+            try:
+                # Explicit local stylesheet overrides the inherited QSS font.
+                for hint,style,height in zip(hints,styles,heights):
+                    hint.setStyleSheet(style+f"\nfont-size:{max(16,height*2)}px;")
+                app.processEvents()
+                actual=tuple(QFontMetrics(h.font()).height() for h in hints)
+                assert all(a>b and a>=2*b-1 for a,b in zip(actual,heights)), ("SMB_NTLM_EFFECTIVE_FONT",lang,heights,actual)
+                settle_and_reach(lang,"large",observed)
+            finally:
+                for hint,style in zip(hints,styles):hint.setStyleSheet(style)
+                app.processEvents()
+            assert tuple(QFontMetrics(h.font()).height() for h in hints)==heights
+            settle_and_reach(lang,"restored",observed)
+            page.resize(813,700);app.processEvents()
+            settle_and_reach(lang,"wide",observed)
+            page.resize(570,700);app.processEvents()
+            settle_and_reach(lang,"narrow",observed)
+        page.clear_smb_policy();app.processEvents()
+        settle_and_reach("en","cleared",None)
     finally:
         if page is not None:page.close();page.deleteLater()
         i18n.set_language(old);app.processEvents()
