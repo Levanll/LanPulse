@@ -259,7 +259,7 @@ def test_actual_autoconfig_inputs_bool_locale_and_details(tmp_path,monkeypatch):
         token=object();assert panel.begin(token,_GUID)
         panel.finish(object(),value);assert panel._owner is token and panel._snapshot is None
         panel.finish(token,value);assert panel._snapshot==value
-        controls=(panel.hint,panel.hint_entry,panel.hint_source,panel.entry_input,panel.btn_read,
+        controls=(panel.hint,panel.hint_entry,panel.hint_source,panel.hint_wcm,panel.entry_input,panel.btn_read,
                   panel.btn_stop,panel.btn_details,panel.btn_clear,panel.status)
         for lang in ("zh","en"):
             i18n.set_language(lang);page.retranslate();app.processEvents()
@@ -313,6 +313,63 @@ def test_actual_autoconfig_inputs_bool_locale_and_details(tmp_path,monkeypatch):
         assert not panel.btn_read.isEnabled() and panel.status.text()==i18n.t("wlan_autoconfig.session_blocked")
         assert svc.session_blocked() and requests.count()==0 and state.report is None and not window._runner.busy
         forbidden.assert_not_called()
+    finally:
+        window.close();window.deleteLater();i18n.set_language(old);app.processEvents()
+
+
+def test_actual_wcm_guidance_is_static_and_keeps_existing_result(tmp_path,monkeypatch):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtTest import QSignalSpy,QTest
+    from app.ui import main_window as mw
+    app,old,window,state,prefs,forbidden,audit=_setup(tmp_path,monkeypatch)
+    page=window.scenario_page;panel=page.wlan_autoconfig;scroll=page._scenario_scroll
+    label=panel.hint_wcm
+    monkeypatch.setattr(mw,"read_owned_wlan_autoconfig",forbidden)
+    requests=QSignalSpy(panel.requested);stops=QSignalSpy(panel.stop_requested)
+    value=sample();before_prefs=prefs.as_dict();before_audit=audit.call_count
+    targets=page._diagnostic_index_targets()
+    expected={
+        "zh": ("网线","扩展坞","VPN","同时保持多种连接","接口跃点数","WLAN 自动配置状态",
+               "不证明网卡故障","厂商或 IT","不要仅凭此提示"),
+        "en": ("Ethernet","docking","VPN","simultaneous connections","interface metrics",
+               "WLAN automatic configuration flag","does not establish an adapter fault",
+               "device vendor or IT","do not disable"),
+    }
+    try:
+        assert len(targets)==24 and targets["wlan_autoconfig"]==(panel.hint,panel.entry_input)
+        panel.entry_input.setPlainText(_GUID)
+        token=object();assert panel.begin(token,_GUID);panel.finish(token,value)
+        for language in ("zh","en"):
+            i18n.set_language(language);page.retranslate();app.processEvents()
+            assert label.text()==i18n.t("wlan_autoconfig.hint_wcm")
+            assert all(part in label.text() for part in expected[language])
+            assert label.textFormat()==Qt.TextFormat.PlainText and label.wordWrap()
+            assert label.textInteractionFlags()==Qt.TextInteractionFlag.NoTextInteraction
+            assert label.contextMenuPolicy()==Qt.ContextMenuPolicy.NoContextMenu
+            before_style=label.styleSheet();before_height=QFontMetrics(label.font()).height()
+            try:
+                for larger in (False,True):
+                    if larger:
+                        label.setStyleSheet(before_style+f"\nfont-size:{max(16,before_height*2)}px;")
+                        app.processEvents()
+                        assert QFontMetrics(label.font()).height()>before_height
+                    _fit_reach(app,scroll,label,True,(language,larger,"wcm"))
+                    assert panel.hint_source.geometry().bottom()<label.geometry().top()
+                    assert label.geometry().bottom()<panel.entry_input.geometry().top()
+                    QTest.mouseClick(label,Qt.MouseButton.LeftButton)
+                    app.processEvents()
+                    assert requests.count()==stops.count()==0
+                    assert panel._owner is window._wlan_autoconfig_owner is None
+                    assert panel.entry_input.toPlainText()==_GUID and panel._snapshot is value
+                    assert not window._runner.busy and not window._pending_kind
+                    assert state.report is None and prefs.as_dict()==before_prefs and audit.call_count==before_audit
+                    assert page._diagnostic_index_targets()==targets and panel._dialog is None
+                    forbidden.assert_not_called()
+            finally:
+                label.setStyleSheet(before_style);app.processEvents()
+            assert QFontMetrics(label.font()).height()==before_height
+            _fit_reach(app,scroll,label,True,(language,"restored","wcm"))
     finally:
         window.close();window.deleteLater();i18n.set_language(old);app.processEvents()
 
@@ -502,7 +559,7 @@ def test_actual_autoconfig_narrow_scaled_geometry_no_horizontal_regression(monke
                     token=object();assert panel.begin(token,_GUID);panel.finish(token,sample())
                     app.processEvents()
                     if width==813:assert scroll.horizontalScrollBar().maximum()==0
-                    for n,control in enumerate((panel.hint,panel.hint_entry,panel.hint_source,panel.entry_input,
+                    for n,control in enumerate((panel.hint,panel.hint_entry,panel.hint_source,panel.hint_wcm,panel.entry_input,
                                                  panel.btn_read,panel.btn_stop,panel.btn_details,panel.btn_clear,panel.status)):
                         _fit_reach(app,scroll,control,isinstance(control,QLabel),(language,width,scale,n))
                         if isinstance(control,QPushButton):_assert_button_natural_width(control,(language,width,scale,n))

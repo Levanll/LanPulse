@@ -3418,6 +3418,7 @@ CATALOG: dict[str, str] = {
     "wlan_autoconfig.hint": "WLAN automatic configuration (read-only)",
     "wlan_autoconfig.hint_entry": "Enter one current WLAN interface GUID: lowercase, 8-4-4-4-12 hex, no braces or spaces, not all zero.",
     "wlan_autoconfig.hint_source": "If unsure, use Windows PowerShell yourself: Get-NetAdapter | Select-Object Name,InterfaceGuid. Identify the WLAN interface and enter its GUID above. The app does not list or select interfaces.",
+    "wlan_autoconfig.hint_wcm": "Wi-Fi disconnects or will not reconnect after Ethernet, docking, or VPN connection? Windows connection management or device policy may affect simultaneous connections. This differs from interface metrics and the WLAN automatic configuration flag, and does not establish an adapter fault. Check the expected connections with the device vendor or IT; do not disable VPN or security protections or bypass managed policies on this basis.",
     "wlan_autoconfig.input": "Current WLAN interface GUID",
     "wlan_autoconfig.read": "Read automatic configuration",
     "wlan_autoconfig.stop": "Stop and discard",
