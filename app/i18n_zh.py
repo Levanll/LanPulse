@@ -2466,6 +2466,7 @@ CATALOG: dict[str, str] = {
     "network_profiles.private_help": "至少一条显示记录报告专用类别。这不能单独证明共享可用，请核对所需设备、设备所有者和访问权限。",
     "network_profiles.domain_help": "至少一条显示记录报告域已验证类别。请向组织 IT 管理员核实目标共享或设备。",
     "wifi_availability.hint": "Wi-Fi 选项消失或不可用？查看 Windows 报告的本机服务和可见网卡状态。不联网探测、不修改设置。",
+    "wifi_availability.hotspot_host_hint": "Windows 电脑作为移动热点主机？如果本机能上网，但其他设备无法连接热点、无法获得可用 IP 地址，或已连接却不能上网，请先区分这三种情况。电脑连接手机热点则是另一种情况。请在 Windows 设置 → 网络和 Internet → 移动热点人工核对预期的共享来源和共享方式。旧版 Hosted Network 报告不支持，不代表现代移动热点故障。主机端结果不能证实客户端关联、地址分配、转发、DNS 或互联网可达。本指引不读取热点设置或客户端数据，也不修改设置。请勿分享热点名称、密码或二维码，不要仅凭此提示重置网卡或关闭 VPN／防火墙保护。受管理设备请咨询 IT。",
     "wifi_availability.button": "排查 Wi-Fi 选项不可用",
     "wifi_availability.reading": "正在读取本机 Wi-Fi 子系统状态…",
     "wifi_availability.busy": "请等待当前任务结束，再检查 Wi-Fi 可用情况。",
