@@ -338,6 +338,30 @@ def test_actual_wcm_guidance_is_static_and_keeps_existing_result(tmp_path,monkey
                ("interface metrics","WLAN AutoConfig flag","does not establish an adapter fault"),
                ("device vendor or IT","Do not disable VPN","security protections","bypass managed policy")),
     }
+    def assert_ordered_geometry(language, scale):
+        # _fit_reach has already settled each label's complete visibility
+        # and measured natural height. Capture shared-parent coordinates
+        # twice; a stable overlap is a failure, not a reason to retry.
+        ordered=(panel.hint_source,*labels,panel.entry_input)
+        parent=ordered[0].parentWidget()
+        semantic=(language,scale,"wcm_order")
+        previous=None
+        for _ in range(10):
+            app.processEvents();QTest.qWait(3)
+            viewport=scroll.viewport()
+            geometry=tuple((c.x(),c.y(),c.width(),c.height()) for c in ordered)
+            sample=(viewport.width(),viewport.height(),
+                    None if parent is None else (parent.width(),parent.height()),geometry)
+            assert parent is not None and all(c.parentWidget() is parent for c in ordered), (
+                "WLAN AutoConfig shared-parent geometry",semantic,sample)
+            if sample==previous:
+                assert all(w>0 and h>0 for _,_,w,h in geometry) and all(
+                    a[1]+a[3]-1<b[1] for a,b in zip(geometry,geometry[1:])), (
+                    "WLAN AutoConfig stable ordered geometry",semantic,sample)
+                return
+            previous=sample
+        raise AssertionError(("WLAN AutoConfig ordered geometry unsettled",semantic,previous))
+
     try:
         assert len(targets)==24 and targets["wlan_autoconfig"]==(panel.hint,panel.entry_input)
         panel.entry_input.setPlainText(_GUID)
@@ -359,8 +383,6 @@ def test_actual_wcm_guidance_is_static_and_keeps_existing_result(tmp_path,monkey
                             label.setStyleSheet(style+f"\nfont-size:{max(16,height*2)}px;")
                         app.processEvents()
                         assert all(QFontMetrics(label.font()).height()>height for label,height in zip(labels,heights))
-                    ordered=(panel.hint_source,*labels,panel.entry_input)
-                    assert all(a.geometry().bottom()<b.geometry().top() for a,b in zip(ordered,ordered[1:]))
                     for n,label in enumerate(labels):
                         _fit_reach(app,scroll,label,True,(language,larger,"wcm",n))
                         QTest.mouseClick(label,Qt.MouseButton.LeftButton)
@@ -372,11 +394,13 @@ def test_actual_wcm_guidance_is_static_and_keeps_existing_result(tmp_path,monkey
                         assert state.report is None and prefs.as_dict()==before_prefs and audit.call_count==before_audit
                         assert page._diagnostic_index_targets()==targets and panel._dialog is None
                         forbidden.assert_not_called()
+                    assert_ordered_geometry(language,larger)
             finally:
                 _restore_styles(labels,styles);app.processEvents()
             assert all(QFontMetrics(label.font()).height()==height for label,height in zip(labels,heights))
             for n,label in enumerate(labels):
                 _fit_reach(app,scroll,label,True,(language,"restored","wcm",n))
+            assert_ordered_geometry(language,"restored")
     finally:
         window.close();window.deleteLater();i18n.set_language(old);app.processEvents()
 
