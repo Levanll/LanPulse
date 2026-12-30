@@ -237,7 +237,13 @@ def test_wsl2_host_guest_guidance_is_inert_bilingual_and_reachable(monkeypatch):
         spies = [QSignalSpy(signal) for signal in (
             page.proxy_env_requested, page.wpad_config_requested,
             page.ipv6_global_policy_requested, page.diagnostics_requested,
-            page.scenario_chosen, label.linkActivated)]
+            page.scenario_chosen, label.linkActivated,
+            page.port_exclusion.requested, page.port_exclusion.stop_requested,
+            page.port_exclusion.entry_input.textChanged,
+            page.port_bind_guide.btn_guide.clicked)]
+        panel = page.port_exclusion
+        assert panel.entry_input.toPlainText() == "" and panel._snapshot is None
+        assert page._diagnostic_index_dialog is None
         scroll = page._scenario_scroll
         viewport = scroll.viewport()
         style = label.styleSheet()
@@ -247,9 +253,16 @@ def test_wsl2_host_guest_guidance_is_inert_bilingual_and_reachable(monkeypatch):
         for lang, required in (
             ("en", ("WSL2", "Host-side results do not establish", "NAT", "mirrored",
                     "DNS tunneling", "proxy integration", "does not run WSL",
-                    "Do not switch", "VPN/firewall")),
+                    "Do not switch", "VPN/firewall", "Windows-host bind error",
+                    "10013", "Find a diagnostic → Port bind guide",
+                    "ignoredPorts concerns Linux-side binding, not freeing Windows ports.",
+                    "Absence from active IPv4 TCP exclusions does not establish availability or permission to bind.")),
             ("zh", ("WSL2", "主机端结果不能证实", "NAT", "镜像模式",
-                    "DNS 隧道", "代理集成", "不运行 WSL", "不要仅凭", "VPN／防火墙")),
+                    "DNS 隧道", "代理集成", "不运行 WSL", "不要仅凭", "VPN／防火墙",
+                    "Windows 主机上的应用无法绑定本地端口", "10013",
+                    "「查找诊断」打开「端口绑定指引」",
+                    "ignoredPorts 涉及 Linux 端绑定，并不用于释放 Windows 端口。",
+                    "端口未列入 IPv4 TCP 活动排除范围也不能证明端口可用或拥有绑定权限。")),
         ):
             i18n.set_language(lang)
             page.retranslate()
@@ -281,6 +294,9 @@ def test_wsl2_host_guest_guidance_is_inert_bilingual_and_reachable(monkeypatch):
                 assert all(spy.count() == 0 for spy in spies)
                 assert page.state.report is sentinel
                 assert tuple(page._diagnostic_index_targets()) == initial_index
+                assert page._diagnostic_index_dialog is None and app.activeModalWidget() is None
+                assert panel.entry_input.toPlainText() == "" and panel._snapshot is None
+                assert panel._owner is None and panel._state == "idle"
                 forbidden.assert_not_called()
         page.hide()
         page.show()
