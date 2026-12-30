@@ -279,6 +279,8 @@ def test_dns_client_shared_runner_busy_refusal_and_owner_mismatch():
     runner=Mock(busy=True);runner.run.return_value=True;runner.cancel.return_value=True
     page=Mock();page.begin_dns_client_service.return_value=True
     w=SimpleNamespace(_closing=False,_runner=runner,_pending_kind="repair",_dns_client_owner=None,scenario_page=page,toast=Mock())
+    w._peer_admission_depth = 0
+    w._peer_begin = lambda begin, *args: mw.MainWindow._peer_begin(w, begin, *args)
     w._finish_dns_client_service=lambda *a,**k:mw.MainWindow._finish_dns_client_service(w,*a,**k)
     mw.MainWindow._on_dns_client_service_requested(w)
     page.begin_dns_client_service.assert_not_called();runner.run.assert_not_called()

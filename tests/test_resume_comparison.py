@@ -225,6 +225,8 @@ def test_shared_runner_ownership_refusal_and_stale_result():
                            _resume_owner=None,_resume_stop=None,scenario_page=page,toast=Mock(),pt=Mock(),
                            _flush_pending_update_check=Mock())
     # Bind helper used by the dispatcher to the fake window.
+    window._peer_admission_depth = 0
+    window._peer_begin = lambda begin, *args: mw.MainWindow._peer_begin(window, begin, *args)
     window._finish_resume=lambda *a,**k: mw.MainWindow._finish_resume(window,*a,**k)
     mw.MainWindow._on_resume_requested(window,"baseline")
     page.begin_resume.assert_not_called();runner.run.assert_not_called()
