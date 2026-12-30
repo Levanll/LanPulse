@@ -180,7 +180,11 @@ def _visible_target(page,target):
 
 def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypatch):
     from PySide6.QtCore import Qt
-    from PySide6.QtTest import QTest
+    from PySide6.QtTest import QSignalSpy,QTest
+    from app.ui.pages import port_exclusion_membership as membership
+    from core.excluded_port_member_runner import ExclusionSnapshot
+    # Synthetic previous receipt; do not consult or mutate the provider/session.
+    monkeypatch.setattr(membership,"session_blocked",lambda:False)
     app=_app();old=i18n.get_language();forbidden=_forbid(monkeypatch)
     try:
         for language in ("en","zh"):
@@ -197,26 +201,52 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                 page.wlan_radio.entry_input.setPlainText("12345678-1234-1234-1234-123456789abc")
                 original=(page.lan_route_input.text(),page.local_listener.port_input.toPlainText(),
                           page.wlan_radio.entry_input.toPlainText())
+                panel=page.port_exclusion
+                entry="45679"
+                panel.entry_input.setPlainText(entry)
+                owner=object();generation=panel._generation
+                assert panel.begin(owner,entry,generation)
+                prior=ExclusionSnapshot("not_listed")
+                panel.finish(owner,prior)
+                assert panel._snapshot is prior and panel._owner is None
+                assert panel._state=="result" and panel.status.text()==i18n.t("port_exclusion_member.not_listed")
                 spies=_signals(page,expected)
+                spies.extend(QSignalSpy(signal) for signal in (panel.requested,panel.stop_requested,
+                            panel.entry_input.textChanged,panel.btn_read.clicked,panel.btn_stop.clicked,
+                            panel.btn_clear.clicked))
                 assert page.btn_jump_index.accessibleName()==i18n.t("diagnostic_index.open")
                 assert page.btn_jump_index.accessibleDescription()==i18n.t("diagnostic_index.open_description")
                 for number,(key,hint,target) in enumerate(expected):
                     was_enabled=target.isEnabled()
+                    keyboard=bool(number%2) or key=="bind_guide"
                     def inspect(dialog):
                         assert dialog.results.count()==len(INDEX_IDS) and not dialog.btn_go.isEnabled()
                         assert dialog.search.text()==""
+                        if key=="bind_guide":
+                            # Follow the two actual translated labels named in the WSL cue.
+                            title=i18n.t("diagnostic_index.bind_guide.title")
+                            cue=page.wsl_guest_hint.text()
+                            assert page.btn_jump_index.accessibleName() in cue and title in cue
+                            dialog.search.setText(title)
+                            assert dialog.results.count()==1
+                            assert dialog.results.item(0).text()==title
+                            assert dialog.results.item(0).data(Qt.ItemDataRole.UserRole)=="bind_guide"
+                            assert not dialog.btn_go.isEnabled()
                         _select(dialog,key)
-                        if number%2:
+                        if keyboard:
                             dialog.btn_go.setFocus();QTest.keyClick(dialog.btn_go,Qt.Key.Key_Space)
                         else:
                             QTest.mouseClick(dialog.btn_go,Qt.MouseButton.LeftButton)
-                    _modal(app,page,inspect,keyboard=bool(number%2))
+                    _modal(app,page,inspect,keyboard=keyboard)
                     assert target.isEnabled()==was_enabled
                     assert (target if was_enabled else page.btn_jump_index).hasFocus(),key
                     _visible_target(page,target)
                     assert original==(page.lan_route_input.text(),page.local_listener.port_input.toPlainText(),
                                       page.wlan_radio.entry_input.toPlainText())
                     assert page.state.report is sentinel
+                    assert panel.entry_input.toPlainText()==entry and panel._snapshot is prior
+                    assert panel._generation==generation and panel._owner is None and panel._state=="result"
+                    assert panel.status.text()==i18n.t("port_exclusion_member.not_listed")
                     assert all(spy.count()==0 for spy in spies)
                 forbidden.assert_not_called()
             finally:
