@@ -577,7 +577,8 @@ def test_actual_remote_tcp_narrow_scaled_reach_no_horizontal_regression(monkeypa
                     _set_input(panel);token=object();assert panel.begin(token,_TARGET,_PORT);panel.finish(token,sample())
                     app.processEvents()
                     if width==813:assert scroll.horizontalScrollBar().maximum()==0
-                    for n,control in enumerate((panel.hint,panel.hint_entry,panel.entry_input,panel.hint_port,panel.port_input,
+                    for n,control in enumerate((panel.hint,panel.exhaustion_hint,panel.exhaustion_events,panel.exhaustion_boundary,
+                                                 panel.hint_entry,panel.entry_input,panel.hint_port,panel.port_input,
                                                  panel.btn_read,panel.btn_stop,panel.btn_details,panel.btn_clear,panel.status)):
                         _fit_reach(app,scroll,control,isinstance(control,QLabel),(language,width,scale,n))
                         if isinstance(control,QPushButton):_assert_button_natural_width(control,(language,width,scale,n))
@@ -586,3 +587,73 @@ def test_actual_remote_tcp_narrow_scaled_reach_no_horizontal_regression(monkeypa
                     page.close();page.deleteLater();app.processEvents()
     finally:
         i18n.set_language(old)
+
+
+def test_actual_remote_tcp_exhaustion_manual_guidance_without_target_and_scaled(monkeypatch):
+    import os
+    import re
+    import socket
+    from types import SimpleNamespace
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtTest import QSignalSpy
+    from PySide6.QtWidgets import QApplication
+    from app.ui.pages.scenario import ScenarioPage
+    from app.ui.theme import QSS
+    forbidden=Mock(side_effect=AssertionError("unexpected provider/network"))
+    for obj,attr in ((pw,"run_ps"),(pw,"run_ps_json"),(pw,"run_cmd"),(pw,"collect_adapters"),
+                     (socket,"socket"),(socket,"getaddrinfo"),(subprocess,"run"),(subprocess,"Popen")):
+        monkeypatch.setattr(obj,attr,forbidden)
+    monkeypatch.setattr(os,"startfile",forbidden,raising=False)
+    app=QApplication.instance() or QApplication(["remote-tcp-exhaustion","-platform","offscreen"])
+    i18n.register_all({"zh":i18n_zh.CATALOG,"en":i18n_en.CATALOG})
+    old=i18n.get_language();sentinel=object()
+    page=ScenarioPage(SimpleNamespace(report=sentinel))
+    panel=page.remote_tcp;scroll=page._scenario_scroll
+    guides=(panel.exhaustion_hint,panel.exhaustion_events,panel.exhaustion_boundary)
+    keys=("remote_tcp.exhaustion_hint","remote_tcp.exhaustion_events","remote_tcp.exhaustion_boundary")
+    expected={
+        "en": (("several destinations","one possibility","10055","WSAENOBUFS","not proof"),
+               ("Event Viewer","Windows Logs","System","Tcpip","4227","4231","around the failure",
+                "Missing, unreadable or unrelated","does not read"),
+               ("One destination","TIME_WAIT","CLOSE_WAIT","cannot establish","identify an app",
+                "vendor or IT","do not change port ranges","registry","timers","terminate processes","weaken protection")),
+        "zh": (("多个目标","可能原因之一","10055","WSAENOBUFS","不能据此认定"),
+               ("事件查看器","Windows 日志","系统","Tcpip","4227","4231","故障发生时间附近",
+                "没有相关事件、无法查看或事件无关","不读取这些日志"),
+               ("单个目标","TIME_WAIT","CLOSE_WAIT","不能认定","识别应用","应用厂商或 IT",
+                "不要仅据此修改端口范围","注册表","计时器","终止进程","降低安全防护")),
+    }
+    spies=[QSignalSpy(signal) for signal in (panel.requested,panel.stop_requested,
+            panel.entry_input.textChanged,panel.port_input.textChanged,panel.btn_read.clicked,
+            panel.btn_stop.clicked,panel.btn_clear.clicked,panel.btn_details.clicked)]
+    try:
+        page.resize(1080,700);page.show();app.processEvents()
+        for language in ("en","zh"):
+            i18n.set_language(language);page.retranslate();baseline=None
+            for scale in (1.0,2.0):
+                page.setStyleSheet(re.sub(r"font-size: ([0-9.]+)pt",
+                    lambda m:f"font-size: {float(m[1])*scale}pt",QSS))
+                app.processEvents()
+                heights=tuple(QFontMetrics(label.font()).height() for label in guides)
+                if baseline is None:baseline=heights
+                else:assert all(big>=1.8*small for small,big in zip(baseline,heights))
+                for n,(label,key,fragments) in enumerate(zip(guides,keys,expected[language])):
+                    assert label.isVisible() and label.wordWrap()
+                    assert label.textFormat()==Qt.TextFormat.PlainText
+                    assert label.textInteractionFlags()==Qt.TextInteractionFlag.NoTextInteraction
+                    assert label.contextMenuPolicy()==Qt.ContextMenuPolicy.NoContextMenu
+                    assert label.focusPolicy()==Qt.FocusPolicy.NoFocus
+                    assert label.text()==i18n.t(key) and all(x in label.text() for x in fragments)
+                    _fit_reach(app,scroll,label,True,(language,1080,scale,"exhaustion",n))
+                assert panel.body.indexOf(panel.hint)<panel.body.indexOf(guides[0])
+                assert tuple(panel.body.indexOf(w) for w in guides)==tuple(
+                    range(panel.body.indexOf(guides[0]),panel.body.indexOf(guides[0])+3))
+                assert panel.body.indexOf(guides[-1])<panel.body.indexOf(panel.hint_entry)<panel.body.indexOf(panel.entry_input)
+                assert scroll.horizontalScrollBar().maximum()==0
+                assert panel.entry_input.toPlainText()==panel.port_input.toPlainText()==""
+                assert not panel.btn_read.isEnabled() and panel._owner is panel._snapshot is None
+                assert page.state.report is sentinel and all(spy.count()==0 for spy in spies)
+                forbidden.assert_not_called()
+    finally:
+        page.close();page.deleteLater();i18n.set_language(old);app.processEvents()

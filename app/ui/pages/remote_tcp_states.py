@@ -82,6 +82,11 @@ class RemoteTcpPanel(Panel):
         self._clearing = False
         self.hint = _GuideText()
         self.body.addWidget(self.hint)
+        self.exhaustion_hint = _GuideText()
+        self.exhaustion_events = _GuideText()
+        self.exhaustion_boundary = _GuideText()
+        for guide in (self.exhaustion_hint, self.exhaustion_events, self.exhaustion_boundary):
+            self.body.addWidget(guide)
         self.hint_entry = _GuideText()
         self.body.addWidget(self.hint_entry)
         self.entry_input = _ExactInput(normalize_remote_ipv4)
@@ -261,6 +266,9 @@ class RemoteTcpPanel(Panel):
         # Only presentation text; a genuine synchronous input change must
         # still traverse textChanged and invalidate results, even an ABA.
         self.hint.setText(t("remote_tcp.hint"))
+        self.exhaustion_hint.setText(t("remote_tcp.exhaustion_hint"))
+        self.exhaustion_events.setText(t("remote_tcp.exhaustion_events"))
+        self.exhaustion_boundary.setText(t("remote_tcp.exhaustion_boundary"))
         self.hint_entry.setText(t("remote_tcp.hint_entry"))
         self.entry_input.setAccessibleName(t("remote_tcp.input"))
         self.entry_input.setPlaceholderText(t("remote_tcp.input"))
