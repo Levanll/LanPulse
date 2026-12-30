@@ -1,0 +1,52 @@
+name: Native exclusion provider one-off QA
+
+on:
+  push:
+    branches: [qa/excluded-port-native-v3-20261230]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: excluded-port-native-v3-once
+  cancel-in-progress: false
+
+jobs:
+  native-provider:
+    if: github.run_attempt == 1 && github.event_name == 'push' && github.ref == 'refs/heads/qa/excluded-port-native-v3-20261230'
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout reviewed isolated test commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          ref: ${{ github.sha }}
+
+      - name: Verify exact reviewed base and test-only scope
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $parent = @(git show -s --format=%P HEAD)
+          if ($LASTEXITCODE -ne 0 -or $parent.Count -ne 1 -or $parent[0] -cne '89fd9b971461e2f798c754e6382399ba6cb9f83b') { exit 1 }
+          $tree = @(git rev-parse 'HEAD^1^{tree}')
+          if ($LASTEXITCODE -ne 0 -or $tree.Count -ne 1 -or $tree[0] -cne '76c827a3dfaaba574d90a863ad6115a7afa0470b') { exit 1 }
+          $paths = @(git diff-tree --no-commit-id --name-only -r HEAD)
+          if ($LASTEXITCODE -ne 0 -or $paths.Count -ne 2 -or $paths[0] -cne '.github/workflows/qa-excluded-port-native-once.yml' -or $paths[1] -cne 'qa/excluded_port_native_provider_once.py') { exit 1 }
+          $status = @(git diff-tree --no-commit-id --name-status -r HEAD)
+          if ($LASTEXITCODE -ne 0 -or $status.Count -ne 2 -or $status[0] -cne "A`t.github/workflows/qa-excluded-port-native-once.yml" -or $status[1] -cne "A`tqa/excluded_port_native_provider_once.py") { exit 1 }
+          if ((git rev-parse HEAD) -cne $env:GITHUB_SHA -or $LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Set up Python AMD64
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+          architecture: x64
+
+      - name: One closed native provider receipt
+        shell: pwsh
+        timeout-minutes: 1
+        run: |
+          python -I -B qa/excluded_port_native_provider_once.py
+          exit $LASTEXITCODE
