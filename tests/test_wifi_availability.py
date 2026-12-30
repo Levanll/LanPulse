@@ -182,12 +182,22 @@ if ($rejected -ne 2) { exit 1 }; exit 0
 
 
 def test_explicit_qt_button_loading_and_language(monkeypatch):
+    import os
+    import socket
     from PySide6.QtCore import Qt
+    from PySide6.QtGui import QDesktopServices, QFontMetrics
     from PySide6.QtTest import QSignalSpy,QTest
-    from PySide6.QtWidgets import QApplication,QScrollArea
+    from PySide6.QtWidgets import QApplication,QLabel,QScrollArea
     from app.ui.pages.scenario import ScenarioPage
-    forbidden=Mock(side_effect=AssertionError('unexpected system read'))
-    monkeypatch.setattr(pw,'run_ps_json',forbidden)
+    from app.ui.theme import QSS
+    forbidden=Mock(side_effect=AssertionError('unexpected system read or probe'))
+    for owner, name in ((wa, "read_wifi_availability"), (pw, "run_ps"),
+                        (pw, "run_ps_json"), (pw, "run_cmd"), (pw, "collect_adapters"),
+                        (socket, "socket"), (socket, "getaddrinfo"),
+                        (subprocess, "run"), (subprocess, "Popen")):
+        monkeypatch.setattr(owner, name, forbidden)
+    monkeypatch.setattr(os, "startfile", forbidden, raising=False)
+    monkeypatch.setattr(QDesktopServices, "openUrl", forbidden)
     app=QApplication.instance() or QApplication(['wifi-availability','-platform','offscreen'])
     i18n.register_all({'en':i18n_en.CATALOG,'zh':i18n_zh.CATALOG})
     original=i18n.get_language()
@@ -201,6 +211,7 @@ def test_explicit_qt_button_loading_and_language(monkeypatch):
         other=QSignalSpy(page.wlan_history_requested)
         assert spy.count()==other.count()==0
         assert page.wifi_availability_result.isHidden()
+        assert page.hotspot_host_hint.isVisible()
         page.findChild(QScrollArea).ensureWidgetVisible(page.btn_wifi_availability)
         app.processEvents()
         QTest.mouseClick(page.btn_wifi_availability,Qt.MouseButton.LeftButton)
@@ -216,12 +227,114 @@ def test_explicit_qt_button_loading_and_language(monkeypatch):
             i18n.set_language(lang); page.retranslate()
             assert page.wifi_availability_result.text()=='\n'.join(wa.display_lines(result))
             assert page.btn_wifi_availability.text()==i18n.t('wifi_availability.button')
+        # The sharing-host cue is always visible, independent of the existing
+        # synthetic WLAN client result and of every diagnostic/navigation signal.
+        page.setStyleSheet(QSS)
+        label=page.hotspot_host_hint
+        body=page.wifi_availability_result.parentWidget().layout()
+        assert page.findChildren(QLabel,"hotspot_host_hint")==[label]
+        assert body.indexOf(label)==body.indexOf(page.wifi_availability_result)+1
+        assert body.indexOf(page.wifi_manual_guide)==body.indexOf(label)+1
+        assert label.textFormat()==Qt.TextFormat.PlainText and label.wordWrap()
+        assert label.focusPolicy()==Qt.FocusPolicy.NoFocus
+        assert label.textInteractionFlags()==Qt.TextInteractionFlag.NoTextInteraction
+        assert label.contextMenuPolicy()==Qt.ContextMenuPolicy.NoContextMenu
+        assert not label.openExternalLinks()
+        # Track all page requests, plus the adjacent existing guide entry points.
+        passive=[]
+        for name in dir(page):
+            if name.endswith("_requested") or name=="scenario_chosen":
+                signal=getattr(page,name)
+                if hasattr(signal,"connect"):
+                    passive.append(QSignalSpy(signal))
+        passive.extend(QSignalSpy(signal) for signal in
+                       (label.linkActivated,page.wifi_manual_guide.clicked,
+                        page.wifi_saved_networks.clicked,page.btn_wifi_availability.clicked))
+        index=tuple(page._diagnostic_index_targets())
+        assert len(index)==24 and "hotspot_host_hint" not in index
+        scroll=page._scenario_scroll
+        viewport=scroll.viewport()
+        style=label.styleSheet()
+
+        def settle():
+            for _ in range(6):
+                app.processEvents()
+                QTest.qWait(12)
+
+        def independent_height():
+            ref=QLabel(label.parentWidget())
+            try:
+                ref.setObjectName(label.objectName())
+                ref.setStyleSheet(label.styleSheet())
+                ref.setFont(label.font())
+                ref.setTextFormat(label.textFormat())
+                ref.setWordWrap(label.wordWrap())
+                ref.setAlignment(label.alignment())
+                ref.setMargin(label.margin())
+                ref.setIndent(label.indent())
+                ref.setFrameStyle(label.frameStyle())
+                ref.setContentsMargins(label.contentsMargins())
+                ref.setSizePolicy(label.sizePolicy())
+                ref.setText(label.text())
+                ref.ensurePolished()
+                assert ref.minimumHeight()==0 and ref.font()==label.font()
+                return ref.heightForWidth(label.width())
+            finally:
+                ref.deleteLater()
+
+        settle()
+        normal=QFontMetrics(label.font()).height()
+        for lang, required in (
+            ("en",("Windows PC sharing","cannot join","usable IP address",
+                   "connects without Internet","PC joining a phone hotspot",
+                   "Network & internet → Mobile hotspot","Legacy Hosted Network",
+                   "does not establish a modern Mobile hotspot failure",
+                   "client association, addressing, forwarding, DNS or Internet reachability",
+                   "reads no hotspot settings or client data","changes nothing",
+                   "Do not share hotspot names, passwords or QR codes",
+                   "reset adapters or disable VPN/firewall protection","ask IT")),
+            ("zh",("移动热点主机","无法连接热点","可用 IP 地址","已连接却不能上网",
+                   "电脑连接手机热点则是另一种情况","网络和 Internet → 移动热点",
+                   "旧版 Hosted Network","不代表现代移动热点故障",
+                   "客户端关联、地址分配、转发、DNS 或互联网可达",
+                   "不读取热点设置或客户端数据","不修改设置",
+                   "勿分享热点名称、密码或二维码","重置网卡或关闭 VPN／防火墙保护","咨询 IT")),
+        ):
+            i18n.set_language(lang);page.retranslate()
+            assert label.text()==i18n.t("wifi_availability.hotspot_host_hint")
+            assert all(term in label.text() for term in required)
+            for width,height,large in ((1080,700,False),(810,540,True),(1080,700,False)):
+                label.setStyleSheet(style+(f"\nfont-size:{max(16,(normal*8+4)//5)}px;" if large else ""))
+                page.resize(width,height);settle()
+                assert page.width()==width and page.height()==height
+                assert (QFontMetrics(label.font()).height()>normal if large
+                        else QFontMetrics(label.font()).height()==normal)
+                assert label.isVisible() and label.width()>0
+                assert label.height()>=independent_height()==label.minimumHeight()>0
+                for point in (label.rect().topLeft(),label.rect().bottomRight(),label.rect().center()):
+                    mapped=label.mapTo(scroll.widget(),point)
+                    scroll.ensureVisible(mapped.x(),mapped.y(),1,1);settle()
+                    assert viewport.rect().contains(label.mapTo(viewport,point))
+                QTest.mouseClick(label,Qt.MouseButton.LeftButton,pos=label.rect().center())
+                settle()
+                assert not label.hasFocus()
+                assert all(s.count()==0 for s in passive)
+                assert spy.count()==1 and other.count()==0
+                assert page.state.report is sentinel
+                assert page._wifi_availability is result and not page._wifi_availability_loading
+                assert page.wifi_availability_result.text()=='\n'.join(wa.display_lines(result))
+                assert tuple(page._diagnostic_index_targets())==index
+                assert page._diagnostic_index_dialog is None and app.activeModalWidget() is None
+                forbidden.assert_not_called()
+        # Clearing the existing read must not hide or repurpose the static cue.
         page.begin_wifi_availability()
         page.finish_wifi_availability(wa.WifiAvailability('private sentinel'))
         assert page.wifi_availability_result.text()=='\n'.join(wa.display_lines(wa.WifiAvailability()))
         page.begin_wifi_availability()
         page.finish_wifi_availability(None)
         assert page.wifi_availability_result.isHidden() and page.btn_wifi_availability.isEnabled()
+        assert label.isVisible() and label.text()==i18n.t("wifi_availability.hotspot_host_hint")
+        assert all(s.count()==0 for s in passive)
         assert page.state.report is sentinel
         forbidden.assert_not_called()
     finally:
