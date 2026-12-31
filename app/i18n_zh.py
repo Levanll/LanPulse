@@ -3431,6 +3431,8 @@ CATALOG: dict[str, str] = {
     "diagnostic_index.open_description": "打开本机常用诊断面板索引。仅导航，不执行诊断或修复。",
     "diagnostic_index.ncsi.title": "NCSI 配置",
     "diagnostic_index.ncsi.description": "Windows 显示未联网但部分应用正常。查看探测配置，不是联网测试。",
+    "diagnostic_index.connection_cost.title": "连接费用与流量限制",
+    "diagnostic_index.connection_cost.description": "更新、商店下载或同步暂停？定位现有 Windows 首选连接费用提示；跳转不执行读取。",
     "diagnostic_index.profiles.title": "网络类别",
     "diagnostic_index.profiles.description": "查看 Windows 报告的公用、专用或域网络类别，不证明共享可用。",
     "diagnostic_index.wifi_guide.title": "Wi-Fi 不可见指引",
