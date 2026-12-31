@@ -3600,6 +3600,8 @@ CATALOG: dict[str, str] = {
     "diagnostic_index.dns_policy.description": "Inspect the existing DNS policy hint for managed or VPN environments, not a live DNS lookup.",
     "diagnostic_index.dns_cache.title": "DNS cache",
     "diagnostic_index.dns_cache.description": "Enter one known exact host name to inspect matching local cache records. No name lookup is launched by this shortcut.",
+    "diagnostic_index.doh_correlation.title": "Windows Secure DNS (DoH)",
+    "diagnostic_index.doh_correlation.description": "Windows and browser DNS differ? Locate the existing local DoH configuration comparison, not actual DNS traffic or browser settings.",
     "diagnostic_index.lan_route.title": "Private IPv4 route",
     "diagnostic_index.lan_route.description": "Known private IPv4 device unavailable? Inspect local route selection and manual network-printer guidance, not reachability.",
     "diagnostic_index.neighbor.title": "IPv4 neighbor",

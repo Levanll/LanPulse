@@ -1505,6 +1505,7 @@ class ScenarioPage(QWidget):
             "dns_suffix": (self.dns_suffix_hint, self.btn_dns_suffix),
             "dns_policy": (self.dns_policy_hint, self.btn_dns_policy),
             "dns_cache": (self.dns_cache.hint, self.dns_cache.entry_input),
+            "doh_correlation": (self.doh_correlation_hint, self.btn_doh_correlation),
             "lan_route": (self.lan_route_hint, self.lan_route_input),
             "neighbor": (self.ipv4_neighbor.hint, self.ipv4_neighbor.entry_input),
             "local_tcp": (self.local_listener.hint, self.local_listener.port_input),
