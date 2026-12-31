@@ -41,6 +41,8 @@ def test_diagnostic_index_fixed_bilingual_literal_model():
             assert tuple(x.item_id for x in filter_entries(entries, "10048")) == ("bind_guide",)
             for query in ("10055","WSAENOBUFS","4227","4231","ephemeral","port exhaustion","端口耗尽","临时端口","１００５５"):
                 assert tuple(x.item_id for x in filter_entries(entries, query)) == ("remote_tcp",)
+            for query in ("rdp", "remote desktop", "3389", "远程桌面", "ＲＤＰ"):
+                assert tuple(x.item_id for x in filter_entries(entries, query)) == ("remote_tcp",)
             assert filter_entries(entries, ".*") == ()
             assert filter_entries(entries, "cmd.exe >") == ()
             assert filter_entries(entries, "x"*(QUERY_LIMIT+1)) == ()
@@ -236,6 +238,9 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                             assert not dialog.btn_go.isEnabled()
                         if key=="remote_tcp":
                             dialog.search.setText("10055" if language=="en" else "端口耗尽")
+                            assert dialog.results.count()==1 and not dialog.btn_go.isEnabled()
+                            assert dialog.results.item(0).data(Qt.ItemDataRole.UserRole)=="remote_tcp"
+                            dialog.search.setText("Remote Desktop" if language=="en" else "远程桌面")
                             assert dialog.results.count()==1 and not dialog.btn_go.isEnabled()
                             assert dialog.results.item(0).data(Qt.ItemDataRole.UserRole)=="remote_tcp"
                         _select(dialog,key)
