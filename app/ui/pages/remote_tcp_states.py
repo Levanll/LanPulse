@@ -87,6 +87,11 @@ class RemoteTcpPanel(Panel):
         self.exhaustion_boundary = _GuideText()
         for guide in (self.exhaustion_hint, self.exhaustion_events, self.exhaustion_boundary):
             self.body.addWidget(guide)
+        self.rdp_symptoms = _GuideText()
+        self.rdp_path = _GuideText()
+        self.rdp_boundary = _GuideText()
+        for guide in (self.rdp_symptoms, self.rdp_path, self.rdp_boundary):
+            self.body.addWidget(guide)
         self.hint_entry = _GuideText()
         self.body.addWidget(self.hint_entry)
         self.entry_input = _ExactInput(normalize_remote_ipv4)
@@ -269,6 +274,9 @@ class RemoteTcpPanel(Panel):
         self.exhaustion_hint.setText(t("remote_tcp.exhaustion_hint"))
         self.exhaustion_events.setText(t("remote_tcp.exhaustion_events"))
         self.exhaustion_boundary.setText(t("remote_tcp.exhaustion_boundary"))
+        self.rdp_symptoms.setText(t("remote_tcp.rdp_symptoms"))
+        self.rdp_path.setText(t("remote_tcp.rdp_path"))
+        self.rdp_boundary.setText(t("remote_tcp.rdp_boundary"))
         self.hint_entry.setText(t("remote_tcp.hint_entry"))
         self.entry_input.setAccessibleName(t("remote_tcp.input"))
         self.entry_input.setPlaceholderText(t("remote_tcp.input"))

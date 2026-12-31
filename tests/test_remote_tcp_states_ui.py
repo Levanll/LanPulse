@@ -578,6 +578,7 @@ def test_actual_remote_tcp_narrow_scaled_reach_no_horizontal_regression(monkeypa
                     app.processEvents()
                     if width==813:assert scroll.horizontalScrollBar().maximum()==0
                     for n,control in enumerate((panel.hint,panel.exhaustion_hint,panel.exhaustion_events,panel.exhaustion_boundary,
+                                                 panel.rdp_symptoms,panel.rdp_path,panel.rdp_boundary,
                                                  panel.hint_entry,panel.entry_input,panel.hint_port,panel.port_input,
                                                  panel.btn_read,panel.btn_stop,panel.btn_details,panel.btn_clear,panel.status)):
                         _fit_reach(app,scroll,control,isinstance(control,QLabel),(language,width,scale,n))
@@ -610,19 +611,30 @@ def test_actual_remote_tcp_exhaustion_manual_guidance_without_target_and_scaled(
     old=i18n.get_language();sentinel=object()
     page=ScenarioPage(SimpleNamespace(report=sentinel))
     panel=page.remote_tcp;scroll=page._scenario_scroll
-    guides=(panel.exhaustion_hint,panel.exhaustion_events,panel.exhaustion_boundary)
-    keys=("remote_tcp.exhaustion_hint","remote_tcp.exhaustion_events","remote_tcp.exhaustion_boundary")
+    guides=(panel.exhaustion_hint,panel.exhaustion_events,panel.exhaustion_boundary,
+            panel.rdp_symptoms,panel.rdp_path,panel.rdp_boundary)
+    keys=("remote_tcp.exhaustion_hint","remote_tcp.exhaustion_events","remote_tcp.exhaustion_boundary",
+          "remote_tcp.rdp_symptoms","remote_tcp.rdp_path","remote_tcp.rdp_boundary")
     expected={
         "en": (("several destinations","one possibility","10055","WSAENOBUFS","not proof"),
                ("Event Viewer","Windows Logs","System","Tcpip","4227","4231","around the failure",
                 "Missing, unreadable or unrelated","does not read"),
                ("One destination","TIME_WAIT","CLOSE_WAIT","cannot establish","identify an app",
-                "vendor or IT","do not change port ranges","registry","timers","terminate processes","weaken protection")),
+                "vendor or IT","do not change port ranges","registry","timers","terminate processes","weaken protection"),
+               ("Remote Desktop (RDP)","no connection","denied access","freezes or disconnects","Windows Home",
+                "account is authorized","does not prove access rights"),
+               ("approved direct RDP","TCP 3389 is only the default","gateway","VPN","UDP","IPv6","release health"),
+               ("not an RDP session","ESTABLISHED","does not prove authentication","reads no RDP settings",
+                "Do not expose RDP","Network Level Authentication (NLA)","firewall protection","change UDP settings","bypass an approved VPN","reset networking")),
         "zh": (("多个目标","可能原因之一","10055","WSAENOBUFS","不能据此认定"),
                ("事件查看器","Windows 日志","系统","Tcpip","4227","4231","故障发生时间附近",
                 "没有相关事件、无法查看或事件无关","不读取这些日志"),
                ("单个目标","TIME_WAIT","CLOSE_WAIT","不能认定","识别应用","应用厂商或 IT",
-                "不要仅据此修改端口范围","注册表","计时器","终止进程","降低安全防护")),
+                "不要仅据此修改端口范围","注册表","计时器","终止进程","降低安全防护"),
+               ("远程桌面（RDP）","完全无法连接","被拒绝","卡死或掉线","Windows 家庭版","账号获准使用","不证明有访问权限"),
+               ("获准使用的直连 RDP","TCP 3389 仅为默认值","网关","VPN","UDP","IPv6","Windows 版本运行状况"),
+               ("不是 RDP 会话","ESTABLISHED","不能证明认证成功","不读取 RDP 设置",
+                "不要仅据此将 RDP 暴露到互联网","网络级别身份验证（NLA）","防火墙防护","更改 UDP 设置","绕过获准使用的 VPN","重置网络")),
     }
     spies=[QSignalSpy(signal) for signal in (panel.requested,panel.stop_requested,
             panel.entry_input.textChanged,panel.port_input.textChanged,panel.btn_read.clicked,
@@ -648,7 +660,7 @@ def test_actual_remote_tcp_exhaustion_manual_guidance_without_target_and_scaled(
                     _fit_reach(app,scroll,label,True,(language,1080,scale,"exhaustion",n))
                 assert panel.body.indexOf(panel.hint)<panel.body.indexOf(guides[0])
                 assert tuple(panel.body.indexOf(w) for w in guides)==tuple(
-                    range(panel.body.indexOf(guides[0]),panel.body.indexOf(guides[0])+3))
+                    range(panel.body.indexOf(guides[0]),panel.body.indexOf(guides[0])+len(guides)))
                 assert panel.body.indexOf(guides[-1])<panel.body.indexOf(panel.hint_entry)<panel.body.indexOf(panel.entry_input)
                 assert scroll.horizontalScrollBar().maximum()==0
                 assert panel.entry_input.toPlainText()==panel.port_input.toPlainText()==""

@@ -40,7 +40,7 @@ def index_entries() -> tuple[IndexEntry, ...]:
         IndexEntry("neighbor", t("diagnostic_index.neighbor.title"), t("diagnostic_index.neighbor.description"), ("ipv4", "arp", "neighbor", "lan", "邻居")),
         IndexEntry("local_tcp", t("diagnostic_index.local_tcp.title"), t("diagnostic_index.local_tcp.description"), ("tcp", "port", "listener", "端口", "监听")),
         IndexEntry("local_udp", t("diagnostic_index.local_udp.title"), t("diagnostic_index.local_udp.description"), ("udp", "port", "endpoint", "端口")),
-        IndexEntry("remote_tcp", t("diagnostic_index.remote_tcp.title"), t("diagnostic_index.remote_tcp.description"), ("tcp", "remote", "port", "syn", "连接", "端口", "10055", "wsaenobufs", "4227", "4231", "ephemeral", "port exhaustion", "端口耗尽", "临时端口")),
+        IndexEntry("remote_tcp", t("diagnostic_index.remote_tcp.title"), t("diagnostic_index.remote_tcp.description"), ("tcp", "remote", "port", "syn", "连接", "端口", "10055", "wsaenobufs", "4227", "4231", "ephemeral", "port exhaustion", "端口耗尽", "临时端口", "rdp", "remote desktop", "3389", "远程桌面")),
         IndexEntry("bind_guide", t("diagnostic_index.bind_guide.title"), t("diagnostic_index.bind_guide.description"), ("port", "bind", "10013", "10048", "10049", "端口", "绑定")),
         IndexEntry("mtu", t("diagnostic_index.mtu.title"), t("diagnostic_index.mtu.description"), ("mtu", "vpn", "packet", "报文")),
         IndexEntry("wired", t("diagnostic_index.wired.title"), t("diagnostic_index.wired.description"), ("ethernet", "wired", "rate", "speed", "有线", "网速")),
