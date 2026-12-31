@@ -443,6 +443,17 @@ def test_actual_lan_printer_manual_guidance_scaled_and_no_actions(monkeypatch):
                             lambda m:f"font-size: {float(m[1])*scale}pt",QSS))
                         page.resize(width,700);page.show();app.processEvents()
                         assert page.size()==QSize(width,700)
+                        # Check the full unelided native text and size hints before the
+                        # strict viewport gate, preserving actionable geometry evidence.
+                        from PySide6.QtWidgets import QSizePolicy
+                        assert button.sizePolicy().horizontalPolicy()==QSizePolicy.Policy.Fixed
+                        assert button.sizePolicy().verticalPolicy()==QSizePolicy.Policy.Fixed
+                        natural=QFontMetrics(button.font()).horizontalAdvance(button.text())
+                        preferred=button.sizeHint().width();minimum=button.minimumSizeHint().width()
+                        assert 0<max(natural,preferred,minimum)<=scroll.viewport().width(), (
+                            "LAN printer guide entry intrinsic width",language,width,scale,
+                            "actual",button.width(),"natural",natural,"preferred",preferred,
+                            "minimum",minimum,"viewport",scroll.viewport().width())
                         _fit_reach(app,scroll,button,False,(language,width,scale,"guide entry"))
                         assert button.width()>=max(button.sizeHint().width(),button.minimumSizeHint().width(),
                             QFontMetrics(button.font()).horizontalAdvance(button.text()))>0

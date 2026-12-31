@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QPushButton, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
 from app.ui.pages.wifi_manual_guide import _GuideText
 from core.i18n import t
@@ -57,6 +57,9 @@ class PrinterManualGuideButton(QPushButton):
         super().__init__()
         self._dialog: _PrinterGuideDialog | None = None
         self.setObjectName("Ghost")
+        # This short entry needs only its native style size hint, not the
+        # full width of an unbounded scenario panel. Never clip or elide it.
+        self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self.setAutoDefault(False)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.clicked.connect(self._view)

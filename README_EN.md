@@ -21,9 +21,11 @@
 
 ## Understand it in 10 seconds
 
-LanPulse is a Windows network diagnostic and repair tool. It scans your machine the moment you open it, runs 14 checks, and hands you a 0-100 health score with a one-line verdict. It lists relevant repair suggestions backed by the recorded evidence. Of 15 registered actions, persistent MTU writes, both full stack resets, both WinINET proxy changes and the NetBIOS write, including their automatic restoration, are paused. **Supported system changes require confirmation and a backup before execution**.
+LanPulse is a Windows network diagnostic and repair tool. It scans on launch and runs 14 check units, presenting a 0–100 health score and findings when assessable. Partial or unavailable coverage is explicit rather than treated as healthy. It lists relevant repair suggestions backed by recorded evidence. Of 15 registered actions, persistent MTU writes, both full stack resets, both WinINET proxy changes and the NetBIOS write, including their automatic restoration, are paused. **Supported system changes require confirmation and a backup before execution**.
 
-Three things separate it from the usual "one-click fix my network" utilities: **it knows where on Earth it is running** (twelve built-in profiles — mainland China, Hong Kong, Macau, Taiwan, Japan, Korea, Singapore, India, Australia, North America, Europe and a catch-all — so it never judges a European connection by whether `baidu.com` resolves), **configuration backups stay local** (restoration may be attempted from supported records; older `.reg` files are for review only and are not automatically imported), and **no telemetry** (no telemetry, no accounts, no cloud; the only optional outbound request is a version-file check, off by default).
+Three things separate it from the usual "one-click fix my network" utilities: **it knows where on Earth it is running** (twelve built-in profiles — mainland China, Hong Kong, Macau, Taiwan, Japan, Korea, Singapore, India, Australia, North America, Europe and a catch-all — so it never judges a European connection by whether `baidu.com` resolves), **configuration backups stay local** (restoration may be attempted from supported records; older `.reg` files are for review only and are not automatically imported), and **no telemetry** (no telemetry, no accounts, no cloud; diagnostic traffic may be disabled, and the optional version-file check is off by default).
+
+**Current stable [v1.7.97](https://github.com/Levanll/LanPulse/releases/tag/v1.7.97)**: recent releases add manual guidance for SMB/NTLM access denial, TCP ephemeral port allocation (10055) and Remote Desktop (RDP), plus a responsive Overview layout for narrow windows and larger text. Use Find a diagnostic to reach existing panels. These guides add no new detection or repair and do not establish an actual fault cause.
 
 ## Why it's different
 
@@ -34,7 +36,7 @@ Three things separate it from the usual "one-click fix my network" utilities: **
 | ↩️ | **Rollback with verification** | Backups are a `manifest.json`, raw file snapshots, older `reg export` `.reg` files (review only; no automatic import), and structured `state/*.json`. Supported items are checked by type and restoration is attempted in reverse order; unsupported records are not restored automatically | Local records remain available for manual review of supported settings |
 | 🧪 | **Dry-run mode** | "Dry run" walks the entire backup path — creates the session, backs up every item, writes the manifest — but never calls `apply()` | Confirm the backup chain actually works before you let it change anything |
 | 🔍 | **Auditable** | Every scan, repair, rollback, export, and HOSTS edit appends one JSON line to `audit.jsonl` with timestamp, action, target, result, and backup session id | "What did this thing do to my PC?" has an answer you can read, not a promise you have to trust |
-| 📴 | **Zero upload** | No telemetry, no accounts, no sync. There is no upload code path. The only network traffic is diagnostic ICMP and DNS queries | Reports contain your network configuration; they belong on your machine |
+| 📴 | **No telemetry or cloud sync** | No accounts or report-upload code path. Diagnostics use ICMP/DNS/TCP and related network probes; the optional version check is off by default and GETs a version file | Diagnostic and update requests are not anonymous network communication. Keep full reports local; share only necessary redacted summaries publicly |
 | 🌐 | **Bilingual** | Switch language at runtime and open windows repaint immediately — no restart. A missing string renders as `⟦key⟧` instead of silently falling back | Untranslated spots stay visible instead of masquerading as a normal English UI |
 
 ## Quick start
@@ -45,16 +47,16 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| `LanPulse-1.7.97-Setup.exe` | You want a normal install with a Start-menu shortcut |
-| `LanPulse-1.7.97-win64-portable.zip` | You want the portable build — unzip and run without installing |
+| [`LanPulse-1.7.97-Setup.exe`](https://github.com/Levanll/LanPulse/releases/download/v1.7.97/LanPulse-1.7.97-Setup.exe) | You want a normal install with a Start-menu shortcut |
+| [`LanPulse-1.7.97-win64-portable.zip`](https://github.com/Levanll/LanPulse/releases/download/v1.7.97/LanPulse-1.7.97-win64-portable.zip) | You want the portable build — unzip and run without installing |
 
-Before running the installer or extracting the ZIP, download `SHA256SUMS.txt` from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
+Before running the installer or extracting the ZIP, download [`SHA256SUMS.txt`](https://github.com/Levanll/LanPulse/releases/download/v1.7.97/SHA256SUMS.txt) from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
 > Current builds are unsigned, and SmartScreen may flag the app as unrecognized. A matching checksum only shows that the download matches the file listed on the release page; it does not authenticate the publisher or guarantee safety. Do not disable or bypass Windows protections. On managed devices, follow your organization’s policy.
 
 ### 2. Results, immediately
 
-It starts scanning on launch. A few seconds later you get the health score and the problem list. **Scanning needs no admin rights** — only repair actions do.
+It starts scanning on launch and displays an assessable health score and findings, explicitly identifying incomplete or unavailable coverage. **Basic scanning needs no admin rights**; repairs requiring elevation need separate confirmation.
 
 In diagnostic details, **Skipped and failed** groups those existing result statuses without changing the report, score or repair suggestions. A skip may be intentional; neither status proves network health or a fault.
 
@@ -76,8 +78,8 @@ Click **Restart as administrator** in the bottom-left, accept the UAC prompt, op
 
 ## Screenshots
 
-| Dashboard · health score and problems | DNS optimizer · current config and presets |
-|---|---|
+> Historical interface illustrations; not verification of every v1.7.97 screen.
+
 | Scenarios · pick by symptom | Overview · health score and root causes |
 |---|---|
 | ![Scenarios](docs/images/screenshot-scenario-en.png) | ![Overview](docs/images/screenshot-dashboard-en.png) |
@@ -159,6 +161,8 @@ If a previously used Wi-Fi network is visible but will not reconnect, choose **R
 
 If the Internet works but a NAS, printer or shared folder cannot be found, explicitly read Windows-reported local connection profile categories on the scenario page. Results show only the interface index and Public, Private, Domain authenticated or unknown categories, preserve multiple rows, and count omitted or unverifiable records. No device scan, SMB or port test, network-category or security change. Check the intended connection and permissions; Private does not establish sharing access, and untrusted networks should retain protections. See [Microsoft’s Windows file sharing guide](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/file-sharing-over-a-network-in-windows).
 
+For SMB access denied on Windows 11 24H2 or later, configured SMB NTLM blocking may deny access when Kerberos is unavailable (some IP, workgroup or NAS targets). The existing SMB policy guidance does not read NTLM policy or establish the cause. Ask IT or the server administrator to review naming, authentication and policy; do not disable NTLM blocking or add exceptions just to regain access.
+
 If Windows reports no Internet access while a browser or some applications work, explicitly click Read in the adjacent NCSI probe configuration (read-only) panel; no input is needed. Shows only independently confirmed 0/1 or missing/other/unconfirmed/access denied/unavailable states for the three fixed local DWORD fields EnableActiveProbing, NoActiveProbe and DisablePassivePolling. Not effective GPO, defaults, policy precedence, actual NCSI probe status, reachability or cause. Do not modify probing from this alone; consult an administrator on managed networks. Actual Windows registry-read compatibility is unverified. No network, DNS, registry/settings changes or automatic repair, and no results persisted in app logs, settings, reports or exports. Stop only discards the result; after timeout the worker may continue and another manual read may be busy. An uncertain thread start locks this read for the app process; Clear does not unlock it. See [Microsoft NCSI troubleshooting guidance](https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/troubleshoot-ncsi-guidance).
 
 The scenario page also offers an explicit, roughly one-minute local observation of interface-type status counts and Windows-reported connectivity, at most six samples about ten seconds apart. Stop at any time. It adds no connectivity probes, settings changes, saved history, or scoring. No observed change does not prove stability or Internet reachability.
@@ -176,6 +180,8 @@ For an unexpected path in a multi-interface/VPN environment, explicitly select I
 For computer-name access problems after a VPN reconnect, explicitly enter one current interface index in the separate DNS registration settings panel. Read the reported address registration and use-of-connection-suffix settings independently as enabled, disabled or unconfirmed. An index may change or be reused. Point-in-time configuration only; no suffix text, DNS query or dynamic registration, and no evidence of actual DNS records, successful updates, record removal, effective Group Policy, VPN protection or reachability. No settings change, network probe or retention in LanPulse reports/logs/exports (Windows command auditing may record the input). On managed devices ask IT to check intended settings and actual records separately. See [Microsoft Get-DnsClient](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclient).
 
 On the scenarios page, quick navigation and selected action rows adapt to available width in narrow windows or with enlarged fonts; longer labels wrap without changing the action, keyboard focus or diagnostic result. The change was tested with bilingual offscreen Qt stylesheet-font stress on Windows, not every real DPI, font or assistive-technology configuration.
+
+The Overview uses actual content width and effective font metrics to arrange the health panel, status/findings and quick actions. Narrow windows stack panels and can move quick cards from two columns to one, with vertical scroll access and original actions/signals retained. Windows offscreen Qt bilingual synthetic normal/enlarged-font regression passed; not every real display configuration is verified.
 
 To isolate a possible local HOSTS mapping, the HOSTS page can find one exact ASCII hostname (including punycode and local single-label names) in the last successfully loaded saved snapshot. It shows matching line numbers, address categories and the total, without displaying other aliases or specific IPs, performing network requests, modifying the file/settings or changing the score. No match is not proof of successful resolution or connectivity; reload if the file may have changed. Unsaved edits are excluded. Bulk cleanup shares the table diagnostic classifier but permits only more conservatively eligible single-host lines. It refuses the entire operation if a candidate contains another alias, an inline comment or uncertain formatting, or if current bytes differ from the reviewed snapshot or verified backup. Cleanup is confirmed separately on the HOSTS page, never included in a one-click repair selection, and checks the expected output bytes afterward. These point-in-time checks are not atomic compare-and-replace and cannot rule out concurrent edits.
 
@@ -202,6 +208,10 @@ The explicit IPv4 MTU store read displays reported active and persistent values 
 To investigate one known local Windows UDP port, explicitly read a separate UDP endpoint records panel that counts anonymous returned records by wildcard, loopback, other reported address forms and unconfirmed categories. The existing TCP Listen panel is unchanged. A successful zero-record observation is distinct from a failed read, and actual addresses or process identities are not displayed. No active bind, network probe or settings change; records establish neither port availability, successful binding, ownership, route, firewall access, WSL/container/NAT nor actual reachability.
 
 If a known destination stalls or an application behaves differently from a proxy, enter one known canonical dotted-decimal IPv4 address (first octet 1–223, including a loopback proxy endpoint) and remote TCP port 1–65535 under Remote TCP states (read-only), then explicitly read exact matching rows from the local connection table. Shows only the 12 documented TCP states and unconfirmed counts, including zeros, not unique connections or processes. SYN_SENT is a point-in-time opening stage, not proof of timeout/filtering; Established does not establish application/TLS/Internet success; no matching rows do not prove unreachability. Actual provider compatibility is unverified. No connection attempt, probe, DNS/reverse lookup, process or local endpoint inspection, connection close, route/settings/protection change or automatic repair. Windows command auditing may record inputs; the app does not save inputs or results. Stop only discards this result. See [Microsoft MSFT_NetTCPConnection](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/nettcpipprov/msft-nettcpconnection).
+
+If new outbound connections to several destinations start failing, Remote TCP states (read-only) includes manual ephemeral-port guidance: 10055 (WSAENOBUFS) indicates insufficient socket buffer space or a full queue, and many TIME_WAIT/CLOSE_WAIT rows for one destination do not establish port exhaustion. Ask the app vendor or IT; do not change port ranges, registry settings or timers, terminate processes, or weaken protections on this evidence.
+
+For Remote Desktop (RDP) trouble, search RDP, Remote Desktop, 3389 or the Chinese equivalents in Find a diagnostic to reach the existing remote TCP panel. Separate failure to connect, access denial at sign-in and freezes/disconnects after sign-in. Ask the remote PC owner or IT to review wake state, built-in Remote Desktop hosting support, remote access configuration and account authorization. For approved direct connections confirm the actual port (TCP 3389 is only the default); gateways, VPNs, UDP, IPv6 and other ports can differ. For recurring freezes note the stage and time and compare client/host Windows builds with official Microsoft Windows release health. Local IPv4 TCP counts do not establish authentication, a working session, reachability or recovery; the guide reads no RDP settings, sessions, accounts or logs. Do not expose RDP to the Internet, disable NLA/firewall protection, change UDP, bypass an approved VPN or reset networking on this evidence.
 
 If dual-stack applications, proxies or VPNs behave differently, click Read under Prefix precedence (read-only) on the scenarios page; no address input is needed. Compares only the two confirmed precedence numbers reported by the local Windows Active store for IPv4-mapped `::ffff:0:0/96` and IPv6 default `::/0`, not a system-wide family preference or actual connection path. Other prefixes, labels, address selection, routes and application behavior may differ. Missing/unconfirmed rows do not establish absence or disablement; do not infer reachability, a VPN leak or a fault, or change configuration based on this alone. Actual provider compatibility is unverified; no network request, probe, DNS lookup or settings change. Stop only discards this result. See [Microsoft MSFT_NetPrefixPolicy](https://learn.microsoft.com/en-us/windows/win32/fwp/wmi/nettcpipprov/msft-netprefixpolicy).
 
@@ -483,7 +493,7 @@ Worth knowing about:
 | Installer | Inno Setup 6 | Simple scripts, an official Simplified Chinese language file, and both artifacts come from the same spec |
 | System layer | `netsh` / `ipconfig` / `route` / `reg` / WMI-CIM / `winreg` / `dnsapi!DnsQuery_W` / `wininet` | All native, no third-party drivers or services, widest compatibility |
 | Data formats | JSON (reports, backup manifests), older `.reg` (historical registry records, review only), HTML (visual report) | No database; records are readable in Notepad. Only supported records can be used to attempt manual restoration |
-| Tests | pytest (pure logic; no GUI, no real system changes) | The suite runs in CI without opening a window or needing admin rights |
+| Tests | pytest: logic, synthetic providers and bilingual Windows offscreen Qt UI regression | CI needs no interactive window or administrator rights; not proof of actual network recovery or every DPI/assistive-technology combination |
 
 **Zero runtime dependencies.** Development and packaging need exactly three extra packages — `PySide6`, `PyInstaller`, `pytest` (see [CONTRIBUTING.md](CONTRIBUTING.md)). The application itself uses only the standard library plus PySide6.
 
@@ -551,9 +561,9 @@ Check [existing issues](https://github.com/Levanll/LanPulse/issues) first. Inclu
 | Question | Answer |
 |---|---|
 | Does it upload anything? | **No.** There is no upload code path — no telemetry, no accounts, no sync |
-| Does it phone home? | Two cases. **Checkup**: DNS queries and ICMP/TCP probes. **Update check**: only after you enable it, a GET for a version file (`latest.json`). Neither carries any machine information — no account, no device ID, no usage stats |
+| Does it phone home? | Two cases. **Checkup**: DNS queries and ICMP/TCP probes. **Update check**: only after you enable it, a GET for a version file (`latest.json`). Neither includes an account, device ID or usage statistics; network peers may see the IP address and probe targets |
 | What does the update check leak? | The request carries only a fixed `User-Agent: LanPulse/<version>`. Any HTTPS request lets the server see your IP; that is transport reality, not data this app collects. Off by default |
-| Does it use the network? | Only diagnostic DNS queries and ICMP/TCP probes, used to time resolution and reachability. They carry no machine information. Verify with a packet capture |
+| Does it use the network? | Diagnostic DNS queries and ICMP/TCP and related probes measure resolution and reachability; the version check is optional. Neither is anonymous network communication |
 | What device and network details can the report include? | Reports are generated locally but can include hostnames, IP addresses, adapter names, and gateway details. **Share only relevant, redacted excerpts in public issues** |
 | Where does data live? | All under `%LOCALAPPDATA%\LanPulse\`: `backups\`, `logs\app.log`, `logs\audit.jsonl`, `settings.json` |
 | How do I remove everything? | Delete the program folder, then `%LOCALAPPDATA%\LanPulse\`. **Make sure you no longer need a rollback first** |

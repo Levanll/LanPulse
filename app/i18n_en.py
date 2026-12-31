@@ -2195,7 +2195,7 @@ CATALOG: dict[str, str] = {
     "observation.wifi.caution": "Signal bars are the Windows-reported count for the preferred Wi-Fi connection at each read. The preferred connection may change; samples are not confirmed to be from the same adapter or access point. These reads are not simultaneous with or linked to interface counts or connectivity state. They do not describe every Wi-Fi adapter, signal-strength percentage, the cause of a dropout, or Internet reachability. Interface, connectivity state and signal reads share one five-second PowerShell process timeout; a timeout may make the entire sample unavailable.",
     "observation.caution": "Samples are from the last observation; start again to refresh. Windows-reported state is not measured Internet reachability. The interface groups may include virtual interfaces; a tunnel is not necessarily a VPN. Profiles are not linked to the interface groups. Changes may be intentional, and changes between samples or interface replacements may be missed. No observed change does not prove stability.",
     "lan_route.hint": "Internet works but a known NAS, printer or other private IPv4 device is unavailable? Read Windows’ selected route for one private IPv4 address. Does not initiate a target connection.",
-    "lan_route.printer_open": "Printer offline? Manual guide",
+    "lan_route.printer_open": "Printer guide",
     "lan_route.printer_title": "Network printer manual guide",
     "lan_route.printer_description": "Read manual printer troubleshooting notes; no test or setting change.",
     "lan_route.printer_symptoms": "Network printer: not found, offline or stuck print jobs are different symptoms. Note which one occurs.",
