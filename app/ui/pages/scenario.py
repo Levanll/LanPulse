@@ -58,7 +58,7 @@ from app.ui.pages.local_tcp_listener import LocalListenerPanel
 from app.ui.pages.local_udp_endpoint import LocalUdpEndpointPanel
 from app.ui.pages.remote_tcp_states import RemoteTcpPanel
 from app.ui.pages.ip_interface_route_preferences import RoutePreferencePanel
-from app.ui.pages.dns_registration_config import DnsRegistrationPanel
+from app.ui.pages.dns_registration_config import DnsRegistrationPanel, _GuideText
 from app.ui.pages.dns_cache_observation import DnsCachePanel
 from app.ui.pages.dhcp_client_service import DhcpClientServicePanel
 from app.ui.pages.adapter_rsc_status import RscPanel
@@ -1050,6 +1050,10 @@ class ScenarioPage(QWidget):
         self.lan_route_hint = QLabel("")
         self.lan_route_hint.setWordWrap(True)
         destination.body.addWidget(self.lan_route_hint)
+        # Manual network-printer triage only; no print or network request.
+        self.lan_printer_guides = tuple(_GuideText() for _ in range(6))
+        for guide in self.lan_printer_guides:
+            destination.body.addWidget(guide)
         self.lan_route_input = QLineEdit()
         self.lan_route_input.textChanged.connect(self._clear_lan_route)
         destination.body.addWidget(self.lan_route_input)
@@ -3351,6 +3355,9 @@ class ScenarioPage(QWidget):
         self.btn_destination.setText(t("destination.button"))
         self._render_destination()
         self.lan_route_hint.setText(t("lan_route.hint"))
+        for guide, key in zip(self.lan_printer_guides,
+                              ("symptoms", "owner", "path", "queue", "boundary", "safety")):
+            guide.setText(t("lan_route.printer_" + key))
         self.lan_route_input.setAccessibleName(t("lan_route.input"))
         self.lan_route_input.setPlaceholderText(t("lan_route.input"))
         self.btn_lan_route.setText(t("lan_route.button"))

@@ -43,6 +43,8 @@ def test_diagnostic_index_fixed_bilingual_literal_model():
                 assert tuple(x.item_id for x in filter_entries(entries, query)) == ("remote_tcp",)
             for query in ("rdp", "remote desktop", "3389", "远程桌面", "ＲＤＰ"):
                 assert tuple(x.item_id for x in filter_entries(entries, query)) == ("remote_tcp",)
+            for query in ("printer offline", "print queue", "IPP", "WSD", "打印机脱机", "打印队列", "ＩＰＰ"):
+                assert tuple(x.item_id for x in filter_entries(entries, query)) == ("lan_route",)
             assert filter_entries(entries, ".*") == ()
             assert filter_entries(entries, "cmd.exe >") == ()
             assert filter_entries(entries, "x"*(QUERY_LIMIT+1)) == ()
@@ -236,6 +238,10 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                             assert dialog.results.item(0).text()==title
                             assert dialog.results.item(0).data(Qt.ItemDataRole.UserRole)=="bind_guide"
                             assert not dialog.btn_go.isEnabled()
+                        if key=="lan_route":
+                            dialog.search.setText("printer offline" if language=="en" else "打印机脱机")
+                            assert dialog.results.count()==1 and not dialog.btn_go.isEnabled()
+                            assert dialog.results.item(0).data(Qt.ItemDataRole.UserRole)=="lan_route"
                         if key=="remote_tcp":
                             dialog.search.setText("10055" if language=="en" else "端口耗尽")
                             assert dialog.results.count()==1 and not dialog.btn_go.isEnabled()

@@ -36,7 +36,7 @@ def index_entries() -> tuple[IndexEntry, ...]:
         IndexEntry("dns_suffix", t("diagnostic_index.dns_suffix.title"), t("diagnostic_index.dns_suffix.description"), ("dns", "suffix", "hostname", "短名")),
         IndexEntry("dns_policy", t("diagnostic_index.dns_policy.title"), t("diagnostic_index.dns_policy.description"), ("dns", "nrpt", "vpn", "内网")),
         IndexEntry("dns_cache", t("diagnostic_index.dns_cache.title"), t("diagnostic_index.dns_cache.description"), ("dns", "cache", "hostname", "缓存")),
-        IndexEntry("lan_route", t("diagnostic_index.lan_route.title"), t("diagnostic_index.lan_route.description"), ("lan", "route", "nas", "printer", "私网", "打印机")),
+        IndexEntry("lan_route", t("diagnostic_index.lan_route.title"), t("diagnostic_index.lan_route.description"), ("lan", "route", "nas", "printer", "私网", "打印机", "printer offline", "print queue", "ipp", "wsd", "打印机脱机", "打印队列")),
         IndexEntry("neighbor", t("diagnostic_index.neighbor.title"), t("diagnostic_index.neighbor.description"), ("ipv4", "arp", "neighbor", "lan", "邻居")),
         IndexEntry("local_tcp", t("diagnostic_index.local_tcp.title"), t("diagnostic_index.local_tcp.description"), ("tcp", "port", "listener", "端口", "监听")),
         IndexEntry("local_udp", t("diagnostic_index.local_udp.title"), t("diagnostic_index.local_udp.description"), ("udp", "port", "endpoint", "端口")),
