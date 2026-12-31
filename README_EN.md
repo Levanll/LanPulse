@@ -25,7 +25,7 @@ LanPulse is a Windows network diagnostic and repair tool. It scans on launch and
 
 Three things separate it from the usual "one-click fix my network" utilities: **it knows where on Earth it is running** (twelve built-in profiles — mainland China, Hong Kong, Macau, Taiwan, Japan, Korea, Singapore, India, Australia, North America, Europe and a catch-all — so it never judges a European connection by whether `baidu.com` resolves), **configuration backups stay local** (restoration may be attempted from supported records; older `.reg` files are for review only and are not automatically imported), and **no telemetry** (no telemetry, no accounts, no cloud; diagnostic traffic may be disabled, and the optional version-file check is off by default).
 
-**Current stable [v1.7.98](https://github.com/Levanll/LanPulse/releases/tag/v1.7.98)**: this release adds a manual network printer guide under the existing private IPv4 route panel. Recent releases also add manual guidance for SMB/NTLM access denial, TCP ephemeral port allocation (10055) and Remote Desktop (RDP), plus a responsive Overview layout for narrow windows and larger text. Use Find a diagnostic to reach existing panels. These guides add no new detection or repair and do not establish an actual fault cause.
+**Current stable [v1.7.99](https://github.com/Levanll/LanPulse/releases/tag/v1.7.99)**: this release adds an index destination for preferred-connection cost and data restrictions. Recent releases also add manual network printer, SMB/NTLM access denial, TCP ephemeral port allocation (10055) and Remote Desktop (RDP) guidance, plus a responsive Overview layout for narrow windows and larger text. Use Find a diagnostic to reach existing panels. These destinations add no new detection or repair and do not establish an actual fault cause.
 
 ## Why it's different
 
@@ -47,10 +47,10 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| [`LanPulse-1.7.98-Setup.exe`](https://github.com/Levanll/LanPulse/releases/download/v1.7.98/LanPulse-1.7.98-Setup.exe) | You want a normal install with a Start-menu shortcut |
-| [`LanPulse-1.7.98-win64-portable.zip`](https://github.com/Levanll/LanPulse/releases/download/v1.7.98/LanPulse-1.7.98-win64-portable.zip) | You want the portable build — unzip and run without installing |
+| [`LanPulse-1.7.99-Setup.exe`](https://github.com/Levanll/LanPulse/releases/download/v1.7.99/LanPulse-1.7.99-Setup.exe) | You want a normal install with a Start-menu shortcut |
+| [`LanPulse-1.7.99-win64-portable.zip`](https://github.com/Levanll/LanPulse/releases/download/v1.7.99/LanPulse-1.7.99-win64-portable.zip) | You want the portable build — unzip and run without installing |
 
-Before running the installer or extracting the ZIP, download [`SHA256SUMS.txt`](https://github.com/Levanll/LanPulse/releases/download/v1.7.98/SHA256SUMS.txt) from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
+Before running the installer or extracting the ZIP, download [`SHA256SUMS.txt`](https://github.com/Levanll/LanPulse/releases/download/v1.7.99/SHA256SUMS.txt) from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
 > Current builds are unsigned, and SmartScreen may flag the app as unrecognized. A matching checksum only shows that the download matches the file listed on the release page; it does not authenticate the publisher or guarantee safety. Do not disable or bypass Windows protections. On managed devices, follow your organization’s policy.
 
@@ -78,7 +78,7 @@ Click **Restart as administrator** in the bottom-left, accept the UAC prompt, op
 
 ## Screenshots
 
-> Historical interface illustrations; not verification of every v1.7.98 screen.
+> Historical interface illustrations; not verification of every v1.7.99 screen.
 
 | Scenarios · pick by symptom | Overview · health score and root causes |
 |---|---|
@@ -223,7 +223,9 @@ If a browser works but a command-line tool or app fails, explicitly inspect the 
 
 Three symptom shortcuts at the top of the scenarios page jump to the existing proxy-variable, known private IPv4 route, or name-resolution policy tools. They navigate only and never start a check or change settings.
 
-Find a diagnostic is a separate local search over fixed bilingual titles, descriptions and symptom aliases for 24 common existing panels. Explicitly choose and go to scroll/focus; search, Enter and cancellation never start a check or repair. No network, query persistence, change to busy tasks, inputs or reports. In narrow windows titles wrap to actual width and details scroll independently; actual Windows offscreen bilingual Qt, enlarged-font and keyboard checks passed, not every DPI or assistive-technology configuration.
+Find a diagnostic is a separate local search over fixed bilingual titles, descriptions and symptom aliases for 25 common existing panels. Explicitly choose and go to scroll/focus; search, Enter and cancellation never start a check or repair. No network, query persistence, change to busy tasks, inputs or reports. In narrow windows titles wrap to actual width and details scroll independently; actual Windows offscreen bilingual Qt, enlarged-font and keyboard checks passed, not every DPI or assistive-technology configuration.
+
+If websites still load while Windows updates, Microsoft Store downloads or OneDrive background sync are paused, search metered, background sync, Store download, Windows Update or OneDrive in the scenario page's Find a diagnostic. Explicitly choose Connection cost / data limits and go to locate the existing hint and Read connection cost and data restrictions button. Go does not read, execute, take over a busy task or alter prior results, inputs or reports. Only a separate explicit click on the existing button reads Windows' preferred-connection cost category and independent restriction flags. Metered connections may affect background activity, while OneDrive may also pause for reasons such as battery saving; a result does not establish an application's actual route, available quota, billing, cause or connectivity. The new index entry changes no provider, network probe, security setting, repair, scoring or report. See [Microsoft metered connections](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/metered-connections-in-windows).
 
 When short host names fail but fully qualified names work, explicitly inspect two reported global DNS suffix setting flags and the returned list entry count. This does not establish an actual suffix search path or order, and does not inspect connection-specific suffixes, disclose or save suffix values, query DNS or change settings. See [Microsoft Get-DnsClientGlobalSetting](https://learn.microsoft.com/en-us/powershell/module/dnsclient/get-dnsclientglobalsetting).
 
