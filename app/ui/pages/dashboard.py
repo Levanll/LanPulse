@@ -3,14 +3,15 @@
 布局（上→下 / 左→右）：
   左侧  健康度环形仪表 + 总体结论 + 两个主按钮（立即体检 / 一键修复）
   右侧  关键指标卡（网卡 / IP / 网关 / DNS / 延迟）与问题清单
+  窄窗口时上述两部分纵向排列，底部入口也自适应列数。
   底部  功能入口卡（DNS 优化、HOSTS 管理、备份回滚、诊断报告）
 """
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal, QTimer
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QBoxLayout, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from core.i18n import t
@@ -59,7 +60,7 @@ class DashboardPage(QWidget):
         top.setSpacing(14)
 
         left_panel = Panel()
-        left_panel.setFixedWidth(292)
+        self._health_panel = left_panel
         self.gauge = HealthGauge()
         self._sync_gauge_accessibility()
         left_panel.body.addWidget(self.gauge, 0, Qt.AlignmentFlag.AlignHCenter)
@@ -96,6 +97,8 @@ class DashboardPage(QWidget):
         self.problems_card.body.addWidget(self._empty_hint("体检后这里会列出需要处理的项"))
         right.addWidget(self.problems_card, 1)
         top.addLayout(right, 1)
+        self._top_layout = top
+        self._details_layout = right
         lay.addLayout(top)
 
         # ---------------- 功能入口 ----------------
@@ -121,6 +124,7 @@ class DashboardPage(QWidget):
             self._entry_cards.append((key, card))
             card.clicked.connect(sig)
             grid.addWidget(card, i // 2, i % 2)
+        self._entry_grid = grid
         lay.addLayout(grid)
 
         # ---------------- 底部提示 ----------------
@@ -131,6 +135,64 @@ class DashboardPage(QWidget):
         foot.setWordWrap(True)
         lay.addWidget(foot)
         lay.addStretch(1)
+        self._viewport = scroll.viewport()
+        self._inner_layout = lay
+        self._stacked: bool | None = None
+        self._entry_columns = 0
+        # Coalesce resize and child layout invalidations. A font change can
+        # invalidate the same-width viewport without a Resize event.
+        self._layout_timer = QTimer(self)
+        self._layout_timer.setSingleShot(True)
+        self._layout_timer.timeout.connect(self._sync_layout)
+        self._viewport.installEventFilter(self)
+        self._layout_request_widgets = (inner, left_panel, self.metrics_card,
+                                        self.problems_card, *(card for _, card in self._entry_cards))
+        for widget in self._layout_request_widgets:
+            widget.installEventFilter(self)
+        self._sync_layout()
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802 - Qt naming
+        resize = watched is getattr(self, "_viewport", None) and event.type() == QEvent.Type.Resize
+        layout = (event.type() == QEvent.Type.LayoutRequest
+                  and any(watched is w for w in getattr(self, "_layout_request_widgets", ())))
+        if (resize or layout) and not self._layout_timer.isActive():
+            self._layout_timer.start(0)
+        return super().eventFilter(watched, event)
+
+    def _sync_layout(self) -> None:
+        # The actual content viewport, rather than the outer window, determines
+        # how much room remains after the navigation and vertical scroll bar.
+        margins = self._inner_layout.contentsMargins()
+        width = self._viewport.width() - margins.left() - margins.right()
+        health_width = max(292, self._health_panel.minimumSizeHint().width())
+        details_width = self._details_layout.minimumSize().width()
+        stacked = width < max(820, health_width + self._top_layout.spacing() + details_width)
+        if stacked != self._stacked:
+            self._stacked = stacked
+            if stacked:
+                self._health_panel.setMinimumWidth(0)
+                self._health_panel.setMaximumWidth(16777215)
+                self._top_layout.setDirection(QBoxLayout.Direction.TopToBottom)
+            else:
+                self._top_layout.setDirection(QBoxLayout.Direction.LeftToRight)
+        # A second wide layout may have different effective font metrics.
+        # Refresh the fixed column width even when direction does not change;
+        # no-op when unchanged to avoid generating further LayoutRequests.
+        if not stacked and (self._health_panel.minimumWidth() != health_width
+                            or self._health_panel.maximumWidth() != health_width):
+            self._health_panel.setFixedWidth(health_width)
+        # Keep original module widgets and all connected signals; only move
+        # them between grid cells when the available column count changes.
+        cards = [card for _, card in self._entry_cards]
+        pair_width = max(cards[i].minimumSizeHint().width() + cards[i + 1].minimumSizeHint().width()
+                         for i in range(0, len(cards), 2))
+        columns = 2 if width >= max(640, pair_width + self._entry_grid.spacing()) else 1
+        if columns != self._entry_columns:
+            self._entry_columns = columns
+            for card in cards:
+                self._entry_grid.removeWidget(card)
+            for i, card in enumerate(cards):
+                self._entry_grid.addWidget(card, i // columns, i % columns)
 
     @staticmethod
     def _empty_hint(text: str) -> QLabel:
@@ -160,6 +222,7 @@ class DashboardPage(QWidget):
         else:
             self.headline.setText(t("dashboard.not_scanned"))
             self._sync_gauge_accessibility()
+        self._layout_timer.start(0)
 
     def _sync_gauge_accessibility(self, report: DiagnosticReport | None = None) -> None:
         self.gauge.setAccessibleName(t("gauge.accessible_name"))
@@ -179,6 +242,7 @@ class DashboardPage(QWidget):
         self._last_report = report
         self._render_report(report)
         self._sync_fix_availability()
+        self._layout_timer.start(0)
 
     def _render_report(self, report: DiagnosticReport) -> None:
         sev = report.overall
