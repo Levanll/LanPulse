@@ -1,0 +1,120 @@
+name: One-shot LanPulse website visual QA v195 (exact screenshots)
+on:
+  push:
+    branches:
+      - 'qa/site-visual-lanpulse-20261231-v195'
+permissions:
+  contents: read
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    if: >-
+      github.repository == 'Levanll/LanPulse' &&
+      github.ref == 'refs/heads/qa/site-visual-lanpulse-20261231-v195' &&
+      github.event_name == 'push' &&
+      github.event.created == true &&
+      github.event.deleted == false &&
+      github.event.forced == false &&
+      github.run_attempt == 1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Admit exact isolated branch and source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          e = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+          assert os.environ["GITHUB_REPOSITORY"] == "Levanll/LanPulse"
+          assert os.environ["GITHUB_EVENT_NAME"] == "push"
+          assert os.environ["GITHUB_RUN_ATTEMPT"] == "1"
+          assert os.environ["GITHUB_REF"] == e["ref"] == "refs/heads/qa/site-visual-lanpulse-20261231-v195"
+          assert e["created"] is True and e["deleted"] is False and e["forced"] is False
+          assert e["before"] == "0" * 40 and e["after"] == os.environ["GITHUB_SHA"]
+          assert os.environ["GITHUB_WORKFLOW_SHA"] == os.environ["GITHUB_SHA"]
+          PY
+          parent=089378e3208a48f6c2034691e7b98d32e73484d9
+          base_tree=1588ecf355b59ba66a1968e868a698fed84715c4
+          head="$(git rev-parse HEAD)"
+          test "$head" = "$GITHUB_SHA"
+          parents="$(git rev-list --parents -n 1 HEAD)"
+          test "$parents" = "$head $parent"
+          old_tree="$(git rev-parse "$parent^{tree}")"
+          test "$old_tree" = "$base_tree"
+          delta="$(git diff --name-status --no-renames "$parent" HEAD)"
+          expected="$(printf 'A\t.github/workflows/site-visual-qa.yml\nA\tscripts/qa_site_visual.cjs\nM\tsite/style.css')"
+          test "$delta" = "$expected"
+          for entry in \
+            'site/index.html 4be91269dea1f7e788410055acd04488cc7d7a3c' \
+            'site/en/index.html 519310b60ccaf6a54f714ceba325da8b6f58501e' \
+            'site/style.css ec3eb5135c4a6b707c60fc15050c1a6d6de3ac27' \
+            'site/latest.json 394c309d9aee70e4847378f518adb4dccde1ad0f' \
+            'scripts/qa_site_visual.cjs e590babc8e33ee82cac5840439eeeb4dcc217c9d'
+          do
+            read -r file sha <<< "$entry"
+            actual="$(git hash-object "$file")"
+            test "$actual" = "$sha"
+            mode="$(git ls-tree HEAD -- "$file")"
+            test "$mode" = "$(printf '100644 blob %s\t%s' "$sha" "$file")"
+          done
+          status="$(git status --porcelain)" || exit 2
+          test -z "$status"
+          echo 'EXACT_ONE_SHOT_SOURCE_ADMISSION_PASS'
+      - name: Verify preinstalled Chrome and run local visual QA
+        shell: bash
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+          npm_config_audit: 'false'
+          npm_config_fund: 'false'
+        run: |
+          set -euo pipefail
+          command -v google-chrome >/dev/null
+          google-chrome --version
+          if cjk_fonts="$(fc-list :lang=zh)" && test -n "$cjk_fonts"; then
+            echo CJK_FONT_PREINSTALLED=YES
+          else
+            echo CJK_FONT_PREINSTALLED=NO
+            timeout 120s sudo -n apt-get -o Acquire::Retries=0 update
+            timeout 120s sudo -n env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=0 install -y --no-install-recommends 'fonts-noto-cjk=1:20230817+repack1-3'
+            test "$(dpkg-query -W -f='${Version}' fonts-noto-cjk)" = '1:20230817+repack1-3'
+            echo CJK_FONT_OFFICIAL_PACKAGE=PASS
+          fi
+          cjk_fonts="$(fc-list :lang=zh)" || exit 2
+          test -n "$cjk_fonts"
+          font_count="$(printf '%s\n' "$cjk_fonts" | wc -l)"
+          test "$font_count" -gt 0
+          font_family="$(fc-match -f '%{family}\n' ':lang=zh-cn')" || exit 2
+          test -n "$font_family"
+          printf 'CJK_FONT_ADMISSION_PASS count=%s family=%s\n' "$font_count" "$font_family"
+          node --version
+          temp_base="$(realpath -e -- "$RUNNER_TEMP")"
+          test -d "$temp_base"
+          test "$temp_base" != /
+          QA_NODE_ROOT="$(mktemp -d "$temp_base/site-visual-XXXXXXXX")"
+          export QA_NODE_ROOT
+          cleanup() {
+            local rc=$?
+            trap - EXIT
+            local canonical owner
+            canonical="$(realpath -e -- "$QA_NODE_ROOT")" || exit 2
+            owner="$(stat -c '%u' -- "$QA_NODE_ROOT")" || exit 2
+            [[ "$QA_NODE_ROOT" == "$temp_base"/site-visual-???????? ]] || exit 2
+            test "$canonical" = "$QA_NODE_ROOT" && test -d "$QA_NODE_ROOT" && test ! -L "$QA_NODE_ROOT" && test "$owner" = "$(id -u)" || exit 2
+            rm -rf -- "$QA_NODE_ROOT" || exit 2
+            test ! -e "$QA_NODE_ROOT" && test ! -L "$QA_NODE_ROOT" || exit 2
+            echo 'QA_TEMP_CLEANUP_PASS'
+            exit "$rc"
+          }
+          trap cleanup EXIT
+          printf '{"private":true}\n' > "$QA_NODE_ROOT/package.json"
+          npm install --prefix "$QA_NODE_ROOT" --cache "$QA_NODE_ROOT/npm-cache" --ignore-scripts --no-audit --no-fund --omit=optional --save-exact playwright-core@1.56.1
+          test "$(node -p "require(process.env.QA_NODE_ROOT+'/node_modules/playwright-core/package.json').version")" = 1.56.1
+          timeout 300s node scripts/qa_site_visual.cjs
+          status="$(git status --porcelain)" || exit 2
+          test -z "$status"
