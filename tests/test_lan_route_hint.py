@@ -303,3 +303,222 @@ def test_real_main_window_cancel_then_close_with_probes_off(tmp_path,monkeypatch
         socket.socket.assert_not_called();socket.getaddrinfo.assert_not_called()
     finally:
         release.set();window._runner.wait();app.processEvents();window.close();window.deleteLater();app.processEvents()
+
+
+def _natural_height(label):
+    from PySide6.QtWidgets import QLabel
+    ref = QLabel(label.parentWidget())
+    try:
+        ref.setObjectName(label.objectName())
+        ref.setStyleSheet(label.styleSheet())
+        ref.setFont(label.font())
+        ref.setTextFormat(label.textFormat())
+        ref.setWordWrap(label.wordWrap())
+        ref.setAlignment(label.alignment())
+        ref.setMargin(label.margin())
+        ref.setIndent(label.indent())
+        ref.setFrameStyle(label.frameStyle())
+        ref.setContentsMargins(label.contentsMargins())
+        ref.setTextInteractionFlags(label.textInteractionFlags())
+        ref.setSizePolicy(label.sizePolicy())
+        ref.setText(label.text()); ref.ensurePolished()
+        assert ref.minimumHeight() == ref.minimumWidth() == 0
+        assert ref.font() == label.font()
+        assert ref.fontMetrics().lineSpacing() == label.fontMetrics().lineSpacing()
+        assert ref.contentsMargins() == label.contentsMargins()
+        assert ref.frameWidth() == label.frameWidth()
+        assert ref.margin() == label.margin() and ref.indent() == label.indent()
+        assert ref.alignment() == label.alignment() and ref.wordWrap() == label.wordWrap()
+        assert ref.textFormat() == label.textFormat() and ref.text() == label.text()
+        return ref.heightForWidth(label.width())
+    finally:
+        ref.deleteLater()
+
+
+def _fit_reach(app, scroll, control, label=False, semantic=()):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    previous = None
+    for _ in range(10):
+        app.processEvents(); QTest.qWait(3)
+        viewport = scroll.viewport()
+        w, h = control.width(), control.height()
+        try:
+            natural = _natural_height(control) if label and w > 0 else 0
+            measured = control.heightForWidth(w) if label and w > 0 else 0
+        except AssertionError as exc:
+            raise AssertionError(("LAN printer HFW measurement", semantic,
+                                  "actual", (w,h), "viewport",
+                                  (viewport.width(),viewport.height()), "minimum", control.minimumHeight())) from exc
+        if not (0 < w <= viewport.width() and 0 < h <= viewport.height()):
+            message=(f"LAN printer control size semantic={semantic} actual={w}x{h} "
+                     f"viewport={viewport.width()}x{viewport.height()} naturalHFW={natural} "
+                     f"ownHFW={measured} minimum={control.minimumHeight()}")
+            print(message,flush=True)
+            raise AssertionError(message)
+        center = control.mapTo(scroll.widget(), QPoint(w//2, h//2))
+        scroll.ensureVisible(center.x(), center.y(), (w+1)//2, (h+1)//2)
+        app.processEvents(); QTest.qWait(3)
+        top = control.mapTo(viewport, QPoint(0, 0))
+        bottom = control.mapTo(viewport, QPoint(control.width()-1, control.height()-1))
+        try:
+            natural = _natural_height(control) if label else 0
+            measured = control.heightForWidth(control.width()) if label else 0
+        except AssertionError as exc:
+            raise AssertionError(("LAN printer HFW measurement after scroll", semantic,
+                                  "actual", (control.width(),control.height()), "viewport",
+                                  (viewport.width(),viewport.height()), "minimum", control.minimumHeight())) from exc
+        sample = (w, h, natural, measured, control.minimumHeight(),
+                  top.x(), top.y(), bottom.x(), bottom.y(), viewport.width(), viewport.height())
+        valid = (control.isVisible() and viewport.rect().contains(top) and viewport.rect().contains(bottom)
+                 and (not label or control.height() >= measured == natural == control.minimumHeight() > 0))
+        if valid and sample == previous:
+            if label:
+                assert control.wordWrap() and control.textFormat() == Qt.TextFormat.PlainText
+            return sample
+        previous = sample if valid else None
+    message=f"LAN printer geometry semantic={semantic} w/h,naturalHFW,ownHFW,min,corners,viewport={sample}"
+    print(message,flush=True)
+    raise AssertionError(message)
+
+
+
+def test_actual_lan_printer_manual_guidance_scaled_and_no_actions(monkeypatch):
+    import os
+    import socket
+    from PySide6.QtCore import QSize, Qt, QTimer
+    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtTest import QSignalSpy, QTest
+    from PySide6.QtWidgets import QApplication, QPushButton, QLineEdit, QPlainTextEdit, QComboBox
+    from app.ui.pages.scenario import ScenarioPage
+    from app.ui.theme import QSS
+
+    forbidden=Mock(side_effect=AssertionError("unexpected provider/network/process"))
+    for obj,attr in ((pw,"run_ps"),(pw,"run_ps_json"),(pw,"run_cmd"),(pw,"collect_adapters"),
+                     (lr,"read_lan_route"),(socket,"socket"),(socket,"getaddrinfo"),
+                     (subprocess,"run"),(subprocess,"Popen")):
+        monkeypatch.setattr(obj,attr,forbidden)
+    monkeypatch.setattr(os,"startfile",forbidden,raising=False)
+    app=QApplication.instance() or QApplication(["lan-printer-manual","-platform","offscreen"])
+    i18n.register_all({"zh":i18n_zh.CATALOG,"en":i18n_en.CATALOG})
+    old=i18n.get_language();sentinel=object()
+    keys=tuple("lan_route.printer_"+k for k in ("symptoms","owner","path","queue","boundary","safety"))
+    expected={
+        "en": (("not found","offline","stuck print jobs","different symptoms"),
+               ("owner","awake","approved network","paper/ink/jam","proves no reachability"),
+               ("shared printer","host PC","direct printer","IPP","WSD"),
+               ("Printers & scanners","Open print queue","Inspect only","do not cancel jobs"),
+               ("private IPv4 route selection","not discovery","spooler","authentication","print testing","reads no print jobs"),
+               ("Do not weaken firewall","print protection","restart the spooler","change drivers/ports","reset networking","test page","Ask IT")),
+        "zh": (("找不到","脱机","卡在队列","不同现象"),
+               ("所有者","唤醒","获准使用","缺纸、缺墨或卡纸","不证明可达"),
+               ("共享打印机","共享主机","直连网络打印机","IPP","WSD"),
+               ("打印机和扫描仪","打开打印队列","只查看","不取消任务"),
+               ("私有 IPv4 路由选择","不是发现","打印服务","身份验证","实际打印测试","不读取打印任务"),
+               ("不要仅据此降低防火墙","打印保护","重启打印服务","更改驱动或端口","重置网络","测试页","IT")),
+    }
+    try:
+        for language in ("en","zh"):
+            i18n.set_language(language)
+            page=ScenarioPage(SimpleNamespace(report=sentinel))
+            button=page.lan_printer_guide;scroll=page._scenario_scroll
+            spies=[QSignalSpy(signal) for signal in (page.lan_route_requested,page.lan_route_cancel_requested,
+                    page.lan_route_input.textChanged,page.btn_lan_route.clicked,page.btn_lan_route_cancel.clicked,
+                    page.scenario_chosen,page.diagnostics_requested)]
+            clicks=QSignalSpy(button.clicked)
+            try:
+                layout=page.lan_route_hint.parentWidget().layout()
+                assert layout.itemAt(6).layout() is not None
+                assert layout.itemAt(6).layout().itemAt(0).widget() is page.btn_lan_route
+                assert layout.itemAt(6).layout().itemAt(1).widget() is page.btn_lan_route_cancel
+                assert layout.indexOf(button)==layout.indexOf(page.lan_route_result)+1
+                assert button.text()==button.accessibleName()==i18n.t("lan_route.printer_open")
+                assert button.accessibleDescription()==i18n.t("lan_route.printer_description")
+                assert button.focusPolicy()==Qt.FocusPolicy.StrongFocus
+                seen=[];errors=[]
+                for width in (1080,813):
+                    baseline=None
+                    for scale in (1.0,2.0):
+                        page.setStyleSheet(re.sub(r"font-size: ([0-9.]+)pt",
+                            lambda m:f"font-size: {float(m[1])*scale}pt",QSS))
+                        page.resize(width,700);page.show();app.processEvents()
+                        assert page.size()==QSize(width,700)
+                        # Check the full unelided native text and size hints before the
+                        # strict viewport gate, preserving actionable geometry evidence.
+                        from PySide6.QtWidgets import QSizePolicy
+                        assert button.sizePolicy().horizontalPolicy()==QSizePolicy.Policy.Fixed
+                        assert button.sizePolicy().verticalPolicy()==QSizePolicy.Policy.Fixed
+                        natural=QFontMetrics(button.font()).horizontalAdvance(button.text())
+                        preferred=button.sizeHint().width();minimum=button.minimumSizeHint().width()
+                        assert 0<max(natural,preferred,minimum)<=scroll.viewport().width(), (
+                            "LAN printer guide entry intrinsic width",language,width,scale,
+                            "actual",button.width(),"natural",natural,"preferred",preferred,
+                            "minimum",minimum,"viewport",scroll.viewport().width())
+                        _fit_reach(app,scroll,button,False,(language,width,scale,"guide entry"))
+                        assert button.width()>=max(button.sizeHint().width(),button.minimumSizeHint().width(),
+                            QFontMetrics(button.font()).horizontalAdvance(button.text()))>0
+                        page.activateWindow();app.setActiveWindow(page);button.setFocus(Qt.FocusReason.TabFocusReason)
+                        for _ in range(50):
+                            app.processEvents();QTest.qWait(10)
+                            if button.hasFocus():break
+                        assert button.hasFocus()
+                        def inspect():
+                            nonlocal baseline
+                            dialog=button._dialog
+                            try:
+                                assert dialog is app.activeModalWidget() and dialog.isVisible()
+                                assert dialog.windowTitle()==dialog.scroll.accessibleName()==i18n.t("lan_route.printer_title")
+                                assert tuple(dialog.labels)==keys
+                                assert dialog.findChildren(QPushButton)==[dialog.close_button]
+                                assert not dialog.findChildren(QLineEdit) and not dialog.findChildren(QPlainTextEdit)
+                                assert not dialog.findChildren(QComboBox)
+                                assert dialog.scroll.focusPolicy()==Qt.FocusPolicy.StrongFocus
+                                assert dialog.close_button.text()==i18n.t("btn.close")
+                                button._view();assert button._dialog is dialog
+                                # Exercise requested scale on the actual modal as well as its entry.
+                                dialog.setStyleSheet(page.styleSheet());app.processEvents()
+                                guides=tuple(dialog.labels.values())
+                                heights=tuple(QFontMetrics(label.font()).height() for label in guides)
+                                if baseline is None:baseline=heights
+                                else:assert all(big>=1.8*small for small,big in zip(baseline,heights))
+                                for dw,dh in ((570,460),(760,550)):
+                                    dialog.resize(dw,dh);app.processEvents()
+                                    assert dialog.size()==QSize(dw,dh)
+                                    area=dialog.scroll
+                                    assert area.horizontalScrollBar().maximum()==0
+                                    if (scale,dw)==(2.0,570):assert area.verticalScrollBar().maximum()>0
+                                    prior=None
+                                    for n,(label,key,fragments) in enumerate(zip(guides,keys,expected[language])):
+                                        assert label.text()==i18n.t(key) and all(x in label.text() for x in fragments)
+                                        assert label.textInteractionFlags()==Qt.TextInteractionFlag.NoTextInteraction
+                                        assert label.contextMenuPolicy()==Qt.ContextMenuPolicy.NoContextMenu
+                                        assert label.focusPolicy()==Qt.FocusPolicy.NoFocus
+                                        _fit_reach(app,area,label,True,(language,width,scale,dw,dh,"printer",n))
+                                        if prior is not None:assert prior.geometry().bottom()<label.geometry().top()
+                                        prior=label
+                                    assert dialog.close_button.isVisible() and dialog.rect().contains(dialog.close_button.geometry())
+                                    assert dialog.close_button.geometry().top()>area.geometry().bottom()
+                                    assert dialog.close_button.width()>=max(dialog.close_button.sizeHint().width(),
+                                        dialog.close_button.minimumSizeHint().width(),
+                                        QFontMetrics(dialog.close_button.font()).horizontalAdvance(dialog.close_button.text()))>0
+                                if scale==1.0:
+                                    dialog.close_button.setFocus();QTest.keyClick(dialog.close_button,Qt.Key.Key_Space)
+                                else:QTest.keyClick(dialog,Qt.Key.Key_Escape)
+                                seen.append((width,scale))
+                            except BaseException as exc:errors.append(exc)
+                            finally:
+                                if dialog is not None and dialog.isVisible():dialog.reject()
+                        QTimer.singleShot(0,inspect);QTest.keyClick(button,Qt.Key.Key_Space)
+                        if errors:raise errors[0]
+                        app.processEvents()
+                        assert button._dialog is None and app.activeModalWidget() is None
+                        assert page.focusWidget() is button
+                        assert seen[-1:]==[(width,scale)] and clicks.count()==len(seen)
+                        assert page.lan_route_input.text()=="" and page.lan_route_result.isHidden()
+                        assert page._lan_route_owner is page._lan_route_result is None and page._lan_route_state=="idle"
+                        assert page.state.report is sentinel and all(spy.count()==0 for spy in spies)
+                        forbidden.assert_not_called()
+            finally:
+                page.close();page.deleteLater();app.processEvents()
+    finally:
+        i18n.set_language(old)
