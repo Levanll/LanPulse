@@ -1490,6 +1490,7 @@ class ScenarioPage(QWidget):
         """Closed existing navigation targets; never a command or read dispatch."""
         return {
             "ncsi": (self.ncsi_probe.hint, self.ncsi_probe.btn_read),
+            "connection_cost": (self.connection_cost_hint, self.btn_connection_cost),
             "profiles": (self.network_profiles_hint, self.btn_network_profiles),
             "wifi_guide": (self.wifi_manual_guide, self.wifi_manual_guide),
             "wifi_saved": (self.wifi_saved_networks, self.wifi_saved_networks),

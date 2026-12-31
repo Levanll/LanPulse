@@ -18,7 +18,7 @@ def test_diagnostic_index_fixed_bilingual_literal_model():
     i18n.register_all({"en": i18n_en.CATALOG, "zh": i18n_zh.CATALOG})
     old = i18n.get_language()
     try:
-        assert len(INDEX_IDS) == len(set(INDEX_IDS)) == 24
+        assert len(INDEX_IDS) == len(set(INDEX_IDS)) == 25
         for language in ("en", "zh"):
             i18n.set_language(language)
             entries = index_entries()
@@ -32,6 +32,10 @@ def test_diagnostic_index_fixed_bilingual_literal_model():
             assert filter_entries(entries, "") == entries
             assert filter_entries(entries, " \t　") == entries
             assert tuple(x.item_id for x in filter_entries(entries, "ＮＣＳＩ")) == ("ncsi",)
+            for query in ("metered", "ＭＥＴＥＲＥＤ", "metered connection", "OneDrive", "store download",
+                          "Windows Update", "background sync", "按流量计费", "流量限制", "后台同步", "商店下载", "系统更新"):
+                assert tuple(x.item_id for x in filter_entries(entries, query)) == ("connection_cost",)
+            assert filter_entries(entries, "metered printer offline") == ()
             assert tuple(x.item_id for x in filter_entries(entries, "WIFI")) == (
                 "wifi_guide","wifi_saved","wlan_history","wlan_radio","wlan_phy","wlan_autoconfig")
             assert tuple(x.item_id for x in filter_entries(entries, "reconnect")) == ("wifi_saved","wlan_autoconfig")
@@ -59,6 +63,7 @@ def _expected(page):
     # Independent exact widget references; never derive from dialog data.
     return (
         ("ncsi", page.ncsi_probe.hint, page.ncsi_probe.btn_read),
+        ("connection_cost", page.connection_cost_hint, page.btn_connection_cost),
         ("profiles", page.network_profiles_hint, page.btn_network_profiles),
         ("wifi_guide", page.wifi_manual_guide, page.wifi_manual_guide),
         ("wifi_saved", page.wifi_saved_networks, page.wifi_saved_networks),
@@ -189,9 +194,12 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
     from PySide6.QtTest import QSignalSpy,QTest
     from app.ui.pages import port_exclusion_membership as membership
     from core.excluded_port_member_runner import ExclusionSnapshot
+    from core import connection_cost as costs
     # Synthetic previous receipt; do not consult or mutate the provider/session.
     monkeypatch.setattr(membership,"session_blocked",lambda:False)
     app=_app();old=i18n.get_language();forbidden=_forbid(monkeypatch)
+    monkeypatch.setattr(costs,"read_connection_cost",forbidden)
+    monkeypatch.setattr(costs,"read_owned_connection_cost",forbidden)
     try:
         for language in ("en","zh"):
             page,sentinel=_page(app,language)
@@ -216,7 +224,16 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                 panel.finish(owner,prior)
                 assert panel._snapshot is prior and panel._owner is None
                 assert panel._state=="result" and panel.status.text()==i18n.t("port_exclusion_member.not_listed")
+                cost_owner=object()
+                cost_prior=costs.CostSnapshot("observed","fixed",(True,None,False,False))
+                assert page.begin_connection_cost(cost_owner)
+                page.finish_connection_cost(cost_owner,cost_prior)
+                assert page._connection_cost is cost_prior and page._cost_owner is None
+                cost_status=page.connection_cost_status.text()
+                assert cost_status==i18n.t("connection_cost.result")
                 spies=_signals(page,expected)
+                spies.extend(QSignalSpy(button.clicked) for button in
+                             (page.btn_cost_stop,page.btn_cost_details,page.btn_cost_clear))
                 spies.extend(QSignalSpy(signal) for signal in (panel.requested,panel.stop_requested,
                             panel.entry_input.textChanged,panel.btn_read.clicked,panel.btn_stop.clicked,
                             panel.btn_clear.clicked))
@@ -228,6 +245,10 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                     def inspect(dialog):
                         assert dialog.results.count()==len(INDEX_IDS) and not dialog.btn_go.isEnabled()
                         assert dialog.search.text()==""
+                        if key=="connection_cost":
+                            dialog.search.setText("OneDrive" if language=="en" else "按流量计费")
+                            assert dialog.results.count()==1 and not dialog.btn_go.isEnabled()
+                            assert dialog.results.item(0).data(Qt.ItemDataRole.UserRole)=="connection_cost"
                         if key=="bind_guide":
                             # Follow the two actual translated labels named in the WSL cue.
                             title=i18n.t("diagnostic_index.bind_guide.title")
@@ -264,7 +285,25 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                     assert panel.entry_input.toPlainText()==entry and panel._snapshot is prior
                     assert panel._generation==generation and panel._owner is None and panel._state=="result"
                     assert panel.status.text()==i18n.t("port_exclusion_member.not_listed")
+                    assert page._connection_cost is cost_prior and page._cost_owner is None
+                    assert page._cost_state=="result" and page.connection_cost_status.text()==cost_status
+                    assert page._cost_dialog is None
                     assert all(spy.count()==0 for spy in spies)
+                # The same curated target is still navigation-only if the
+                # existing reader is owned and its Read button is disabled.
+                busy_owner=object()
+                assert page.begin_connection_cost(busy_owner)
+                def busy_cost(dialog):
+                    _select(dialog,"connection_cost");dialog.btn_go.click()
+                _modal(app,page,busy_cost,keyboard=True)
+                assert not page.btn_connection_cost.isEnabled() and page.btn_jump_index.hasFocus()
+                _visible_target(page,page.btn_connection_cost)
+                assert page._cost_owner is busy_owner and page._cost_state=="reading"
+                assert page._connection_cost is None and page._cost_dialog is None
+                assert page.connection_cost_status.text()==i18n.t("connection_cost.reading")
+                assert page.state.report is sentinel and all(spy.count()==0 for spy in spies)
+                page.finish_connection_cost(busy_owner,cost_prior)
+                assert page._connection_cost is cost_prior and page._cost_owner is None
                 forbidden.assert_not_called()
             finally:
                 page.close();page.deleteLater();app.processEvents()
@@ -283,7 +322,7 @@ def test_actual_diagnostic_index_filter_keyboard_cancel_and_reset(monkeypatch):
     spies=_signals(page,_expected(page))
     try:
         def no_match_then_cancel(dialog):
-            assert dialog.search.hasFocus() and dialog.results.count()==24
+            assert dialog.search.hasFocus() and dialog.results.count()==25
             assert not dialog.btn_go.isEnabled() and dialog.results.currentItem() is None
             dialog.search.setText("wifi")
             assert dialog.results.count()==6 and not dialog.btn_go.isEnabled()
@@ -300,7 +339,7 @@ def test_actual_diagnostic_index_filter_keyboard_cancel_and_reset(monkeypatch):
         _modal(app,page,no_match_then_cancel,keyboard=True)
         assert not jumps
         def select_cancel(dialog):
-            assert dialog.search.text()=="" and dialog.results.count()==24
+            assert dialog.search.text()=="" and dialog.results.count()==25
             _select(dialog,"ncsi")
             dialog.btn_close.click()
         _modal(app,page,select_cancel);assert not jumps

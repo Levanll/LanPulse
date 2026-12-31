@@ -3572,6 +3572,8 @@ CATALOG: dict[str, str] = {
     "diagnostic_index.open_description": "Open a local index of common diagnostic panels. Navigation only; no diagnostic or repair runs.",
     "diagnostic_index.ncsi.title": "NCSI configuration",
     "diagnostic_index.ncsi.description": "Windows says offline while some applications work. Open the configured probe flags, not a connectivity test.",
+    "diagnostic_index.connection_cost.title": "Connection cost / data limits",
+    "diagnostic_index.connection_cost.description": "Updates, Store downloads or sync paused? Find existing Windows preferred-connection cost hints. Navigation does not read.",
     "diagnostic_index.profiles.title": "Network profiles",
     "diagnostic_index.profiles.description": "Check the Windows-reported Public, Private or Domain connection category. This is not proof of sharing access.",
     "diagnostic_index.wifi_guide.title": "Missing Wi-Fi guide",

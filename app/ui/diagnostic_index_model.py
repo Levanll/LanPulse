@@ -7,7 +7,7 @@ import unicodedata
 from core.i18n import t
 
 QUERY_LIMIT = 120
-INDEX_IDS = ("ncsi", "profiles", "wifi_guide", "wifi_saved", "wlan_history", "wlan_radio", "wlan_phy", "wlan_autoconfig", "counters", "resume", "proxy_env", "wpad", "dns_suffix", "dns_policy", "dns_cache", "lan_route", "neighbor", "local_tcp", "local_udp", "remote_tcp", "bind_guide", "mtu", "wired", "rsc")
+INDEX_IDS = ("ncsi", "connection_cost", "profiles", "wifi_guide", "wifi_saved", "wlan_history", "wlan_radio", "wlan_phy", "wlan_autoconfig", "counters", "resume", "proxy_env", "wpad", "dns_suffix", "dns_policy", "dns_cache", "lan_route", "neighbor", "local_tcp", "local_udp", "remote_tcp", "bind_guide", "mtu", "wired", "rsc")
 
 
 @dataclass(frozen=True)
@@ -22,6 +22,7 @@ def index_entries() -> tuple[IndexEntry, ...]:
     """Only these curated existing destinations; no system observation."""
     return (
         IndexEntry("ncsi", t("diagnostic_index.ncsi.title"), t("diagnostic_index.ncsi.description"), ("ncsi", "offline", "internet", "未联网")),
+        IndexEntry("connection_cost", t("diagnostic_index.connection_cost.title"), t("diagnostic_index.connection_cost.description"), ("metered", "metered connection", "onedrive", "store download", "windows update", "background sync", "按流量计费", "流量限制", "后台同步", "商店下载", "系统更新")),
         IndexEntry("profiles", t("diagnostic_index.profiles.title"), t("diagnostic_index.profiles.description"), ("profile", "nas", "sharing", "共享")),
         IndexEntry("wifi_guide", t("diagnostic_index.wifi_guide.title"), t("diagnostic_index.wifi_guide.description"), ("wifi", "wi-fi", "wlan", "无线")),
         IndexEntry("wifi_saved", t("diagnostic_index.wifi_saved.title"), t("diagnostic_index.wifi_saved.description"), ("wifi", "wi-fi", "wlan", "saved", "known network", "reconnect", "forget", "已保存", "重连", "忘记网络")),

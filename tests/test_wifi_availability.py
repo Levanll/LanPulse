@@ -251,7 +251,7 @@ def test_explicit_qt_button_loading_and_language(monkeypatch):
                        (label.linkActivated,page.wifi_manual_guide.clicked,
                         page.wifi_saved_networks.clicked,page.btn_wifi_availability.clicked))
         index=tuple(page._diagnostic_index_targets())
-        assert len(index)==24 and "hotspot_host_hint" not in index
+        assert len(index)==25 and "hotspot_host_hint" not in index
         scroll=page._scenario_scroll
         viewport=scroll.viewport()
         style=label.styleSheet()
