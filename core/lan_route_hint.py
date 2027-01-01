@@ -154,6 +154,30 @@ def read_lan_route(target: str) -> RouteHint:
         return RouteHint()  # no raw command output or exception in TaskRunner log
 
 
+def comparable_hint(value: object) -> bool:
+    """Strict available snapshot; an unavailable placeholder is not comparable."""
+    return valid_hint(value) and value.interface_index is not None
+
+
+def comparison_lines(before: object, after: object) -> tuple[str, ...]:
+    """Compare exactly three existing finite fields, not actual routes or reachability."""
+    if not comparable_hint(before) or not comparable_hint(after):
+        return ()
+    def delta(a, b):
+        return t("lan_route.compare.same" if a == b else "lan_route.compare.changed")
+    def hop(value):
+        return t("lan_route.compare.on_link" if value == "on_link" else "lan_route.compare.via_next_hop")
+    return (
+        t("lan_route.compare.interface", before=before.interface_index, after=after.interface_index,
+          state=delta(before.interface_index, after.interface_index)),
+        t("lan_route.compare.prefix", before=before.prefix_length, after=after.prefix_length,
+          state=delta(before.prefix_length, after.prefix_length)),
+        t("lan_route.compare.next_hop", before=hop(before.next_hop), after=hop(after.next_hop),
+          state=delta(before.next_hop, after.next_hop)),
+        t("lan_route.compare.caution"),
+    )
+
+
 def display_lines(value: RouteHint) -> list[str]:
     if not valid_hint(value) or value.interface_index is None:
         return [t('lan_route.unavailable'),t('lan_route.caution')]

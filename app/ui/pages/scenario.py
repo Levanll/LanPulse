@@ -21,7 +21,10 @@ from shiboken6 import delete as _delete_layout_item, isValid as _valid_layout_it
 
 from core.i18n import t
 from core.destination_lookup import LookupResult
-from core.lan_route_hint import RouteHint, display_lines as lan_route_lines, valid_hint as valid_lan_route
+from core.lan_route_hint import (
+    RouteHint, comparable_hint as comparable_lan_route, comparison_lines as lan_route_comparison_lines,
+    display_lines as lan_route_lines, normalize_private_ipv4, valid_hint as valid_lan_route,
+)
 from core.portal_hint import PortalHint
 from core.adapter_counter_hint import AdapterCounterHint, valid_result as valid_adapter_counter, display_lines as adapter_counter_lines
 from core.connection_observation import Observation, display_lines as observation_lines, valid_observation
@@ -589,6 +592,10 @@ class ScenarioPage(QWidget):
         self._destination_allowed = True
         self._lan_route_owner = None
         self._lan_route_result: RouteHint | None = None
+        # One ephemeral, finite baseline. The existing input owns its scope:
+        # every edit (including edit then return) clears it; no second target copy.
+        self._lan_route_baseline: RouteHint | None = None
+        self._lan_route_has_after = False
         self._lan_route_state = "idle"
         self._adapter_counter = None
         self._adapter_counter_state = "idle"
@@ -1072,6 +1079,31 @@ class ScenarioPage(QWidget):
         destination.body.addWidget(self.lan_route_result)
         self.lan_printer_guide = PrinterManualGuideButton()
         destination.body.addWidget(self.lan_printer_guide, 0, Qt.AlignmentFlag.AlignLeft)
+        self.lan_route_compare_hint = QLabel("")
+        self.lan_route_compare_hint.setWordWrap(True)
+        self.lan_route_compare_hint.setTextFormat(Qt.TextFormat.PlainText)
+        self.lan_route_compare_hint.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        self.lan_route_compare_hint.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self.lan_route_compare_hint.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        destination.body.addWidget(self.lan_route_compare_hint)
+        compare_buttons = _ResponsiveButtonRow(12)
+        self.btn_lan_route_pin = QPushButton("")
+        self.btn_lan_route_clear_baseline = QPushButton("")
+        for button, slot in ((self.btn_lan_route_pin, self._pin_lan_route),
+                             (self.btn_lan_route_clear_baseline, self._clear_lan_route_baseline)):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            button.clicked.connect(slot)
+            compare_buttons.addWidget(button)
+        destination.body.addLayout(compare_buttons)
+        self.lan_route_comparison_labels = tuple(QLabel("") for _ in range(4))
+        for label in self.lan_route_comparison_labels:
+            label.setWordWrap(True)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+            label.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+            label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            destination.body.addWidget(label)
         self.dns_policy_hint = QLabel("")
         self.dns_policy_hint.setWordWrap(True)
         self.dns_policy_hint.setTextFormat(Qt.TextFormat.PlainText)
@@ -1931,6 +1963,8 @@ class ScenarioPage(QWidget):
         self._invalidate_diagnostic_index()
         if hasattr(self, "port_exclusion"):
             self.port_exclusion.drop()
+        if hasattr(self, "lan_route_comparison_labels"):
+            self._clear_lan_route_baseline()
         super().hideEvent(event)
 
     def showEvent(self, event) -> None:  # noqa: N802
@@ -1942,6 +1976,8 @@ class ScenarioPage(QWidget):
         self._invalidate_diagnostic_index()
         if hasattr(self, "port_exclusion"):
             self.port_exclusion.drop()
+        if hasattr(self, "lan_route_comparison_labels"):
+            self._clear_lan_route_baseline()
         super().closeEvent(event)
 
     def _close_resume_dialog(self) -> None:
@@ -1994,9 +2030,26 @@ class ScenarioPage(QWidget):
     def _clear_lan_route(self) -> None:
         self._lan_route_owner = None
         self._lan_route_result = None
+        self._clear_lan_route_baseline()
+
+    def _clear_lan_route_baseline(self) -> None:
+        self._lan_route_baseline = None
+        self._lan_route_has_after = False
+        self._render_lan_route()
+
+    def _pin_lan_route(self) -> None:
+        if (self._lan_route_state != "idle" or self._lan_route_baseline is not None
+                or normalize_private_ipv4(self.lan_route_input.text()) is None
+                or not comparable_lan_route(self._lan_route_result)):
+            return
+        self._lan_route_baseline = self._lan_route_result
+        self._lan_route_has_after = False
         self._render_lan_route()
 
     def begin_lan_route(self, target: str) -> None:
+        if target != self.lan_route_input.text() or normalize_private_ipv4(target) is None:
+            self._lan_route_baseline = None
+        self._lan_route_has_after = False
         self._lan_route_owner = target
         self._lan_route_result = None
         self._lan_route_state = "running"
@@ -2004,6 +2057,7 @@ class ScenarioPage(QWidget):
 
     def stop_lan_route(self) -> None:
         self._lan_route_owner = None
+        self._lan_route_has_after = False
         self._lan_route_state = "stopping"
         self._render_lan_route()
 
@@ -2011,6 +2065,8 @@ class ScenarioPage(QWidget):
         owned = (self._lan_route_owner is not None and self._lan_route_owner == self.lan_route_input.text())
         self._lan_route_result = ((result if valid_lan_route(result) else RouteHint())
                                   if owned and result is not None else None)
+        self._lan_route_has_after = (self._lan_route_baseline is not None
+                                     and owned and comparable_lan_route(self._lan_route_result))
         self._lan_route_owner = None
         self._lan_route_state = "idle"
         self._render_lan_route()
@@ -2028,6 +2084,21 @@ class ScenarioPage(QWidget):
             text = ""
         self.lan_route_result.setText(text)
         self.lan_route_result.setVisible(bool(text))
+        baseline = self._lan_route_baseline
+        self.btn_lan_route_pin.setEnabled(state == "idle" and baseline is None
+                                         and normalize_private_ipv4(self.lan_route_input.text()) is not None
+                                         and comparable_lan_route(self._lan_route_result))
+        self.btn_lan_route_clear_baseline.setEnabled(baseline is not None)
+        lines = ()
+        if state == "idle" and baseline is not None:
+            if self._lan_route_has_after:
+                lines = lan_route_comparison_lines(baseline, self._lan_route_result)
+            else:
+                lines = (t("lan_route.compare.waiting"),)
+        for index, label in enumerate(self.lan_route_comparison_labels):
+            value = lines[index] if index < len(lines) else ""
+            label.setText(value)
+            label.setVisible(bool(value))
 
     def _clear_destination(self) -> None:
         self._destination_owner = None
@@ -3361,6 +3432,11 @@ class ScenarioPage(QWidget):
         self.lan_route_input.setPlaceholderText(t("lan_route.input"))
         self.btn_lan_route.setText(t("lan_route.button"))
         self.btn_lan_route_cancel.setText(t("lan_route.cancel"))
+        self.lan_route_compare_hint.setText(t("lan_route.compare.hint"))
+        self.btn_lan_route_pin.setText(t("lan_route.compare.pin"))
+        self.btn_lan_route_clear_baseline.setText(t("lan_route.compare.clear"))
+        for button in (self.btn_lan_route_pin, self.btn_lan_route_clear_baseline):
+            button.setAccessibleName(button.text())
         self._render_lan_route()
         self.dhcp_history_hint.setText(t("dhcp_history.hint"))
         self.btn_dhcp_history.setText(t("dhcp_history.button"))

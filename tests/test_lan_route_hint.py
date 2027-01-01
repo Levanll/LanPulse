@@ -522,3 +522,198 @@ def test_actual_lan_printer_manual_guidance_scaled_and_no_actions(monkeypatch):
                 page.close();page.deleteLater();app.processEvents()
     finally:
         i18n.set_language(old)
+
+
+def test_route_comparison_strict_three_fields_only(monkeypatch):
+    """All eight changed/same combinations, including exact invalid/unavailable cases."""
+    forbidden=Mock(side_effect=AssertionError("comparison must not read Windows"))
+    monkeypatch.setattr(pw,"run_ps_json",forbidden)
+    i18n.register_all({"zh":i18n_zh.CATALOG,"en":i18n_en.CATALOG})
+    old=i18n.get_language()
+    baseline=lr.RouteHint(1,0,"on_link")
+    invalid=(None,lr.RouteHint(),lr.RouteHint(True,0,"on_link"),lr.RouteHint(0,24,"on_link"),
+             lr.RouteHint(4294967296,24,"on_link"),lr.RouteHint(1,True,"on_link"),
+             lr.RouteHint(1,33,"on_link"),lr.RouteHint(1,24,"unknown"),{"interface_index":1})
+    try:
+        for lang in ("en","zh"):
+            i18n.set_language(lang)
+            for bits in range(8):
+                current=lr.RouteHint(4294967295 if bits&1 else 1,32 if bits&2 else 0,
+                                     "via_next_hop" if bits&4 else "on_link")
+                lines=lr.comparison_lines(baseline,current)
+                states=[i18n.t("lan_route.compare.changed" if bits&n else "lan_route.compare.same")
+                        for n in (1,2,4)]
+                before_hop=i18n.t("lan_route.compare.on_link")
+                after_hop=i18n.t("lan_route.compare."+current.next_hop)
+                assert lr.comparable_hint(current)
+                assert lines==(
+                    i18n.t("lan_route.compare.interface",before=1,after=current.interface_index,state=states[0]),
+                    i18n.t("lan_route.compare.prefix",before=0,after=current.prefix_length,state=states[1]),
+                    i18n.t("lan_route.compare.next_hop",before=before_hop,after=after_hop,state=states[2]),
+                    i18n.t("lan_route.compare.caution"),
+                )
+                assert all("⟦" not in x for x in lines)
+            for bad in invalid:
+                assert not lr.comparable_hint(bad)
+                assert lr.comparison_lines(baseline,bad)==lr.comparison_lines(bad,baseline)==()
+            forbidden.assert_not_called()
+    finally:
+        i18n.set_language(old)
+
+
+def test_actual_route_comparison_same_input_owner_clear_and_geometry(monkeypatch):
+    import os
+    import socket
+    from PySide6.QtCore import QSize, Qt
+    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtTest import QSignalSpy, QTest
+    from PySide6.QtWidgets import QApplication
+    from app.ui.pages.scenario import ScenarioPage
+    from app.ui.theme import QSS
+
+    forbidden=Mock(side_effect=AssertionError("comparison must not read or change the network"))
+    for obj,attr in ((pw,"run_ps"),(pw,"run_ps_json"),(pw,"run_cmd"),(pw,"collect_adapters"),
+                     (lr,"read_lan_route"),(socket,"socket"),(socket,"getaddrinfo"),
+                     (subprocess,"run"),(subprocess,"Popen")):
+        monkeypatch.setattr(obj,attr,forbidden)
+    monkeypatch.setattr(os,"startfile",forbidden,raising=False)
+    app=QApplication.instance() or QApplication(["route-compare","-platform","offscreen"])
+    i18n.register_all({"zh":i18n_zh.CATALOG,"en":i18n_en.CATALOG})
+    old=i18n.get_language()
+    sentinel=object(); target="192.168.1.10"; alternate="192.168.1.11"
+    before=lr.RouteHint(4294967294,32,"on_link")
+    after=lr.RouteHint(4294967295,0,"via_next_hop")
+    try:
+        for lang in ("en","zh"):
+            i18n.set_language(lang)
+            page=ScenarioPage(SimpleNamespace(report=sentinel))
+            scroll=page._scenario_scroll
+            pin,clear=page.btn_lan_route_pin,page.btn_lan_route_clear_baseline
+            labels=page.lan_route_comparison_labels
+            hint=page.lan_route_compare_hint
+            requested=QSignalSpy(page.lan_route_requested)
+            cancelled=QSignalSpy(page.lan_route_cancel_requested)
+            other=[QSignalSpy(s) for s in (page.scenario_chosen,page.diagnostics_requested)]
+            def shown():
+                return tuple(label.text() for label in labels if not label.isHidden())
+            def blank():
+                assert shown()==() and all(label.text()=="" for label in labels)
+            def waiting():
+                assert shown()==(i18n.t("lan_route.compare.waiting"),)
+                assert all(label.text()=="" for label in labels[1:])
+            def read():
+                count=requested.count()
+                assert page.btn_lan_route.isEnabled()
+                page.btn_lan_route.click()
+                assert requested.count()==count+1 and requested.at(count)==[target]
+                page.begin_lan_route(target)
+                blank()
+                assert not pin.isEnabled()
+            def keyboard(button):
+                assert button.focusPolicy()==Qt.FocusPolicy.StrongFocus
+                assert button.isEnabled()
+                _fit_reach(app,scroll,button,False,(lang,"route comparison keyboard"))
+                page.activateWindow();app.setActiveWindow(page);button.setFocus(Qt.FocusReason.TabFocusReason)
+                for _ in range(50):
+                    app.processEvents();QTest.qWait(10)
+                    if button.hasFocus():break
+                assert button.hasFocus()
+                QTest.keyClick(button,Qt.Key.Key_Space)
+                app.processEvents()
+
+            try:
+                page.setStyleSheet(QSS);page.resize(1080,700);page.show();app.processEvents()
+                assert not pin.isEnabled() and not clear.isEnabled()
+                blank()
+                page.lan_route_input.setText(target)
+                read();page.finish_lan_route(before)
+                assert pin.isEnabled() and not clear.isEnabled()
+                n=requested.count()
+                keyboard(pin)
+                assert requested.count()==n and cancelled.count()==0
+                assert page._lan_route_baseline is before and not pin.isEnabled() and clear.isEnabled()
+                waiting()
+                # A genuinely subsequent valid reading may equal the first sample.
+                read()
+                page._pin_lan_route()
+                assert page._lan_route_baseline is before
+                page.finish_lan_route(before)
+                assert shown()==lr.comparison_lines(before,before)
+                read();page.finish_lan_route(after)
+                assert shown()==lr.comparison_lines(before,after)
+                assert page.lan_route_result.text()=="\n".join(lr.display_lines(after))
+                assert page._lan_route_baseline is before and page._lan_route_result is after
+                assert target not in "\n".join(shown())
+
+                # Actual scaled Qt geometry, full visual labels and both reachable controls.
+                n=requested.count()
+                for width in (1080,813):
+                    normal_heights=None
+                    for scale in (1.0,2.0):
+                        page.setStyleSheet(re.sub(r"font-size: ([0-9.]+)pt",
+                            lambda m:f"font-size: {float(m[1])*scale}pt",QSS))
+                        page.resize(width,700);app.processEvents()
+                        assert page.size()==QSize(width,700)
+                        assert scroll.horizontalScrollBar().maximum()==0
+                        heights=tuple(QFontMetrics(w.font()).height() for w in (pin,clear,*labels))
+                        if normal_heights is None:normal_heights=heights
+                        else:assert all(big>=1.8*small for small,big in zip(normal_heights,heights))
+                        assert shown()==lr.comparison_lines(before,after)
+                        for button,key in ((pin,"pin"),(clear,"clear")):
+                            assert button.text()==button.accessibleName()==i18n.t("lan_route.compare."+key)
+                            _fit_reach(app,scroll,button,False,(lang,width,scale,key))
+                            assert button.width()>=max(button.minimumSizeHint().width(),
+                                                       button.sizeHint().width(),
+                                                       QFontMetrics(button.font()).horizontalAdvance(button.text()))
+                        assert hint.text()==i18n.t("lan_route.compare.hint")
+                        assert hint.focusPolicy()==Qt.FocusPolicy.NoFocus
+                        _fit_reach(app,scroll,hint,True,(lang,width,scale,"hint"))
+                        for j,label in enumerate(labels):
+                            assert label.textFormat()==Qt.TextFormat.PlainText
+                            assert label.textInteractionFlags()==Qt.TextInteractionFlag.NoTextInteraction
+                            assert label.contextMenuPolicy()==Qt.ContextMenuPolicy.NoContextMenu
+                            assert label.focusPolicy()==Qt.FocusPolicy.NoFocus
+                            _fit_reach(app,scroll,label,True,(lang,width,scale,"compare",j))
+                            if j:assert labels[j-1].geometry().bottom()<label.geometry().top()
+                assert requested.count()==n and cancelled.count()==0
+                i18n.set_language("en" if lang=="zh" else "zh")
+                app.processEvents()
+                assert shown()==lr.comparison_lines(before,after)
+                assert page._lan_route_baseline is before and page._lan_route_result is after
+                i18n.set_language(lang);app.processEvents()
+
+                # No stale comparison during a read, cancellation or unavailable result.
+                read();page.btn_lan_route_cancel.click();assert cancelled.count()==1
+                page.stop_lan_route();blank();page.finish_lan_route(after);waiting()
+                assert page._lan_route_result is None and page._lan_route_baseline is before
+                read();page.finish_lan_route(lr.RouteHint());waiting()
+                assert not pin.isEnabled()
+                read();page.finish_lan_route(lr.RouteHint(True,0,"on_link"));waiting()
+                read();page.finish_lan_route(after)
+                assert shown()==lr.comparison_lines(before,after)
+                n=requested.count();keyboard(clear);blank()
+                assert requested.count()==n and page._lan_route_baseline is None
+                assert pin.isEnabled() and not clear.isEnabled() and page._lan_route_result is after
+
+                # Explicit clear during a read cannot admit a comparison from its later completion.
+                keyboard(pin);read();clear.click();blank()
+                page.finish_lan_route(after);blank()
+                assert page._lan_route_baseline is None
+                keyboard(pin);read()
+                page.lan_route_input.setText(alternate)
+                page.lan_route_input.setText(target)
+                page.finish_lan_route(after);blank()
+                assert page._lan_route_baseline is None and page._lan_route_result is None
+                assert not pin.isEnabled()
+                read();page.finish_lan_route(before);keyboard(pin);waiting()
+                page.hide();app.processEvents();blank()
+                assert page._lan_route_baseline is None
+                page.show();app.processEvents();blank()
+                keyboard(pin);waiting();page.close();app.processEvents();blank()
+                assert page._lan_route_baseline is None
+                assert page.state.report is sentinel and all(s.count()==0 for s in other)
+                forbidden.assert_not_called()
+            finally:
+                page.close();page.deleteLater();app.processEvents()
+    finally:
+        i18n.set_language(old)
