@@ -1,0 +1,257 @@
+name: QA dispatch existing v1.7.101 release once
+
+on:
+  push:
+    branches:
+      - 'qa/lanpulse-v201-dispatch-release-once-20270101'
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: lanpulse-v201-release-dispatch-once
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    if: github.repository == 'Levanll/LanPulse' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Validate exact source and dispatch existing release workflow once
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import base64
+          import hashlib
+          import http.client
+          import json
+          import os
+          import re
+          import ssl
+          import time
+          
+          REPO = "Levanll/LanPulse"
+          REPO_ID = 1449500461
+          BASE = "409ded1502904d4fc9b44436826bbe8302fd0400"
+          TREE = "d1293535d74ab2602e82e834d52af6dda26d66cd"
+          BRANCH = "qa/lanpulse-v201-dispatch-release-once-20270101"
+          OWN = ".github/workflows/qa-v201-dispatch-release-once.yml"
+          TAG = "v1.7.101"
+          PREFIX = "/repos/" + REPO
+          PREP = "prepare-release-tag.yml"
+          RELEASE = "release.yml"
+          PINS = {PREP: "81fce58f72799647c641f24f71330faab16fc528",
+                  RELEASE: "be6d274d58fbd961d5ecc591f1e19c984a6dc18d"}
+          WORKFLOWS = {PREP: 459112460, RELEASE: 410455304}
+          PRIOR_BRIDGE = 53137764313
+          PRIOR_BRIDGE_HEAD = "8b88caedfade20fa1a5f4540f905f97eb495f1e1"
+          PRIOR_BRIDGE_BRANCH = "qa/lanpulse-v201-dispatch-prepare-once-20270101"
+          PRIOR_BRIDGE_PATH = ".github/workflows/qa-v201-dispatch-prepare-once.yml"
+          PRIOR_PREP = 53137781398
+          # Independently reviewed fixed bridge receipt: V201_PREPARE_DISPATCH_ACCEPTED_RUN_ID=53137781398.
+          MAX_BODY = 262144
+          
+          class Hold(Exception):
+              pass
+          
+          def require(ok, label):
+              if not ok:
+                  raise Hold(label)
+          
+          def object_json(raw):
+              def pairs(seq):
+                  result = {}
+                  for k, v in seq:
+                      require(k not in result, "DUPLICATE_JSON_KEY")
+                      result[k] = v
+                  return result
+              def bad(_):
+                  raise Hold("INVALID_JSON_NUMBER")
+              value = json.loads(raw.decode("utf-8"), object_pairs_hook=pairs, parse_constant=bad)
+              require(type(value) is dict, "JSON_OBJECT")
+              return value
+          
+          def github(token, path, method="GET", payload=None, expect=200):
+              require(type(path) is str and path.startswith(PREFIX + "/"), "FIXED_REPOSITORY")
+              require(method == "GET" and payload is None or
+                      method == "POST" and path == PREFIX + "/actions/workflows/" + RELEASE + "/dispatches"
+                      and payload == {"ref": "main", "inputs": {"tag": TAG}},
+                      "FIXED_METHOD_TARGET")
+              conn = http.client.HTTPSConnection("api.github.com", 443, timeout=20,
+                                                 context=ssl.create_default_context())
+              try:
+                  headers = {"Authorization": "Bearer " + token, "Accept": "application/vnd.github+json",
+                             "X-GitHub-Api-Version": "2026-03-10", "User-Agent": "LanPulse-fixed-release-dispatch"}
+                  body = None
+                  if method == "POST":
+                      headers["Content-Type"] = "application/json"
+                      body = json.dumps(payload, separators=(",", ":")).encode("ascii")
+                  conn.request(method, path, body=body, headers=headers)
+                  with conn.getresponse() as response:
+                      require(response.status == expect, "POST_STATUS_UNCONFIRMED" if method == "POST" else "GET_STATUS")
+                      if expect == 404:
+                          return None
+                      raw = response.read(MAX_BODY + 1)
+                      require(len(raw) <= MAX_BODY, "BOUNDED_RESPONSE")
+                      return object_json(raw)
+              finally:
+                  conn.close()
+          
+          def git_blob(raw):
+              return hashlib.sha1(b"blob " + str(len(raw)).encode("ascii") + b"\0" + raw).hexdigest()
+          
+          def repo_ok(obj):
+              return type(obj) is dict and obj.get("full_name") == REPO and type(obj.get("id")) is int and obj["id"] == REPO_ID
+          
+          def check_event(env, event):
+              sha = env.get("GITHUB_SHA", "")
+              require(re.fullmatch("[0-9a-f]{40}", sha) is not None and sha != BASE, "EVENT_SHA")
+              require(env.get("GITHUB_EVENT_NAME") == "push" and env.get("GITHUB_REF") == "refs/heads/" + BRANCH
+                      and env.get("GITHUB_REPOSITORY") == REPO and env.get("GITHUB_REPOSITORY_ID") == str(REPO_ID)
+                      and env.get("GITHUB_RUN_ATTEMPT") == "1", "EVENT_ENV")
+              require(event.get("ref") == "refs/heads/" + BRANCH and event.get("before") == "0"*40
+                      and event.get("after") == sha and event.get("created") is True and event.get("deleted") is False
+                      and event.get("forced") is False and repo_ok(event["repository"]), "FIRST_PUSH")
+              return sha
+          
+          def check_dispatch(obj):
+              rid = obj.get("workflow_run_id")
+              require(set(obj) == {"workflow_run_id", "run_url", "html_url"} and type(rid) is int and rid > 0
+                      and obj["run_url"] == "https://api.github.com" + PREFIX + "/actions/runs/" + str(rid)
+                      and obj["html_url"] == "https://github.com/" + REPO + "/actions/runs/" + str(rid),
+                      "POST_RECEIPT_UNCONFIRMED")
+              return rid
+          
+          def completed_run(call, rid, wid, event, head, branch, path):
+              row = call("/actions/runs/" + str(rid))
+              require(row.get("id") == rid and row.get("workflow_id") == wid and row.get("run_attempt") == 1
+                      and row.get("event") == event and row.get("head_sha") == head and row.get("head_branch") == branch
+                      and row.get("path") == path and row.get("status") == "completed" and row.get("conclusion") == "success"
+                      and repo_ok(row["repository"]) and repo_ok(row["head_repository"]), "PRIOR_RUN")
+          
+          def completed_job(call, rid, jid, head, name, expected):
+              rows = call("/actions/runs/" + str(rid) + "/attempts/1/jobs?per_page=100")
+              require(rows.get("total_count") == 1 and len(rows["jobs"]) == 1, "PRIOR_JOB_COUNT")
+              job = rows["jobs"][0]
+              require(job.get("id") == jid and job.get("run_id") == rid and job.get("head_sha") == head
+                      and job.get("name") == name and job.get("status") == "completed"
+                      and job.get("conclusion") == "success", "PRIOR_JOB")
+              actual = [(s.get("name"), s.get("number"), s.get("status"), s.get("conclusion")) for s in job["steps"]]
+              require(actual == [(n, i, "completed", "success") for n, i in expected], "PRIOR_STEPS")
+          
+          def admit_own_run(call, sha, run_id, sleep=time.sleep):
+              # Canonical GitHub Actions nonterminal statuses. Only in_progress admits.
+              settling = ("queued", "requested", "waiting", "pending")
+              path = "/actions/runs/" + str(run_id)
+              for sample in range(3):
+                  ownrun = call(path)
+                  require(type(ownrun) is dict, "BRIDGE_RUN_OBJECT")
+                  require(type(ownrun.get("id")) is int and ownrun["id"] == run_id, "BRIDGE_RUN_ID")
+                  require(type(ownrun.get("run_attempt")) is int and ownrun["run_attempt"] == 1,
+                          "BRIDGE_RUN_ATTEMPT")
+                  require(ownrun.get("event") == "push", "BRIDGE_RUN_EVENT")
+                  require(ownrun.get("head_sha") == sha, "BRIDGE_RUN_HEAD")
+                  require(ownrun.get("head_branch") == BRANCH, "BRIDGE_RUN_BRANCH")
+                  require(ownrun.get("path") == OWN, "BRIDGE_RUN_PATH")
+                  require(repo_ok(ownrun.get("repository")), "BRIDGE_RUN_REPOSITORY")
+                  require(repo_ok(ownrun.get("head_repository")), "BRIDGE_RUN_HEAD_REPOSITORY")
+                  status = ownrun.get("status")
+                  require(type(status) is str, "BRIDGE_RUN_STATUS_INVALID")
+                  if status == "in_progress":
+                      return
+                  require(status in settling, "BRIDGE_RUN_STATUS_INVALID")
+                  require(sample < 2, "BRIDGE_RUN_STATUS_UNSETTLED")
+                  sleep(2)
+          
+          def preflight(call, sha, run_id):
+              own = call("/commits/" + sha)
+              require(own.get("sha") == sha and [p["sha"] for p in own["parents"]] == [BASE], "SOLE_PARENT")
+              files = own["files"]
+              require(len(files) == 1 and files[0]["filename"] == OWN and files[0]["status"] == "added", "BRIDGE_ONLY")
+              base = call("/git/commits/" + BASE)
+              require(base.get("sha") == BASE and base["tree"]["sha"] == TREE, "BASE_TREE")
+              branch = call("/git/ref/heads/" + BRANCH)
+              require(branch.get("ref") == "refs/heads/" + BRANCH and branch["object"] == {"sha": sha, "type": "commit",
+                      "url": "https://api.github.com" + PREFIX + "/git/commits/" + sha}, "BRIDGE_BRANCH")
+              admit_own_run(call, sha, run_id)
+              ci = call("/actions/runs/53136281632")
+              require(ci.get("id") == 53136281632 and ci.get("workflow_id") == 410455303 and ci.get("run_attempt") == 1
+                      and ci.get("event") == "push" and ci.get("head_sha") == BASE and ci.get("head_branch") == "main"
+                      and ci.get("path") == ".github/workflows/ci.yml" and ci.get("status") == "completed"
+                      and ci.get("conclusion") == "success" and repo_ok(ci["repository"])
+                      and repo_ok(ci["head_repository"]), "MAIN_CI")
+              completed_run(call, PRIOR_BRIDGE, 476675194, "push", PRIOR_BRIDGE_HEAD,
+                            PRIOR_BRIDGE_BRANCH, PRIOR_BRIDGE_PATH)
+              completed_job(call, PRIOR_BRIDGE, 164548393995, PRIOR_BRIDGE_HEAD, "dispatch",
+                            [("Set up job", 1), ("Validate exact source and dispatch existing prepare workflow once", 2),
+                             ("Complete job", 3)])
+              completed_run(call, PRIOR_PREP, WORKFLOWS[PREP], "workflow_dispatch", BASE, "main",
+                            ".github/workflows/" + PREP)
+              completed_job(call, PRIOR_PREP, 164548450343, BASE, "tag",
+                            [("Set up job", 1), ("Run actions/checkout@v4", 2),
+                             ("Validate and create the new tag", 3),
+                             ("Post Run actions/checkout@v4", 6), ("Complete job", 7)])
+              for name, pin in PINS.items():
+                  item = call("/contents/.github/workflows/" + name + "?ref=" + BASE)
+                  require(item.get("type") == "file" and item.get("path") == ".github/workflows/" + name
+                          and item.get("sha") == pin and item.get("encoding") == "base64", "WORKFLOW_PIN")
+                  raw = base64.b64decode(item["content"].replace("\n", ""), validate=True)
+                  require(git_blob(raw) == pin and len(raw) == item.get("size"), "WORKFLOW_RAW")
+                  workflow = call("/actions/workflows/" + name)
+                  require(workflow.get("id") == WORKFLOWS[name] and workflow.get("path") == ".github/workflows/" + name
+                          and workflow.get("state") == "active", "WORKFLOW_ACTIVE")
+                  runs = call("/actions/workflows/" + name + "/runs?event=workflow_dispatch&head_sha=" + BASE + "&per_page=1")
+                  if name == PREP:
+                      require(runs.get("total_count") == 1 and len(runs["workflow_runs"]) == 1
+                              and runs["workflow_runs"][0].get("id") == PRIOR_PREP, "EXACT_PRIOR_PREP")
+                  else:
+                      require(runs.get("total_count") == 0 and runs.get("workflow_runs") == [], "NO_PRIOR_RELEASE_DISPATCH")
+              latest = call("/releases/latest")
+              require(latest.get("id") == 506312282 and latest.get("tag_name") == "v1.7.100"
+                      and latest.get("draft") is False and latest.get("prerelease") is False
+                      and type(latest.get("published_at")) is str, "OLD_LATEST")
+              call("/releases/tags/" + TAG, expect=404)
+              tag = call("/git/ref/tags/" + TAG)
+              require(tag.get("ref") == "refs/tags/" + TAG and tag["object"].get("type") == "commit"
+                      and tag["object"].get("sha") == BASE, "EXACT_LIGHTWEIGHT_TAG")
+              main = call("/git/ref/heads/main")
+              require(main.get("ref") == "refs/heads/main" and main["object"].get("type") == "commit"
+                      and main["object"].get("sha") == BASE, "FRESH_MAIN")
+          
+          def run():
+              env = os.environ
+              require(env.get("GITHUB_API_URL") == "https://api.github.com" and env.get("GITHUB_SERVER_URL") == "https://github.com",
+                      "HOSTED_ENDPOINT")
+              token = env.pop("GITHUB_TOKEN", "")
+              require(bool(token) and not any(c.isspace() for c in token), "EXISTING_JOB_TOKEN")
+              with open(env["GITHUB_EVENT_PATH"], "rb") as f:
+                  raw = f.read(MAX_BODY+1)
+              require(len(raw) <= MAX_BODY, "BOUNDED_EVENT")
+              sha = check_event(env, object_json(raw))
+              rid = int(env["GITHUB_RUN_ID"])
+              require(rid > 0, "RUN_ID")
+              def call(path, expect=200):
+                  return github(token, PREFIX + path, expect=expect)
+              preflight(call, sha, rid)
+              print("V201_RELEASE_ADMISSION_PASS", flush=True)
+              result = github(token, PREFIX + "/actions/workflows/" + RELEASE + "/dispatches",
+                              method="POST", payload={"ref": "main", "inputs": {"tag": TAG}})
+              runid = check_dispatch(result)
+              print("V201_RELEASE_DISPATCH_ACCEPTED_RUN_ID=" + str(runid), flush=True)
+          
+          if __name__ == "__main__":
+              try:
+                  run()
+              except Hold as exc:
+                  # The exception is constructed only from fixed local labels.
+                  print("HOLD_" + str(exc), flush=True)
+                  raise SystemExit(2) from None
+              except Exception:
+                  print("HOLD_UNCONFIRMED_NO_RETRY", flush=True)
+                  raise SystemExit(2) from None
+          PY
