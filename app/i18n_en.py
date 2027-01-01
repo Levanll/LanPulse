@@ -3632,6 +3632,8 @@ CATALOG: dict[str, str] = {
     "diagnostic_index.wired.description": "Inspect reported wired link rates, not actual transfer throughput or a speed test.",
     "diagnostic_index.rsc.title": "Adapter RSC",
     "diagnostic_index.rsc.description": "Inspect the existing receive segment coalescing configuration observation without changing the adapter.",
+    "diagnostic_index.dhcp_history.title": "DHCP client event history",
+    "diagnostic_index.dhcp_history.description": "DHCP or APIPA address acquisition problem (169.254)? Go to the existing local 24-hour DHCP client Admin log counts. Read explicitly; not a specific adapter, current lease, cause or recovery test.",
     "port_exclusion_member.hint": "Check one local port against active IPv4 TCP exclusions",
     "port_exclusion_member.input": "Port (1–65535, ASCII digits)",
     "port_exclusion_member.read": "Read exclusions",

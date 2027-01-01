@@ -3491,6 +3491,8 @@ CATALOG: dict[str, str] = {
     "diagnostic_index.wired.description": "查看报告的有线链路速率，不测实际传输吞吐或网速。",
     "diagnostic_index.rsc.title": "网卡 RSC",
     "diagnostic_index.rsc.description": "查看已有网卡接收段合并配置观察，不修改网卡。",
+    "diagnostic_index.dhcp_history.title": "DHCP 客户端事件历史",
+    "diagnostic_index.dhcp_history.description": "DHCP 或 APIPA（169.254）地址获取异常？前往已有本机 24 小时 DHCP 客户端 Admin 日志计数。需主动读取，不判断特定网卡、当前租约、故障原因或网络恢复。",
     "port_exclusion_member.hint": "核对一个本机端口是否列入 IPv4 TCP 活动排除范围",
     "port_exclusion_member.input": "端口（1–65535，ASCII 数字）",
     "port_exclusion_member.read": "读取排除范围",

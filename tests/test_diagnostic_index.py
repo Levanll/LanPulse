@@ -18,7 +18,8 @@ def test_diagnostic_index_fixed_bilingual_literal_model():
     i18n.register_all({"en": i18n_en.CATALOG, "zh": i18n_zh.CATALOG})
     old = i18n.get_language()
     try:
-        assert len(INDEX_IDS) == len(set(INDEX_IDS)) == 26
+        assert len(INDEX_IDS) == len(set(INDEX_IDS)) == 27
+        assert INDEX_IDS[-1] == "dhcp_history"
         for language in ("en", "zh"):
             i18n.set_language(language)
             entries = index_entries()
@@ -42,6 +43,13 @@ def test_diagnostic_index_fixed_bilingual_literal_model():
             dns_matches=tuple(x.item_id for x in filter_entries(entries, "DNS"))
             assert all(key in dns_matches for key in ("dns_suffix","dns_policy","dns_cache","doh_correlation"))
             assert filter_entries(entries, "DoH printer offline") == ()
+            for query in ("DHCP", "ＤＨＣＰ", "APIPA", "169.254", "unable to contact your DHCP server",
+                          "valid IP configuration", "DHCP客户端", "无法获取IP地址", "无法联系DHCP服务器",
+                          "无有效IP配置", "地址续租"):
+                assert tuple(x.item_id for x in filter_entries(entries, query)) == ("dhcp_history",)
+            assert all(x.item_id!="dhcp_history" for x in filter_entries(entries, "DNS"))
+            assert all(x.item_id!="dhcp_history" for x in filter_entries(entries, "Internet"))
+            assert filter_entries(entries, "DHCP printer offline") == ()
             assert tuple(x.item_id for x in filter_entries(entries, "WIFI")) == (
                 "wifi_guide","wifi_saved","wlan_history","wlan_radio","wlan_phy","wlan_autoconfig")
             assert tuple(x.item_id for x in filter_entries(entries, "reconnect")) == ("wifi_saved","wlan_autoconfig")
@@ -94,6 +102,7 @@ def _expected(page):
         ("mtu", page.mtu_store_hint, page.btn_mtu_store),
         ("wired", page.wired_rates_hint, page.btn_wired_rates),
         ("rsc", page.rsc_status.hint, page.rsc_status.btn_read),
+        ("dhcp_history", page.dhcp_history_hint, page.btn_dhcp_history),
     )
 
 
@@ -201,7 +210,7 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
     from PySide6.QtTest import QSignalSpy,QTest
     from app.ui.pages import port_exclusion_membership as membership
     from core.excluded_port_member_runner import ExclusionSnapshot
-    from core import connection_cost as costs, doh_correlation as doh
+    from core import connection_cost as costs, doh_correlation as doh, dhcp_history as dhcp
     # Synthetic previous receipt; do not consult or mutate the provider/session.
     monkeypatch.setattr(membership,"session_blocked",lambda:False)
     app=_app();old=i18n.get_language();forbidden=_forbid(monkeypatch)
@@ -209,6 +218,7 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
     monkeypatch.setattr(costs,"read_owned_connection_cost",forbidden)
     monkeypatch.setattr(doh,"read_doh_correlation",forbidden)
     monkeypatch.setattr(doh,"read_owned_doh_correlation",forbidden)
+    monkeypatch.setattr(dhcp,"read_dhcp_history",forbidden)
     try:
         for language in ("en","zh"):
             page,sentinel=_page(app,language)
@@ -248,6 +258,12 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                 assert page._doh_correlation is doh_prior and page._doh_owner is None
                 doh_status=page.doh_correlation_status.text()
                 assert doh_status==i18n.t("doh_correlation.result")
+                dhcp_prior=dhcp.DhcpHistory("observed",((1,0,0),(0,2,0),(0,0,3)))
+                assert dhcp.valid_result(dhcp_prior)
+                page.finish_dhcp_history(dhcp_prior)
+                assert page._dhcp_history is dhcp_prior and not page._dhcp_history_loading
+                dhcp_status=page.dhcp_history_result.text()
+                assert dhcp_status=="\n".join(dhcp.display_lines(dhcp_prior)) and page.dhcp_history_result.isVisible()
                 spies=_signals(page,expected)
                 spies.extend(QSignalSpy(button.clicked) for button in
                              (page.btn_cost_stop,page.btn_cost_details,page.btn_cost_clear,
@@ -271,6 +287,10 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                             dialog.search.setText("secure DNS" if language=="en" else "安全DNS")
                             assert dialog.results.count()==1 and not dialog.btn_go.isEnabled()
                             assert dialog.results.item(0).data(Qt.ItemDataRole.UserRole)=="doh_correlation"
+                        if key=="dhcp_history":
+                            dialog.search.setText("APIPA" if language=="en" else "无法获取IP地址")
+                            assert dialog.results.count()==1 and not dialog.btn_go.isEnabled()
+                            assert dialog.results.item(0).data(Qt.ItemDataRole.UserRole)=="dhcp_history"
                         if key=="bind_guide":
                             # Follow the two actual translated labels named in the WSL cue.
                             title=i18n.t("diagnostic_index.bind_guide.title")
@@ -313,6 +333,8 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                     assert page._doh_correlation is doh_prior and page._doh_owner is None
                     assert page._doh_state=="result" and page.doh_correlation_status.text()==doh_status
                     assert page._doh_dialog is None
+                    assert page._dhcp_history is dhcp_prior and not page._dhcp_history_loading
+                    assert page.dhcp_history_result.text()==dhcp_status and page.dhcp_history_result.isVisible()
                     assert all(spy.count()==0 for spy in spies)
                 # The same curated target is still navigation-only if the
                 # existing reader is owned and its Read button is disabled.
@@ -345,6 +367,25 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                     assert page.state.report is sentinel and all(spy.count()==0 for spy in spies)
                 page.finish_doh_correlation(doh_busy_owner,doh_prior)
                 assert page._doh_correlation is None and page._doh_owner is None and page._doh_state=="cancelled"
+                page.begin_dhcp_history()
+                assert page._dhcp_history is None and page._dhcp_history_loading
+                def go_dhcp(dialog):
+                    _select(dialog,"dhcp_history");dialog.btn_go.click()
+                _modal(app,page,go_dhcp,keyboard=True)
+                assert not page.btn_dhcp_history.isEnabled() and page.btn_jump_index.hasFocus()
+                _visible_target(page,page.btn_dhcp_history)
+                assert page._dhcp_history is None and page._dhcp_history_loading
+                assert page.dhcp_history_result.text()==i18n.t("dhcp_history.reading")
+                assert page.state.report is sentinel and all(spy.count()==0 for spy in spies)
+                page.finish_dhcp_history(None)
+                assert page._dhcp_history is None and not page._dhcp_history_loading
+                assert page.btn_dhcp_history.isEnabled() and not page.dhcp_history_result.isVisible()
+                _modal(app,page,go_dhcp,keyboard=True)
+                assert page.btn_dhcp_history.hasFocus()
+                _visible_target(page,page.btn_dhcp_history)
+                assert page._dhcp_history is None and not page._dhcp_history_loading
+                assert not page.dhcp_history_result.isVisible()
+                assert page.state.report is sentinel and all(spy.count()==0 for spy in spies)
                 forbidden.assert_not_called()
             finally:
                 page.close();page.deleteLater();app.processEvents()
@@ -363,7 +404,7 @@ def test_actual_diagnostic_index_filter_keyboard_cancel_and_reset(monkeypatch):
     spies=_signals(page,_expected(page))
     try:
         def no_match_then_cancel(dialog):
-            assert dialog.search.hasFocus() and dialog.results.count()==26
+            assert dialog.search.hasFocus() and dialog.results.count()==27
             assert not dialog.btn_go.isEnabled() and dialog.results.currentItem() is None
             dialog.search.setText("wifi")
             assert dialog.results.count()==6 and not dialog.btn_go.isEnabled()
@@ -380,7 +421,7 @@ def test_actual_diagnostic_index_filter_keyboard_cancel_and_reset(monkeypatch):
         _modal(app,page,no_match_then_cancel,keyboard=True)
         assert not jumps
         def select_cancel(dialog):
-            assert dialog.search.text()=="" and dialog.results.count()==26
+            assert dialog.search.text()=="" and dialog.results.count()==27
             _select(dialog,"ncsi")
             dialog.btn_close.click()
         _modal(app,page,select_cancel);assert not jumps

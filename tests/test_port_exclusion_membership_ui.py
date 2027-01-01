@@ -116,7 +116,7 @@ def test_composited_scope_and_exact_input_without_native(live):
     app, window, panel, boundary, forbidden, audit, model, prefs, release = live
     page = window.scenario_page
     guide = page.port_bind_guide
-    assert len(INDEX_IDS) == 26 and page._diagnostic_index_targets()["bind_guide"] == (guide.hint, guide.btn_guide)
+    assert len(INDEX_IDS) == 27 and page._diagnostic_index_targets()["bind_guide"] == (guide.hint, guide.btn_guide)
     assert guide.body.indexOf(panel) >= 0
     assert isinstance(panel.entry_input, QPlainTextEdit)
     assert not panel.entry_input.isUndoRedoEnabled() and not panel.entry_input.acceptDrops()
