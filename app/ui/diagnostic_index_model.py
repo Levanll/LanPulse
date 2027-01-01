@@ -7,7 +7,7 @@ import unicodedata
 from core.i18n import t
 
 QUERY_LIMIT = 120
-INDEX_IDS = ("ncsi", "connection_cost", "profiles", "wifi_guide", "wifi_saved", "wlan_history", "wlan_radio", "wlan_phy", "wlan_autoconfig", "counters", "resume", "proxy_env", "wpad", "dns_suffix", "dns_policy", "dns_cache", "doh_correlation", "lan_route", "neighbor", "local_tcp", "local_udp", "remote_tcp", "bind_guide", "mtu", "wired", "rsc")
+INDEX_IDS = ("ncsi", "connection_cost", "profiles", "wifi_guide", "wifi_saved", "wlan_history", "wlan_radio", "wlan_phy", "wlan_autoconfig", "counters", "resume", "proxy_env", "wpad", "dns_suffix", "dns_policy", "dns_cache", "doh_correlation", "lan_route", "neighbor", "local_tcp", "local_udp", "remote_tcp", "bind_guide", "mtu", "wired", "rsc", "dhcp_history")
 
 
 @dataclass(frozen=True)
@@ -47,6 +47,7 @@ def index_entries() -> tuple[IndexEntry, ...]:
         IndexEntry("mtu", t("diagnostic_index.mtu.title"), t("diagnostic_index.mtu.description"), ("mtu", "vpn", "packet", "报文")),
         IndexEntry("wired", t("diagnostic_index.wired.title"), t("diagnostic_index.wired.description"), ("ethernet", "wired", "rate", "speed", "有线", "网速")),
         IndexEntry("rsc", t("diagnostic_index.rsc.title"), t("diagnostic_index.rsc.description"), ("adapter", "rsc", "coalescing", "网卡")),
+        IndexEntry("dhcp_history", t("diagnostic_index.dhcp_history.title"), t("diagnostic_index.dhcp_history.description"), ("dhcp", "dhcp client", "apipa", "169.254", "unable to contact your dhcp server", "ip configuration", "valid ip configuration", "dhcp客户端", "无法获取ip地址", "无法联系dhcp服务器", "无有效ip配置", "地址续租")),
     )
 
 

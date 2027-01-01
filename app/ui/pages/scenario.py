@@ -1581,6 +1581,7 @@ class ScenarioPage(QWidget):
             "mtu": (self.mtu_store_hint, self.btn_mtu_store),
             "wired": (self.wired_rates_hint, self.btn_wired_rates),
             "rsc": (self.rsc_status.hint, self.rsc_status.btn_read),
+            "dhcp_history": (self.dhcp_history_hint, self.btn_dhcp_history),
         }
 
     def _invalidate_diagnostic_index(self) -> None:
