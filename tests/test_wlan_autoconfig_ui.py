@@ -363,7 +363,7 @@ def test_actual_wcm_guidance_is_static_and_keeps_existing_result(tmp_path,monkey
         raise AssertionError(("WLAN AutoConfig ordered geometry unsettled",semantic,previous))
 
     try:
-        assert len(targets)==25 and targets["wlan_autoconfig"]==(panel.hint,panel.entry_input)
+        assert len(targets)==26 and targets["wlan_autoconfig"]==(panel.hint,panel.entry_input)
         panel.entry_input.setPlainText(_GUID)
         token=object();assert panel.begin(token,_GUID);panel.finish(token,value)
         for language in ("zh","en"):

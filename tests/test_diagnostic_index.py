@@ -18,7 +18,7 @@ def test_diagnostic_index_fixed_bilingual_literal_model():
     i18n.register_all({"en": i18n_en.CATALOG, "zh": i18n_zh.CATALOG})
     old = i18n.get_language()
     try:
-        assert len(INDEX_IDS) == len(set(INDEX_IDS)) == 25
+        assert len(INDEX_IDS) == len(set(INDEX_IDS)) == 26
         for language in ("en", "zh"):
             i18n.set_language(language)
             entries = index_entries()
@@ -36,6 +36,12 @@ def test_diagnostic_index_fixed_bilingual_literal_model():
                           "Windows Update", "background sync", "按流量计费", "流量限制", "后台同步", "商店下载", "系统更新"):
                 assert tuple(x.item_id for x in filter_entries(entries, query)) == ("connection_cost",)
             assert filter_entries(entries, "metered printer offline") == ()
+            for query in ("DoH", "ＤＯＨ", "DNS over HTTPS", "secure DNS", "encrypted DNS",
+                          "browser DNS", "加密DNS", "安全DNS", "浏览器DNS"):
+                assert tuple(x.item_id for x in filter_entries(entries, query)) == ("doh_correlation",)
+            dns_matches=tuple(x.item_id for x in filter_entries(entries, "DNS"))
+            assert all(key in dns_matches for key in ("dns_suffix","dns_policy","dns_cache","doh_correlation"))
+            assert filter_entries(entries, "DoH printer offline") == ()
             assert tuple(x.item_id for x in filter_entries(entries, "WIFI")) == (
                 "wifi_guide","wifi_saved","wlan_history","wlan_radio","wlan_phy","wlan_autoconfig")
             assert tuple(x.item_id for x in filter_entries(entries, "reconnect")) == ("wifi_saved","wlan_autoconfig")
@@ -78,6 +84,7 @@ def _expected(page):
         ("dns_suffix", page.dns_suffix_hint, page.btn_dns_suffix),
         ("dns_policy", page.dns_policy_hint, page.btn_dns_policy),
         ("dns_cache", page.dns_cache.hint, page.dns_cache.entry_input),
+        ("doh_correlation", page.doh_correlation_hint, page.btn_doh_correlation),
         ("lan_route", page.lan_route_hint, page.lan_route_input),
         ("neighbor", page.ipv4_neighbor.hint, page.ipv4_neighbor.entry_input),
         ("local_tcp", page.local_listener.hint, page.local_listener.port_input),
@@ -194,12 +201,14 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
     from PySide6.QtTest import QSignalSpy,QTest
     from app.ui.pages import port_exclusion_membership as membership
     from core.excluded_port_member_runner import ExclusionSnapshot
-    from core import connection_cost as costs
+    from core import connection_cost as costs, doh_correlation as doh
     # Synthetic previous receipt; do not consult or mutate the provider/session.
     monkeypatch.setattr(membership,"session_blocked",lambda:False)
     app=_app();old=i18n.get_language();forbidden=_forbid(monkeypatch)
     monkeypatch.setattr(costs,"read_connection_cost",forbidden)
     monkeypatch.setattr(costs,"read_owned_connection_cost",forbidden)
+    monkeypatch.setattr(doh,"read_doh_correlation",forbidden)
+    monkeypatch.setattr(doh,"read_owned_doh_correlation",forbidden)
     try:
         for language in ("en","zh"):
             page,sentinel=_page(app,language)
@@ -231,9 +240,18 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                 assert page._connection_cost is cost_prior and page._cost_owner is None
                 cost_status=page.connection_cost_status.text()
                 assert cost_status==i18n.t("connection_cost.result")
+                doh_owner=object()
+                doh_prior=doh.DohSnapshot("observed",catalog_rows=1,catalog_unique=1,
+                    interface_rows=1,valid_address_occurrences=1,configured_unique=1,matched_auto_false=1)
+                assert doh.valid_result(doh_prior) and page.begin_doh_correlation(doh_owner)
+                page.finish_doh_correlation(doh_owner,doh_prior)
+                assert page._doh_correlation is doh_prior and page._doh_owner is None
+                doh_status=page.doh_correlation_status.text()
+                assert doh_status==i18n.t("doh_correlation.result")
                 spies=_signals(page,expected)
                 spies.extend(QSignalSpy(button.clicked) for button in
-                             (page.btn_cost_stop,page.btn_cost_details,page.btn_cost_clear))
+                             (page.btn_cost_stop,page.btn_cost_details,page.btn_cost_clear,
+                              page.btn_doh_stop,page.btn_doh_details,page.btn_doh_clear))
                 spies.extend(QSignalSpy(signal) for signal in (panel.requested,panel.stop_requested,
                             panel.entry_input.textChanged,panel.btn_read.clicked,panel.btn_stop.clicked,
                             panel.btn_clear.clicked))
@@ -249,6 +267,10 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                             dialog.search.setText("OneDrive" if language=="en" else "按流量计费")
                             assert dialog.results.count()==1 and not dialog.btn_go.isEnabled()
                             assert dialog.results.item(0).data(Qt.ItemDataRole.UserRole)=="connection_cost"
+                        if key=="doh_correlation":
+                            dialog.search.setText("secure DNS" if language=="en" else "安全DNS")
+                            assert dialog.results.count()==1 and not dialog.btn_go.isEnabled()
+                            assert dialog.results.item(0).data(Qt.ItemDataRole.UserRole)=="doh_correlation"
                         if key=="bind_guide":
                             # Follow the two actual translated labels named in the WSL cue.
                             title=i18n.t("diagnostic_index.bind_guide.title")
@@ -288,6 +310,9 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                     assert page._connection_cost is cost_prior and page._cost_owner is None
                     assert page._cost_state=="result" and page.connection_cost_status.text()==cost_status
                     assert page._cost_dialog is None
+                    assert page._doh_correlation is doh_prior and page._doh_owner is None
+                    assert page._doh_state=="result" and page.doh_correlation_status.text()==doh_status
+                    assert page._doh_dialog is None
                     assert all(spy.count()==0 for spy in spies)
                 # The same curated target is still navigation-only if the
                 # existing reader is owned and its Read button is disabled.
@@ -304,6 +329,22 @@ def test_actual_diagnostic_index_all_targets_bilingual_navigation_only(monkeypat
                 assert page.state.report is sentinel and all(spy.count()==0 for spy in spies)
                 page.finish_connection_cost(busy_owner,cost_prior)
                 assert page._connection_cost is cost_prior and page._cost_owner is None
+                doh_busy_owner=object()
+                assert page.begin_doh_correlation(doh_busy_owner)
+                def busy_doh(dialog):
+                    _select(dialog,"doh_correlation");dialog.btn_go.click()
+                for expected_state in ("reading","stopping"):
+                    if expected_state=="stopping":
+                        page.stop_doh_correlation(doh_busy_owner)
+                    _modal(app,page,busy_doh,keyboard=True)
+                    assert not page.btn_doh_correlation.isEnabled() and page.btn_jump_index.hasFocus()
+                    _visible_target(page,page.btn_doh_correlation)
+                    assert page._doh_owner is doh_busy_owner and page._doh_state==expected_state
+                    assert page._doh_correlation is None and page._doh_dialog is None
+                    assert page.doh_correlation_status.text()==i18n.t("doh_correlation."+expected_state)
+                    assert page.state.report is sentinel and all(spy.count()==0 for spy in spies)
+                page.finish_doh_correlation(doh_busy_owner,doh_prior)
+                assert page._doh_correlation is None and page._doh_owner is None and page._doh_state=="cancelled"
                 forbidden.assert_not_called()
             finally:
                 page.close();page.deleteLater();app.processEvents()
@@ -322,7 +363,7 @@ def test_actual_diagnostic_index_filter_keyboard_cancel_and_reset(monkeypatch):
     spies=_signals(page,_expected(page))
     try:
         def no_match_then_cancel(dialog):
-            assert dialog.search.hasFocus() and dialog.results.count()==25
+            assert dialog.search.hasFocus() and dialog.results.count()==26
             assert not dialog.btn_go.isEnabled() and dialog.results.currentItem() is None
             dialog.search.setText("wifi")
             assert dialog.results.count()==6 and not dialog.btn_go.isEnabled()
@@ -339,7 +380,7 @@ def test_actual_diagnostic_index_filter_keyboard_cancel_and_reset(monkeypatch):
         _modal(app,page,no_match_then_cancel,keyboard=True)
         assert not jumps
         def select_cancel(dialog):
-            assert dialog.search.text()=="" and dialog.results.count()==25
+            assert dialog.search.text()=="" and dialog.results.count()==26
             _select(dialog,"ncsi")
             dialog.btn_close.click()
         _modal(app,page,select_cancel);assert not jumps

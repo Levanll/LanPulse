@@ -7,7 +7,7 @@ import unicodedata
 from core.i18n import t
 
 QUERY_LIMIT = 120
-INDEX_IDS = ("ncsi", "connection_cost", "profiles", "wifi_guide", "wifi_saved", "wlan_history", "wlan_radio", "wlan_phy", "wlan_autoconfig", "counters", "resume", "proxy_env", "wpad", "dns_suffix", "dns_policy", "dns_cache", "lan_route", "neighbor", "local_tcp", "local_udp", "remote_tcp", "bind_guide", "mtu", "wired", "rsc")
+INDEX_IDS = ("ncsi", "connection_cost", "profiles", "wifi_guide", "wifi_saved", "wlan_history", "wlan_radio", "wlan_phy", "wlan_autoconfig", "counters", "resume", "proxy_env", "wpad", "dns_suffix", "dns_policy", "dns_cache", "doh_correlation", "lan_route", "neighbor", "local_tcp", "local_udp", "remote_tcp", "bind_guide", "mtu", "wired", "rsc")
 
 
 @dataclass(frozen=True)
@@ -37,6 +37,7 @@ def index_entries() -> tuple[IndexEntry, ...]:
         IndexEntry("dns_suffix", t("diagnostic_index.dns_suffix.title"), t("diagnostic_index.dns_suffix.description"), ("dns", "suffix", "hostname", "短名")),
         IndexEntry("dns_policy", t("diagnostic_index.dns_policy.title"), t("diagnostic_index.dns_policy.description"), ("dns", "nrpt", "vpn", "内网")),
         IndexEntry("dns_cache", t("diagnostic_index.dns_cache.title"), t("diagnostic_index.dns_cache.description"), ("dns", "cache", "hostname", "缓存")),
+        IndexEntry("doh_correlation", t("diagnostic_index.doh_correlation.title"), t("diagnostic_index.doh_correlation.description"), ("doh", "dns over https", "secure dns", "encrypted dns", "browser dns", "加密dns", "安全dns", "浏览器dns")),
         IndexEntry("lan_route", t("diagnostic_index.lan_route.title"), t("diagnostic_index.lan_route.description"), ("lan", "route", "nas", "printer", "私网", "打印机", "printer offline", "print queue", "ipp", "wsd", "打印机脱机", "打印队列")),
         IndexEntry("neighbor", t("diagnostic_index.neighbor.title"), t("diagnostic_index.neighbor.description"), ("ipv4", "arp", "neighbor", "lan", "邻居")),
         IndexEntry("local_tcp", t("diagnostic_index.local_tcp.title"), t("diagnostic_index.local_tcp.description"), ("tcp", "port", "listener", "端口", "监听")),

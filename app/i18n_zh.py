@@ -3459,6 +3459,8 @@ CATALOG: dict[str, str] = {
     "diagnostic_index.dns_policy.description": "查看受管理或 VPN 环境中的 DNS 策略指引，不发起实时 DNS 查询。",
     "diagnostic_index.dns_cache.title": "DNS 缓存",
     "diagnostic_index.dns_cache.description": "输入一个已知准确主机名查看本机缓存匹配。快捷入口不会发起名称查询。",
+    "diagnostic_index.doh_correlation.title": "Windows 加密 DNS（DoH）",
+    "diagnostic_index.doh_correlation.description": "Windows 与浏览器 DNS 表现不同？定位现有本机 DoH 配置对照，不判断实际 DNS 流量或浏览器设置。",
     "diagnostic_index.lan_route.title": "私网 IPv4 路由",
     "diagnostic_index.lan_route.description": "已知私网 IPv4 设备无法访问？查看本机路由选择及网络打印机人工指引，不判断可达。",
     "diagnostic_index.neighbor.title": "IPv4 邻居",
