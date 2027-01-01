@@ -833,11 +833,21 @@ def test_actual_route_comparison_same_input_owner_clear_and_geometry(monkeypatch
                             _fit_reach(app,scroll,label,True,(lang,width,scale,"compare",j))
                             if j:assert labels[j-1].geometry().bottom()<label.geometry().top()
                 assert requested.count()==n and cancelled.count()==0
+                # A standalone page has no global locale listener. The
+                # actual MainWindow language route invokes this same explicit
+                # hook; keep the mounted page (no simulated settings navigation).
                 i18n.set_language("en" if lang=="zh" else "zh")
-                app.processEvents()
+                page.retranslate();app.processEvents()
                 assert shown()==lr.comparison_lines(before,after)
                 assert page._lan_route_baseline is before and page._lan_route_result is after
-                i18n.set_language(lang);app.processEvents()
+                assert pin.text()==i18n.t("lan_route.compare.pin")
+                assert clear.text()==i18n.t("lan_route.compare.clear")
+                i18n.set_language(lang);page.retranslate();app.processEvents()
+                assert shown()==lr.comparison_lines(before,after)
+                assert page._lan_route_baseline is before and page._lan_route_result is after
+                assert pin.text()==i18n.t("lan_route.compare.pin")
+                assert clear.text()==i18n.t("lan_route.compare.clear")
+                assert requested.count()==n and cancelled.count()==0
 
                 # No stale comparison during a read, cancellation or unavailable result.
                 read();page.btn_lan_route_cancel.click();assert cancelled.count()==1
@@ -874,3 +884,43 @@ def test_actual_route_comparison_same_input_owner_clear_and_geometry(monkeypatch
                 page.close();page.deleteLater();app.processEvents()
     finally:
         i18n.set_language(old)
+
+
+def test_main_window_language_route_retranslates_distinct_scenario_once(monkeypatch):
+    """Exercise real MainWindow routing with bounded stand-in sibling controls."""
+    from unittest.mock import call
+    from app.ui import main_window as mw
+
+    i18n.register_all({"en":i18n_en.CATALOG,"zh":i18n_zh.CATALOG})
+    previous=i18n.get_language()
+    audit=Mock()
+    monkeypatch.setattr(mw,"write_audit",audit)
+    seen=[]
+    scenario=SimpleNamespace(retranslate=Mock(side_effect=lambda:seen.append(i18n.get_language())))
+    siblings=tuple(SimpleNamespace(retranslate=Mock()) for _ in range(8))
+    window=SimpleNamespace(
+        scenario_page=scenario,dashboard=siblings[0],dns_page=siblings[1],
+        hosts_page=siblings[2],repair_page=siblings[3],backup_page=siblings[4],
+        diagnose_page=siblings[5],report_page=siblings[6],settings_page=siblings[7],
+        _nav_specs=(),_nav_buttons=(),btn_settings=Mock(),btn_update_dismiss=Mock(),
+        page_title=Mock(),TITLE_KEYS=mw.MainWindow.TITLE_KEYS,
+        stack=SimpleNamespace(currentIndex=lambda:0),env_badge=Mock(),elevated=False,
+        btn_env=Mock(),_update_info=None,state=SimpleNamespace(report=None),
+        _render_scan_status=Mock(),
+    )
+    window.retranslate=lambda:mw.MainWindow.retranslate(window)
+    try:
+        i18n.set_language("en")
+        mw.MainWindow._on_language_changed(window,"zh")
+        assert seen==["zh"] and scenario.retranslate.call_count==1
+        mw.MainWindow._on_language_changed(window,"en")
+        assert seen==["zh","en"] and scenario.retranslate.call_count==2
+        assert all(page.retranslate.call_count==2 for page in siblings)
+        assert audit.call_args_list==[
+            call(event="settings",target="language",detail="zh",ok=True),
+            call(event="settings",target="language",detail="en",ok=True),
+        ]
+        assert window.scenario_page is scenario and window.state.report is None
+        window._render_scan_status.assert_not_called()
+    finally:
+        i18n.set_language(previous)
