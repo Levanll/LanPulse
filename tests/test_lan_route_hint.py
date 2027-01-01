@@ -612,13 +612,27 @@ def _route_compare_horizontal_receipt(page,scroll,lang,width,scale):
         row_slots.append((i,role,row.count(),layout_widths(row),
                           tuple((j,item_widths(row.itemAt(j))) for j in range(min(row.count(),8)))))
     viewport=scroll.viewport()
-    return ("ROUTE_COMPARE_HORIZONTAL",lang,width,scale,
-            ("viewport",viewport.width(),viewport.height(),scroll.horizontalScrollBar().maximum()),
-            ("inner",widget_widths(inner),layout_widths(top),top.count()),
-            ("destination",destination_index,widget_widths(destination),layout_widths(body),body.count()),
-            ("top_slots",top_slots),("destination_slots",destination_slots),
-            ("rows",tuple(row_slots)),
-            ("controls",tuple((key,widget_widths(w)) for key,w in controls)))
+    viewport_receipt=("viewport",viewport.width(),viewport.height(),scroll.horizontalScrollBar().maximum())
+    inner_receipt=("inner",widget_widths(inner),layout_widths(top),top.count())
+    destination_receipt=("destination",destination_index,widget_widths(destination),layout_widths(body),body.count())
+    control_receipts=tuple((key,widget_widths(w)) for key,w in controls)
+    # Pytest shortens a large assertion tuple. Preserve the same finite
+    # measurements as individually bounded captured-stdout receipts, only
+    # when the original strict horizontal-zero assertion has failed.
+    print("ROUTE_COMPARE_HORIZONTAL_PROFILE",lang,width,scale,flush=True)
+    for receipt in (viewport_receipt,inner_receipt,destination_receipt):
+        print("ROUTE_COMPARE_HORIZONTAL_SUMMARY",receipt,flush=True)
+    for slot in top_slots:
+        print("ROUTE_COMPARE_HORIZONTAL_TOP_SLOT",slot,flush=True)
+    for slot in destination_slots:
+        print("ROUTE_COMPARE_HORIZONTAL_DEST_SLOT",slot,flush=True)
+    for index,role,count,widths,items in row_slots:
+        print("ROUTE_COMPARE_HORIZONTAL_ROW",(index,role,count,widths),flush=True)
+        for item in items:
+            print("ROUTE_COMPARE_HORIZONTAL_ROW_ITEM",(index,item),flush=True)
+    for receipt in control_receipts:
+        print("ROUTE_COMPARE_HORIZONTAL_CONTROL",receipt,flush=True)
+    return ("ROUTE_COMPARE_HORIZONTAL",lang,width,scale,viewport_receipt,inner_receipt,destination_receipt)
 
 
 def test_actual_route_comparison_same_input_owner_clear_and_geometry(monkeypatch):
