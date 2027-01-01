@@ -638,11 +638,11 @@ def _route_compare_horizontal_receipt(page,scroll,lang,width,scale):
 def test_actual_route_comparison_same_input_owner_clear_and_geometry(monkeypatch):
     import os
     import socket
-    from PySide6.QtCore import QSize, Qt
-    from PySide6.QtGui import QFontMetrics
+    from PySide6.QtCore import QPoint, QSize, Qt
+    from PySide6.QtGui import QAccessible, QFontMetrics
     from PySide6.QtTest import QSignalSpy, QTest
-    from PySide6.QtWidgets import QApplication
-    from app.ui.pages.scenario import ScenarioPage
+    from PySide6.QtWidgets import QApplication, QLabel, QStyle
+    from app.ui.pages.scenario import ScenarioPage, _AdapterCounterStartButton, _ScenarioWrappedReadButton
     from app.ui.theme import QSS
 
     forbidden=Mock(side_effect=AssertionError("comparison must not read or change the network"))
@@ -665,6 +665,17 @@ def test_actual_route_comparison_same_input_owner_clear_and_geometry(monkeypatch
             pin,clear=page.btn_lan_route_pin,page.btn_lan_route_clear_baseline
             labels=page.lan_route_comparison_labels
             hint=page.lan_route_compare_hint
+            legacy=(
+                (page.btn_portal_hint,"portal_hint.start"),
+                (page.btn_proxy_env,"proxy_env.button"),
+                (page.btn_destination,"destination.button"),
+                (page.btn_lan_route,"lan_route.button"),
+                (page.btn_dns_policy,"dns_policy.button"),
+                (page.btn_dns_suffix,"dns_suffix.button"),
+            )
+            grid=page._scenario_grid
+            cards=page._scenario_grid_cards
+            assert tuple(page._wrapped_read_buttons)==tuple(button for button,_ in legacy)
             requested=QSignalSpy(page.lan_route_requested)
             cancelled=QSignalSpy(page.lan_route_cancel_requested)
             other=[QSignalSpy(s) for s in (page.scenario_chosen,page.diagnostics_requested)]
@@ -721,6 +732,11 @@ def test_actual_route_comparison_same_input_owner_clear_and_geometry(monkeypatch
 
                 # Actual scaled Qt geometry, full visual labels and both reachable controls.
                 n=requested.count()
+                page.activateWindow();app.setActiveWindow(page);cards[0].setFocus(Qt.FocusReason.TabFocusReason)
+                for _ in range(50):
+                    app.processEvents();QTest.qWait(10)
+                    if cards[0].hasFocus():break
+                assert cards[0].hasFocus()
                 for width in (1080,813):
                     normal_heights=None
                     for scale in (1.0,2.0):
@@ -729,6 +745,73 @@ def test_actual_route_comparison_same_input_owner_clear_and_geometry(monkeypatch
                         page.resize(width,700);app.processEvents()
                         assert page.size()==QSize(width,700)
                         assert scroll.horizontalScrollBar().maximum()==0, _route_compare_horizontal_receipt(page,scroll,lang,width,scale)
+                        assert cards[0].hasFocus() and page._scenario_grid_cards is cards
+                        # Measure the independent two-column minimum and verify
+                        # actual card identities, order, own HFW and passive labels.
+                        viewport=scroll.viewport()
+                        outer=scroll.widget().layout().contentsMargins()
+                        gm=grid.contentsMargins()
+                        available=viewport.width()-outer.left()-outer.right()
+                        minimums=[card.minimumSize().expandedTo(card.minimumSizeHint()).width() for card in cards]
+                        required=max(minimums[::2])+max(minimums[1::2])+grid.horizontalSpacing()+gm.left()+gm.right()
+                        columns=2 if available>=required else 1
+                        assert page._scenario_grid_columns==columns
+                        if width==1080 and scale==1.0:assert columns==2
+                        if lang=="en" and width==813 and scale==2.0:assert columns==1
+                        assert grid.count()==len(cards)
+                        for i,card in enumerate(cards):
+                            assert grid.itemAtPosition(i//columns,i%columns).widget() is card
+                            assert card.isVisible()
+                            minimum=card.minimumSize().expandedTo(card.minimumSizeHint())
+                            assert minimum.width()<=card.width()<=viewport.width()
+                            assert card.height()>=max(minimum.height(),card.heightForWidth(card.width()))
+                            for child in card.findChildren(QLabel,options=Qt.FindChildOption.FindDirectChildrenOnly):
+                                assert child.isVisible()
+                                assert card.rect().contains(child.mapTo(card,child.rect().topLeft()))
+                                assert card.rect().contains(child.mapTo(card,child.rect().bottomRight()))
+                                if child in (card.title,card.desc):
+                                    assert child.height()>=child.heightForWidth(child.width())>0
+                                else:
+                                    assert child.width()>=child.fontMetrics().horizontalAdvance(child.text())
+                                    assert child.height()>=child.fontMetrics().height()
+                            # Large text can make a card taller than the scroll
+                            # viewport; require independent top/bottom reach.
+                            for y in (0,card.height()-1):
+                                center=card.mapTo(scroll.widget(),QPoint(card.width()//2,y))
+                                scroll.ensureVisible(center.x(),center.y(),(card.width()+1)//2,4)
+                                app.processEvents();QTest.qWait(3)
+                                assert viewport.rect().contains(card.mapTo(viewport,QPoint(0,y)))
+                                assert viewport.rect().contains(card.mapTo(viewport,QPoint(card.width()-1,y)))
+                            assert scroll.horizontalScrollBar().maximum()==0
+                        # Native style contents must hold every actual display
+                        # line of the six legacy reads, not the canonical text
+                        # in a clipped or elided one-line option.
+                        for button,key in legacy:
+                            assert isinstance(button,_ScenarioWrappedReadButton)
+                            assert button.text()==i18n.t(key)
+                            option=button._display_option()
+                            assert option.text.replace("\n"," ")==button.text()
+                            panel=button.parentWidget()
+                            body_margins=panel.body.contentsMargins()
+                            budget=available-body_margins.left()-body_margins.right()-2*panel.frameWidth()
+                            assert button._available_width()==budget
+                            native=super(_AdapterCounterStartButton, button).sizeHint().width()
+                            if lang=="en" and native>budget:
+                                assert option.text.count("\n")==1
+                            else:
+                                assert option.text==button.text()
+                            if lang=="en" and width==813 and scale==2.0 and key in (
+                                    "destination.button","lan_route.button","dns_policy.button","dns_suffix.button"):
+                                assert option.text.count("\n")==1
+                            assert QAccessible.queryAccessibleInterface(button).text(QAccessible.Text.Name)==button.text()
+                            assert button.focusPolicy()==Qt.FocusPolicy.StrongFocus
+                            _fit_reach(app,scroll,button,False,(lang,width,scale,key))
+                            preferred=button.minimumSizeHint().expandedTo(button.sizeHint())
+                            assert button.width()>=preferred.width() and button.height()>=preferred.height()
+                            option=button._display_option()
+                            text_size=button.fontMetrics().size(Qt.TextFlag.TextShowMnemonic.value,option.text)
+                            contents=button.style().subElementRect(QStyle.SubElement.SE_PushButtonContents,option,button)
+                            assert contents.width()>=text_size.width() and contents.height()>=text_size.height()
                         heights=tuple(QFontMetrics(w.font()).height() for w in (pin,clear,*labels))
                         if normal_heights is None:normal_heights=heights
                         else:assert all(big>=1.8*small for small,big in zip(normal_heights,heights))

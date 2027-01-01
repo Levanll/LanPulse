@@ -327,7 +327,7 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
     from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QStyle, QStyleOptionButton
     from app.ui.pages.scenario import (
         ScenarioCard, ScenarioPage, _AdapterCounterStartButton, _ScenarioWifiManualGuideButton,
-        _ResponsiveButtonRow,
+        _ResponsiveButtonRow, _ScenarioWrappedReadButton,
     )
     from app.ui.theme import QSS
     from core import resume_comparison as rc
@@ -620,9 +620,11 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
             assert button.width() <= viewport.width() and button.height() <= viewport.height(), button.text()
             option = QStyleOptionButton()
             button.initStyleOption(option)
-            if button in (adapter, guide):
+            if button in (adapter, guide) or isinstance(button, _ScenarioWrappedReadButton):
                 option = button._display_option()
                 expected_text = button._display_text()
+                if isinstance(button, _ScenarioWrappedReadButton):
+                    assert expected_text.replace("\n", " ") == button.text()
             else:
                 expected_text = button.text()
             assert option.text == expected_text
@@ -668,3 +670,59 @@ def test_scaled_scenario_action_labels_before_and_after_resume(monkeypatch):
     finally:
         i18n.set_language(previous)
         _settle(app)
+
+
+def test_six_wrapped_read_buttons_keep_native_keyboard_signal_identity(monkeypatch):
+    import re
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QSignalSpy, QTest
+    from PySide6.QtWidgets import QApplication
+    from app.ui.pages.scenario import ScenarioPage, _ScenarioWrappedReadButton
+    from app.ui.theme import QSS
+
+    app=QApplication.instance() or QApplication(["legacy-read-actions","-platform","offscreen"])
+    forbidden=_forbid(monkeypatch)
+    i18n.register_all({"en":i18n_en.CATALOG,"zh":i18n_zh.CATALOG})
+    old=i18n.get_language()
+    sentinel=object()
+    try:
+        for language in ("en","zh"):
+            i18n.set_language(language)
+            page=ScenarioPage(SimpleNamespace(report=sentinel))
+            try:
+                page.setStyleSheet(re.sub(r"font-size: ([0-9.]+)pt",
+                    lambda m:f"font-size: {float(m[1])*2.0}pt",QSS))
+                page.resize(813,700);page.show();app.processEvents()
+                assert page._scenario_scroll.horizontalScrollBar().maximum()==0
+                page.destination_input.setText("example.com")
+                page.lan_route_input.setText("192.168.1.10")
+                controls=(
+                    (page.btn_portal_hint,page.portal_hint_requested,"portal_hint.start",[]),
+                    (page.btn_proxy_env,page.proxy_env_requested,"proxy_env.button",[]),
+                    (page.btn_destination,page.destination_requested,"destination.button",["example.com"]),
+                    (page.btn_lan_route,page.lan_route_requested,"lan_route.button",["192.168.1.10"]),
+                    (page.btn_dns_policy,page.dns_policy_requested,"dns_policy.button",[]),
+                    (page.btn_dns_suffix,page.dns_suffix_requested,"dns_suffix.button",[]),
+                )
+                spies=[QSignalSpy(signal) for _,signal,_,_ in controls]
+                unrelated=[QSignalSpy(page.scenario_chosen),QSignalSpy(page.diagnostics_requested)]
+                for n,(button,_,key,payload) in enumerate(controls):
+                    assert isinstance(button,_ScenarioWrappedReadButton)
+                    assert button.text()==i18n.t(key) and button.isEnabled()
+                    assert button._display_text().replace("\n"," ")==button.text()
+                    page._scenario_scroll.ensureWidgetVisible(button)
+                    page.activateWindow();app.setActiveWindow(page);button.setFocus(Qt.FocusReason.TabFocusReason)
+                    for _ in range(50):
+                        app.processEvents();QTest.qWait(10)
+                        if button.hasFocus():break
+                    assert button.hasFocus()
+                    QTest.keyClick(button,Qt.Key.Key_Space);app.processEvents()
+                    assert tuple(spy.count() for spy in spies)==tuple(int(i<=n) for i in range(6))
+                    assert spies[n].at(0)==payload
+                    assert page._scenario_scroll.horizontalScrollBar().maximum()==0
+                assert page.state.report is sentinel and all(spy.count()==0 for spy in unrelated)
+                forbidden.assert_not_called()
+            finally:
+                page.close();page.deleteLater();_settle(app)
+    finally:
+        i18n.set_language(old);_settle(app)
