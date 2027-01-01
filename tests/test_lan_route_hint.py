@@ -561,6 +561,66 @@ def test_route_comparison_strict_three_fields_only(monkeypatch):
         i18n.set_language(old)
 
 
+def _route_compare_horizontal_receipt(page,scroll,lang,width,scale):
+    """Failure-only numeric layout evidence; no text, target, events or actions."""
+    inner=scroll.widget()
+    destination=page.lan_route_hint.parentWidget()
+    top=inner.layout()
+    body=destination.layout()
+
+    def widget_widths(w):
+        # actual, explicit minimum, minimum hint, preferred hint, explicit maximum
+        return (w.width(),w.minimumWidth(),w.minimumSizeHint().width(),
+                w.sizeHint().width(),w.maximumWidth(),int(w.isHidden()))
+
+    def item_widths(item):
+        # actual geometry, negotiated minimum, preferred and maximum
+        if item is None:return (-1,-1,-1,-1)
+        return (item.geometry().width(),item.minimumSize().width(),
+                item.sizeHint().width(),item.maximumSize().width())
+
+    def layout_widths(layout):
+        return (layout.geometry().width(),layout.minimumSize().width(),
+                layout.sizeHint().width(),layout.maximumSize().width())
+
+    # The finite top-level and destination layout slots identify which
+    # branch contributes width without logging any user-facing text.
+    top_slots=tuple((i,item_widths(top.itemAt(i))) for i in range(min(top.count(),64)))
+    destination_slots=tuple((i,item_widths(body.itemAt(i))) for i in range(min(body.count(),64)))
+    destination_index=tuple(i for i in range(min(top.count(),64))
+                            if top.itemAt(i).widget() is destination)
+    controls=(
+        ("destination_hint",page.destination_hint),("destination_input",page.destination_input),
+        ("destination_read",page.btn_destination),("destination_result",page.destination_result),
+        ("lan_hint",page.lan_route_hint),("lan_input",page.lan_route_input),
+        ("lan_read",page.btn_lan_route),("lan_cancel",page.btn_lan_route_cancel),
+        ("lan_result",page.lan_route_result),("printer_guide",page.lan_printer_guide),
+        ("compare_hint",page.lan_route_compare_hint),("compare_pin",page.btn_lan_route_pin),
+        ("compare_clear",page.btn_lan_route_clear_baseline),
+        *tuple(("compare_line_"+str(i),label) for i,label in enumerate(page.lan_route_comparison_labels)),
+        ("policy_hint",page.dns_policy_hint),("policy_read",page.btn_dns_policy),
+        ("policy_result",page.dns_policy_result),("suffix_hint",page.dns_suffix_hint),
+        ("suffix_read",page.btn_dns_suffix),("suffix_result",page.dns_suffix_result),
+    )
+    row_slots=[]
+    for i in range(min(body.count(),64)):
+        row=body.itemAt(i).layout()
+        if row is None:continue
+        members=tuple(row.itemAt(j).widget() for j in range(min(row.count(),8)))
+        role=("route" if members==(page.btn_lan_route,page.btn_lan_route_cancel) else
+              "comparison" if members==(page.btn_lan_route_pin,page.btn_lan_route_clear_baseline) else "other")
+        row_slots.append((i,role,row.count(),layout_widths(row),
+                          tuple((j,item_widths(row.itemAt(j))) for j in range(min(row.count(),8)))))
+    viewport=scroll.viewport()
+    return ("ROUTE_COMPARE_HORIZONTAL",lang,width,scale,
+            ("viewport",viewport.width(),viewport.height(),scroll.horizontalScrollBar().maximum()),
+            ("inner",widget_widths(inner),layout_widths(top),top.count()),
+            ("destination",destination_index,widget_widths(destination),layout_widths(body),body.count()),
+            ("top_slots",top_slots),("destination_slots",destination_slots),
+            ("rows",tuple(row_slots)),
+            ("controls",tuple((key,widget_widths(w)) for key,w in controls)))
+
+
 def test_actual_route_comparison_same_input_owner_clear_and_geometry(monkeypatch):
     import os
     import socket
@@ -654,7 +714,7 @@ def test_actual_route_comparison_same_input_owner_clear_and_geometry(monkeypatch
                             lambda m:f"font-size: {float(m[1])*scale}pt",QSS))
                         page.resize(width,700);app.processEvents()
                         assert page.size()==QSize(width,700)
-                        assert scroll.horizontalScrollBar().maximum()==0
+                        assert scroll.horizontalScrollBar().maximum()==0, _route_compare_horizontal_receipt(page,scroll,lang,width,scale)
                         heights=tuple(QFontMetrics(w.font()).height() for w in (pin,clear,*labels))
                         if normal_heights is None:normal_heights=heights
                         else:assert all(big>=1.8*small for small,big in zip(normal_heights,heights))
