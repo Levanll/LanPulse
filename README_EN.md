@@ -25,7 +25,7 @@ LanPulse is a Windows network diagnostic and repair tool. It scans on launch and
 
 Three things separate it from the usual "one-click fix my network" utilities: **it knows where on Earth it is running** (twelve built-in profiles — mainland China, Hong Kong, Macau, Taiwan, Japan, Korea, Singapore, India, Australia, North America, Europe and a catch-all — so it never judges a European connection by whether `baidu.com` resolves), **configuration backups stay local** (restoration may be attempted from supported records; older `.reg` files are for review only and are not automatically imported), and **no telemetry** (no telemetry, no accounts, no cloud; diagnostic traffic may be disabled, and the optional version-file check is off by default).
 
-**Current stable [v1.7.100](https://github.com/Levanll/LanPulse/releases/tag/v1.7.100)**: this release adds a Windows Secure DNS (DoH) diagnostic-index destination. Recent releases also add connection cost and data restrictions, manual network printer, SMB/NTLM, TCP ephemeral port allocation (10055) and Remote Desktop (RDP) guidance, plus a responsive Overview layout. Use Find a diagnostic to reach existing panels. These destinations add no new detection or repair and do not establish an actual fault cause.
+**Current stable [v1.7.101](https://github.com/Levanll/LanPulse/releases/tag/v1.7.101)**: this release adds temporary comparison of two existing route readings for the same private IPv4 address, improves scenario-page layout in narrow windows or with larger text (long English labels on six existing Read buttons wrap as needed; cards adapt to width), and fixes scenario language refresh. Recent releases also add DoH and connection cost/data-limit diagnostic destinations, plus manual printer, SMB/NTLM, TCP ephemeral port allocation (10055) and RDP guidance. These destinations add no new detection or repair and do not establish an actual fault cause.
 
 ## Why it's different
 
@@ -47,10 +47,10 @@ Grab one of these from [Releases](https://github.com/Levanll/LanPulse/releases/l
 
 | Artifact | Use it if |
 |---|---|
-| [`LanPulse-1.7.100-Setup.exe`](https://github.com/Levanll/LanPulse/releases/download/v1.7.100/LanPulse-1.7.100-Setup.exe) | You want a normal install with a Start-menu shortcut |
-| [`LanPulse-1.7.100-win64-portable.zip`](https://github.com/Levanll/LanPulse/releases/download/v1.7.100/LanPulse-1.7.100-win64-portable.zip) | You want the portable build — unzip and run without installing |
+| [`LanPulse-1.7.101-Setup.exe`](https://github.com/Levanll/LanPulse/releases/download/v1.7.101/LanPulse-1.7.101-Setup.exe) | You want a normal install with a Start-menu shortcut |
+| [`LanPulse-1.7.101-win64-portable.zip`](https://github.com/Levanll/LanPulse/releases/download/v1.7.101/LanPulse-1.7.101-win64-portable.zip) | You want the portable build — unzip and run without installing |
 
-Before running the installer or extracting the ZIP, download [`SHA256SUMS.txt`](https://github.com/Levanll/LanPulse/releases/download/v1.7.100/SHA256SUMS.txt) from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
+Before running the installer or extracting the ZIP, download [`SHA256SUMS.txt`](https://github.com/Levanll/LanPulse/releases/download/v1.7.101/SHA256SUMS.txt) from the **same official release**. Open PowerShell in your download folder and run `Get-FileHash -Algorithm SHA256 -LiteralPath ".\filename"` (replace the name with the downloaded EXE or ZIP name). Compare the result with the line for that file. Do not use the download if the checksum is missing or does not match.
 
 > Current builds are unsigned, and SmartScreen may flag the app as unrecognized. A matching checksum only shows that the download matches the file listed on the release page; it does not authenticate the publisher or guarantee safety. Do not disable or bypass Windows protections. On managed devices, follow your organization’s policy.
 
@@ -78,7 +78,7 @@ Click **Restart as administrator** in the bottom-left, accept the UAC prompt, op
 
 ## Screenshots
 
-> Historical interface illustrations; not verification of every v1.7.100 screen.
+> Historical interface illustrations; not verification of every v1.7.101 screen.
 
 | Scenarios · pick by symptom | Overview · health score and root causes |
 |---|---|
@@ -174,6 +174,14 @@ If a single website fails, the scenario page can explicitly check Windows name r
 If Wi-Fi disappears even when WLAN AutoConfig runs, explicitly read problem-code counts for records Windows reports as present Net setup-class devices: 0/10/22/28/43, other nonzero and unknown. This is not Wi-Fi-only or an individual device identifier; missing-driver devices may be under Other devices. No network probe, driver or device change or saved/exported result. See [Microsoft Device Manager error codes](https://support.microsoft.com/en-us/windows/hardware/drivers/error-codes-in-device-manager-in-windows).
 
 If a known NAS, printer or another private IPv4 device is unavailable, explicitly read the interface index, selected prefix length and next-hop category Windows reports for one canonical RFC1918 address. Local route selection only; no ping, TCP or DNS tests, no route change, and no input/result retained in LanPulse reports or logs (Windows command auditing may record the input). A private address may be routed via VPN; selection does not establish device or service reachability, physical adjacency or the actual future traffic path. See [Microsoft Find-NetRoute](https://learn.microsoft.com/en-us/powershell/module/nettcpip/find-netroute).
+
+For a private IPv4 device that behaves differently before and after an approved network change, enter one canonical RFC1918 address in the existing private IPv4 route-selection panel. Manually read the result, choose Keep baseline, then manually read the same address again after the approved change. The comparison shows same or changed for only three existing Windows fields: interface index, prefix length and next-hop category. A valid second reading is required; no stale comparison is shown while reading, after cancellation or when unavailable.
+
+The baseline is temporary in-memory state in the current scenario page. Editing the address (even if changed back), leaving the page or choosing Clear baseline clears it. It is not written to reports, logs or persistent storage. No new provider, request, probe, networking setting change, repair or report behavior. Interface indices can be reused; equal fields do not establish equal actual routes, and differences do not identify a VPN, fault cause, reachability or network recovery. Do not change network settings on this evidence alone.
+
+Native wrapping preserves the full text of the long English labels on six existing scenario Read buttons when available width is insufficient; existing Chinese labels remain unwrapped. The module-card grid uses one or two columns according to the available width, retaining existing actions, keyboard access and text. The scenario page now follows main-window language changes.
+
+Actual formal Windows PR and exact merged-main offscreen Qt synthetic regression covers both languages, widths of 1080 and 813, normal and enlarged fonts, full natural height, zero horizontal overflow, the six existing buttons and card layout, keyboard access, temporary-baseline ownership and language refresh. Both formal CI runs passed 1,468 tests, 248 subtests, zero skips, 3,187 keys per language and all 13 steps. This does not establish real Windows provider behavior, every DPI or assistive technology combination, an actual traffic route or network recovery.
 
 For a network printer that cannot be found, appears offline or has stuck print jobs, open Printer guide under the scenario page's private IPv4 route tool, or search the diagnostic index for printer offline, print queue, IPP or WSD. The guide distinguishes the symptoms, shared-host and direct-printer paths, and how to inspect the existing Windows print queue manually. LanPulse reads no print jobs, sends no print/discovery/network probes, and changes no print services, drivers, ports, security settings or repair plan. A local route observation is not proof of printer reachability or successful printing; consult IT on managed networks. See [Microsoft's printer connection guidance](https://support.microsoft.com/en-us/windows/hardware/printer/fix-printer-connection-and-printing-problems-in-windows).
 

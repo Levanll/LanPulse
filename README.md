@@ -25,7 +25,7 @@ LanPulse 是一款 Windows 网络诊断与修复工具：打开后自动体检�
 
 它和其它「一键修复网络」工具的区别只有三点：**它知道自己在地球上哪个位置**（中国大陆 / 港澳台 / 日韩 / 东南亚 / 南亚 / 澳洲 / 北美 / 欧洲 共 12 套探测与 DNS 推荐剖面，不会拿「百度能不能解析」去判欧洲网络）、**备份保留在本地**（支持恢复的配置可尝试从对应记录还原；旧 `.reg` 文件仅供核对，不自动导入）、**无遥测或云同步**（网络探测及版本查询另见隐私说明）。
 
-**当前正式版 [v1.7.100](https://github.com/Levanll/LanPulse/releases/tag/v1.7.100)**：本版新增 Windows 加密 DNS（DoH）诊断索引入口。近几版还加入连接费用与流量限制入口、网络打印机、SMB／NTLM、TCP 临时端口分配（10055）、远程桌面（RDP）人工排查指引，并优化总览窄窗口／大字体布局。使用“查找诊断”进入原有面板；这些入口不新增检测或修复，也不证明实际故障原因。
+**当前正式版 [v1.7.101](https://github.com/Levanll/LanPulse/releases/tag/v1.7.101)**：本版新增同一私有 IPv4 地址两次现有路由读数的临时对比，改进场景页窄窗口／大字体布局（六个现有读取按钮的长英文标签按需换行、卡片按宽度调整），并修复场景页语言刷新。近几版还加入 DoH、连接费用与流量限制等诊断索引及网络打印机、SMB／NTLM、TCP 临时端口分配（10055）、RDP 人工排查指引；这些入口不新增检测或修复，也不证明实际故障原因。
 
 ## 核心卖点
 
@@ -47,10 +47,10 @@ LanPulse 是一款 Windows 网络诊断与修复工具：打开后自动体检�
 
 | 产物 | 适用 |
 |---|---|
-| [`LanPulse-1.7.100-Setup.exe`](https://github.com/Levanll/LanPulse/releases/download/v1.7.100/LanPulse-1.7.100-Setup.exe) | 安装到本机，带开始菜单快捷方式 |
-| [`LanPulse-1.7.100-win64-portable.zip`](https://github.com/Levanll/LanPulse/releases/download/v1.7.100/LanPulse-1.7.100-win64-portable.zip) | 绿色版，解压即用，无需安装 |
+| [`LanPulse-1.7.101-Setup.exe`](https://github.com/Levanll/LanPulse/releases/download/v1.7.101/LanPulse-1.7.101-Setup.exe) | 安装到本机，带开始菜单快捷方式 |
+| [`LanPulse-1.7.101-win64-portable.zip`](https://github.com/Levanll/LanPulse/releases/download/v1.7.101/LanPulse-1.7.101-win64-portable.zip) | 绿色版，解压即用，无需安装 |
 
-安装或解压前，从**同一版本的官方 Release** 下载 [`SHA256SUMS.txt`](https://github.com/Levanll/LanPulse/releases/download/v1.7.100/SHA256SUMS.txt)。在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath ".\文件名"`（把文件名替换为实际下载的 EXE 或 ZIP 名称），对照校验文件中同名条目。校验缺失或不匹配就不要使用。
+安装或解压前，从**同一版本的官方 Release** 下载 [`SHA256SUMS.txt`](https://github.com/Levanll/LanPulse/releases/download/v1.7.101/SHA256SUMS.txt)。在下载目录打开 PowerShell，运行 `Get-FileHash -Algorithm SHA256 -LiteralPath ".\文件名"`（把文件名替换为实际下载的 EXE 或 ZIP 名称），对照校验文件中同名条目。校验缺失或不匹配就不要使用。
 
 > 当前构建没有代码签名，SmartScreen 可能提示无法识别此应用。校验值匹配只表示下载与发布页所列文件一致，不代表发布者身份已验证或文件一定安全。不要关闭或绕过 Windows 的安全保护；受单位管理的设备请遵循单位策略。
 
@@ -78,7 +78,7 @@ LanPulse 是一款 Windows 网络诊断与修复工具：打开后自动体检�
 
 ## 界面预览
 
-> 历史界面示例，不代表 v1.7.100 所有页面的重新验收。
+> 历史界面示例，不代表 v1.7.101 所有页面的重新验收。
 
 | 场景 · 按症状选择 | 总览 · 健康分与根因 |
 |---|---|
@@ -173,6 +173,14 @@ SMB 共享访问被拒绝时（Windows 11 24H2 及后续版），配置的 SMB N
 Wi-Fi 消失且 WLAN 自动配置仍运行时，可另外主动检查 Windows 报告的当前存在的 Net 设备安装类问题码计数，包括 0/10/22/28/43、其他非零及未知。这不限 Wi-Fi，不识别具体设备；缺驱动设备可能位于“其他设备”。不联网、不调整驱动或启禁设备、不保存或导出结果。参考[微软设备管理器错误代码说明](https://support.microsoft.com/en-us/windows/hardware/drivers/error-codes-in-device-manager-in-windows)。
 
 已知 NAS、打印机等私有 IPv4 设备不可访问时，可主动查看 Windows 针对单个规范 RFC1918 地址报告的接口索引、路由前缀长度和下一跳类别。仅读取本机路由选择，不发起 Ping、TCP 或 DNS 测试，不修改路由，不将输入结果保存至 LanPulse 报告或日志；Windows 命令审计可能记录输入。私有地址可能经 VPN 转发，读取结果不代表设备或服务可达、物理直连或后续流量实际路径。参考[微软 Find-NetRoute 文档](https://learn.microsoft.com/en-us/powershell/module/nettcpip/find-netroute)。
+
+私有 IPv4 设备在获准的网络变化前后表现不同？在场景页原有私有 IPv4 路由选择中输入单个规范 RFC1918 地址，先手动读取并选择“保留对比基准”，在获准的变化后对同一地址再次手动读取。只比较 Windows 原有结果中的接口索引、前缀长度和下一跳类别，分别显示相同或不同。第二次读数必须有效；读取中、取消或无法评估时不显示旧对比。
+
+基准仅在当前场景页内存中保留；编辑地址（即使改回）、离开页面或选择“清除对比基准”即清除，不写入报告、日志或持久存储。无新增提供程序、请求、探测、网络设置修改、修复或报告行为。接口索引可能复用，字段相同不证明实际路由相同，字段变化不证明 VPN、故障原因、可达性或网络恢复；不要仅据此修改网络设置。
+
+场景页六个现有读取按钮仅在可用宽度不足时对较长英文标签执行原生换行，保留完整文字；现有中文标签保持原样，模块卡片按实际可用宽度切换单列或双列，保留原操作、键盘访问和文字；修复场景页未随主窗口语言切换而重新翻译的问题。
+
+实际正式 Windows PR 与精确合并 main 的离屏 Qt 合成回归覆盖双语、1080／813 宽度、正常／放大字体、完整自然高度、水平零溢出、原有六按钮和卡片布局、键盘、临时基准所有权及语言刷新。两条正式 CI 均为 1468 主用例、248 子测试、零跳过、双语各 3187 键及全部 13 步通过；不代表真实 Windows 提供程序、所有 DPI／辅助技术组合、实际线路或网络恢复。
 
 网络打印机找不到、显示脱机或打印队列卡住时，可在场景页私网 IPv4 路由工具下打开“打印机指引”，也可通过诊断索引搜索“打印机脱机”、打印队列、IPP 或 WSD。指引区分这些现象、共享主机与直连打印机的配置路径，并说明如何在 Windows 已有打印机设置中人工查看队列。LanPulse 不读取打印任务、不发起打印、设备发现或网络测试，不修改打印服务、驱动、端口、安全设置或修复计划。私网路由读取不是打印可达性或成功证明；受管理网络请咨询 IT。参考[微软打印机连接排查](https://support.microsoft.com/en-us/windows/hardware/printer/fix-printer-connection-and-printing-problems-in-windows)。
 
