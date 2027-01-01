@@ -522,3 +522,405 @@ def test_actual_lan_printer_manual_guidance_scaled_and_no_actions(monkeypatch):
                 page.close();page.deleteLater();app.processEvents()
     finally:
         i18n.set_language(old)
+
+
+def test_route_comparison_strict_three_fields_only(monkeypatch):
+    """All eight changed/same combinations, including exact invalid/unavailable cases."""
+    forbidden=Mock(side_effect=AssertionError("comparison must not read Windows"))
+    monkeypatch.setattr(pw,"run_ps_json",forbidden)
+    i18n.register_all({"zh":i18n_zh.CATALOG,"en":i18n_en.CATALOG})
+    old=i18n.get_language()
+    baseline=lr.RouteHint(1,0,"on_link")
+    invalid=(None,lr.RouteHint(),lr.RouteHint(True,0,"on_link"),lr.RouteHint(0,24,"on_link"),
+             lr.RouteHint(4294967296,24,"on_link"),lr.RouteHint(1,True,"on_link"),
+             lr.RouteHint(1,33,"on_link"),lr.RouteHint(1,24,"unknown"),{"interface_index":1})
+    try:
+        for lang in ("en","zh"):
+            i18n.set_language(lang)
+            for bits in range(8):
+                current=lr.RouteHint(4294967295 if bits&1 else 1,32 if bits&2 else 0,
+                                     "via_next_hop" if bits&4 else "on_link")
+                lines=lr.comparison_lines(baseline,current)
+                states=[i18n.t("lan_route.compare.changed" if bits&n else "lan_route.compare.same")
+                        for n in (1,2,4)]
+                before_hop=i18n.t("lan_route.compare.on_link")
+                after_hop=i18n.t("lan_route.compare."+current.next_hop)
+                assert lr.comparable_hint(current)
+                assert lines==(
+                    i18n.t("lan_route.compare.interface",before=1,after=current.interface_index,state=states[0]),
+                    i18n.t("lan_route.compare.prefix",before=0,after=current.prefix_length,state=states[1]),
+                    i18n.t("lan_route.compare.next_hop",before=before_hop,after=after_hop,state=states[2]),
+                    i18n.t("lan_route.compare.caution"),
+                )
+                assert all("⟦" not in x for x in lines)
+            for bad in invalid:
+                assert not lr.comparable_hint(bad)
+                assert lr.comparison_lines(baseline,bad)==lr.comparison_lines(bad,baseline)==()
+            forbidden.assert_not_called()
+    finally:
+        i18n.set_language(old)
+
+
+def _route_compare_horizontal_receipt(page,scroll,lang,width,scale):
+    """Failure-only numeric layout evidence; no text, target, events or actions."""
+    inner=scroll.widget()
+    destination=page.lan_route_hint.parentWidget()
+    top=inner.layout()
+    body=destination.layout()
+
+    def widget_widths(w):
+        # actual, explicit minimum, minimum hint, preferred hint, explicit maximum
+        return (w.width(),w.minimumWidth(),w.minimumSizeHint().width(),
+                w.sizeHint().width(),w.maximumWidth(),int(w.isHidden()))
+
+    def item_widths(item):
+        # actual geometry, negotiated minimum, preferred and maximum
+        if item is None:return (-1,-1,-1,-1)
+        return (item.geometry().width(),item.minimumSize().width(),
+                item.sizeHint().width(),item.maximumSize().width())
+
+    def layout_widths(layout):
+        return (layout.geometry().width(),layout.minimumSize().width(),
+                layout.sizeHint().width(),layout.maximumSize().width())
+
+    # The finite top-level and destination layout slots identify which
+    # branch contributes width without logging any user-facing text.
+    top_slots=tuple((i,item_widths(top.itemAt(i))) for i in range(min(top.count(),64)))
+    destination_slots=tuple((i,item_widths(body.itemAt(i))) for i in range(min(body.count(),64)))
+    destination_index=tuple(i for i in range(min(top.count(),64))
+                            if top.itemAt(i).widget() is destination)
+    controls=(
+        ("destination_hint",page.destination_hint),("destination_input",page.destination_input),
+        ("destination_read",page.btn_destination),("destination_result",page.destination_result),
+        ("lan_hint",page.lan_route_hint),("lan_input",page.lan_route_input),
+        ("lan_read",page.btn_lan_route),("lan_cancel",page.btn_lan_route_cancel),
+        ("lan_result",page.lan_route_result),("printer_guide",page.lan_printer_guide),
+        ("compare_hint",page.lan_route_compare_hint),("compare_pin",page.btn_lan_route_pin),
+        ("compare_clear",page.btn_lan_route_clear_baseline),
+        *tuple(("compare_line_"+str(i),label) for i,label in enumerate(page.lan_route_comparison_labels)),
+        ("policy_hint",page.dns_policy_hint),("policy_read",page.btn_dns_policy),
+        ("policy_result",page.dns_policy_result),("suffix_hint",page.dns_suffix_hint),
+        ("suffix_read",page.btn_dns_suffix),("suffix_result",page.dns_suffix_result),
+    )
+    row_slots=[]
+    for i in range(min(body.count(),64)):
+        row=body.itemAt(i).layout()
+        if row is None:continue
+        members=tuple(row.itemAt(j).widget() for j in range(min(row.count(),8)))
+        role=("route" if members==(page.btn_lan_route,page.btn_lan_route_cancel) else
+              "comparison" if members==(page.btn_lan_route_pin,page.btn_lan_route_clear_baseline) else "other")
+        row_slots.append((i,role,row.count(),layout_widths(row),
+                          tuple((j,item_widths(row.itemAt(j))) for j in range(min(row.count(),8)))))
+    viewport=scroll.viewport()
+    viewport_receipt=("viewport",viewport.width(),viewport.height(),scroll.horizontalScrollBar().maximum())
+    inner_receipt=("inner",widget_widths(inner),layout_widths(top),top.count())
+    destination_receipt=("destination",destination_index,widget_widths(destination),layout_widths(body),body.count())
+    control_receipts=tuple((key,widget_widths(w)) for key,w in controls)
+    # Pytest shortens a large assertion tuple. Preserve the same finite
+    # measurements as individually bounded captured-stdout receipts, only
+    # when the original strict horizontal-zero assertion has failed.
+    print("ROUTE_COMPARE_HORIZONTAL_PROFILE",lang,width,scale,flush=True)
+    for receipt in (viewport_receipt,inner_receipt,destination_receipt):
+        print("ROUTE_COMPARE_HORIZONTAL_SUMMARY",receipt,flush=True)
+    for slot in top_slots:
+        print("ROUTE_COMPARE_HORIZONTAL_TOP_SLOT",slot,flush=True)
+    for slot in destination_slots:
+        print("ROUTE_COMPARE_HORIZONTAL_DEST_SLOT",slot,flush=True)
+    for index,role,count,widths,items in row_slots:
+        print("ROUTE_COMPARE_HORIZONTAL_ROW",(index,role,count,widths),flush=True)
+        for item in items:
+            print("ROUTE_COMPARE_HORIZONTAL_ROW_ITEM",(index,item),flush=True)
+    for receipt in control_receipts:
+        print("ROUTE_COMPARE_HORIZONTAL_CONTROL",receipt,flush=True)
+    return ("ROUTE_COMPARE_HORIZONTAL",lang,width,scale,viewport_receipt,inner_receipt,destination_receipt)
+
+
+def test_actual_route_comparison_same_input_owner_clear_and_geometry(monkeypatch):
+    import os
+    import socket
+    from PySide6.QtCore import QPoint, QSize, Qt
+    from PySide6.QtGui import QAccessible, QFontMetrics
+    from PySide6.QtTest import QSignalSpy, QTest
+    from PySide6.QtWidgets import QApplication, QLabel, QStyle
+    from app.ui.pages.scenario import ScenarioPage, _AdapterCounterStartButton, _ScenarioWrappedReadButton
+    from app.ui.theme import QSS
+
+    forbidden=Mock(side_effect=AssertionError("comparison must not read or change the network"))
+    for obj,attr in ((pw,"run_ps"),(pw,"run_ps_json"),(pw,"run_cmd"),(pw,"collect_adapters"),
+                     (lr,"read_lan_route"),(socket,"socket"),(socket,"getaddrinfo"),
+                     (subprocess,"run"),(subprocess,"Popen")):
+        monkeypatch.setattr(obj,attr,forbidden)
+    monkeypatch.setattr(os,"startfile",forbidden,raising=False)
+    app=QApplication.instance() or QApplication(["route-compare","-platform","offscreen"])
+    i18n.register_all({"zh":i18n_zh.CATALOG,"en":i18n_en.CATALOG})
+    old=i18n.get_language()
+    sentinel=object(); target="192.168.1.10"; alternate="192.168.1.11"
+    before=lr.RouteHint(4294967294,32,"on_link")
+    after=lr.RouteHint(4294967295,0,"via_next_hop")
+    try:
+        for lang in ("en","zh"):
+            i18n.set_language(lang)
+            page=ScenarioPage(SimpleNamespace(report=sentinel))
+            scroll=page._scenario_scroll
+            pin,clear=page.btn_lan_route_pin,page.btn_lan_route_clear_baseline
+            labels=page.lan_route_comparison_labels
+            hint=page.lan_route_compare_hint
+            legacy=(
+                (page.btn_portal_hint,"portal_hint.start"),
+                (page.btn_proxy_env,"proxy_env.button"),
+                (page.btn_destination,"destination.button"),
+                (page.btn_lan_route,"lan_route.button"),
+                (page.btn_dns_policy,"dns_policy.button"),
+                (page.btn_dns_suffix,"dns_suffix.button"),
+            )
+            grid=page._scenario_grid
+            cards=page._scenario_grid_cards
+            assert tuple(page._wrapped_read_buttons)==tuple(button for button,_ in legacy)
+            requested=QSignalSpy(page.lan_route_requested)
+            cancelled=QSignalSpy(page.lan_route_cancel_requested)
+            other=[QSignalSpy(s) for s in (page.scenario_chosen,page.diagnostics_requested)]
+            def shown():
+                return tuple(label.text() for label in labels if not label.isHidden())
+            def blank():
+                assert shown()==() and all(label.text()=="" for label in labels)
+            def waiting():
+                assert shown()==(i18n.t("lan_route.compare.waiting"),)
+                assert all(label.text()=="" for label in labels[1:])
+            def read():
+                count=requested.count()
+                assert page.btn_lan_route.isEnabled()
+                page.btn_lan_route.click()
+                assert requested.count()==count+1 and requested.at(count)==[target]
+                page.begin_lan_route(target)
+                blank()
+                assert not pin.isEnabled()
+            def keyboard(button):
+                assert button.focusPolicy()==Qt.FocusPolicy.StrongFocus
+                assert button.isEnabled()
+                _fit_reach(app,scroll,button,False,(lang,"route comparison keyboard"))
+                page.activateWindow();app.setActiveWindow(page);button.setFocus(Qt.FocusReason.TabFocusReason)
+                for _ in range(50):
+                    app.processEvents();QTest.qWait(10)
+                    if button.hasFocus():break
+                assert button.hasFocus()
+                QTest.keyClick(button,Qt.Key.Key_Space)
+                app.processEvents()
+
+            try:
+                page.setStyleSheet(QSS);page.resize(1080,700);page.show();app.processEvents()
+                assert not pin.isEnabled() and not clear.isEnabled()
+                blank()
+                page.lan_route_input.setText(target)
+                read();page.finish_lan_route(before)
+                assert pin.isEnabled() and not clear.isEnabled()
+                n=requested.count()
+                keyboard(pin)
+                assert requested.count()==n and cancelled.count()==0
+                assert page._lan_route_baseline is before and not pin.isEnabled() and clear.isEnabled()
+                waiting()
+                # A genuinely subsequent valid reading may equal the first sample.
+                read()
+                page._pin_lan_route()
+                assert page._lan_route_baseline is before
+                page.finish_lan_route(before)
+                assert shown()==lr.comparison_lines(before,before)
+                read();page.finish_lan_route(after)
+                assert shown()==lr.comparison_lines(before,after)
+                assert page.lan_route_result.text()=="\n".join(lr.display_lines(after))
+                assert page._lan_route_baseline is before and page._lan_route_result is after
+                assert target not in "\n".join(shown())
+
+                # Actual scaled Qt geometry, full visual labels and both reachable controls.
+                n=requested.count()
+                page.activateWindow();app.setActiveWindow(page);cards[0].setFocus(Qt.FocusReason.TabFocusReason)
+                for _ in range(50):
+                    app.processEvents();QTest.qWait(10)
+                    if cards[0].hasFocus():break
+                assert cards[0].hasFocus()
+                for width in (1080,813):
+                    normal_heights=None
+                    for scale in (1.0,2.0):
+                        page.setStyleSheet(re.sub(r"font-size: ([0-9.]+)pt",
+                            lambda m:f"font-size: {float(m[1])*scale}pt",QSS))
+                        page.resize(width,700);app.processEvents()
+                        assert page.size()==QSize(width,700)
+                        assert scroll.horizontalScrollBar().maximum()==0, _route_compare_horizontal_receipt(page,scroll,lang,width,scale)
+                        assert cards[0].hasFocus() and page._scenario_grid_cards is cards
+                        # Measure the independent two-column minimum and verify
+                        # actual card identities, order, own HFW and passive labels.
+                        viewport=scroll.viewport()
+                        outer=scroll.widget().layout().contentsMargins()
+                        gm=grid.contentsMargins()
+                        available=viewport.width()-outer.left()-outer.right()
+                        minimums=[card.minimumSize().expandedTo(card.minimumSizeHint()).width() for card in cards]
+                        required=max(minimums[::2])+max(minimums[1::2])+grid.horizontalSpacing()+gm.left()+gm.right()
+                        columns=2 if available>=required else 1
+                        assert page._scenario_grid_columns==columns
+                        if width==1080 and scale==1.0:assert columns==2
+                        if lang=="en" and width==813 and scale==2.0:assert columns==1
+                        assert grid.count()==len(cards)
+                        for i,card in enumerate(cards):
+                            assert grid.itemAtPosition(i//columns,i%columns).widget() is card
+                            assert card.isVisible()
+                            minimum=card.minimumSize().expandedTo(card.minimumSizeHint())
+                            assert minimum.width()<=card.width()<=viewport.width()
+                            assert card.height()>=max(minimum.height(),card.heightForWidth(card.width()))
+                            for child in card.findChildren(QLabel,options=Qt.FindChildOption.FindDirectChildrenOnly):
+                                assert child.isVisible()
+                                assert card.rect().contains(child.mapTo(card,child.rect().topLeft()))
+                                assert card.rect().contains(child.mapTo(card,child.rect().bottomRight()))
+                                if child in (card.title,card.desc):
+                                    assert child.height()>=child.heightForWidth(child.width())>0
+                                else:
+                                    assert child.width()>=child.fontMetrics().horizontalAdvance(child.text())
+                                    assert child.height()>=child.fontMetrics().height()
+                            # Large text can make a card taller than the scroll
+                            # viewport; require independent top/bottom reach.
+                            for y in (0,card.height()-1):
+                                center=card.mapTo(scroll.widget(),QPoint(card.width()//2,y))
+                                scroll.ensureVisible(center.x(),center.y(),(card.width()+1)//2,4)
+                                app.processEvents();QTest.qWait(3)
+                                assert viewport.rect().contains(card.mapTo(viewport,QPoint(0,y)))
+                                assert viewport.rect().contains(card.mapTo(viewport,QPoint(card.width()-1,y)))
+                            assert scroll.horizontalScrollBar().maximum()==0
+                        # Native style contents must hold every actual display
+                        # line of the six legacy reads, not the canonical text
+                        # in a clipped or elided one-line option.
+                        for button,key in legacy:
+                            assert isinstance(button,_ScenarioWrappedReadButton)
+                            assert button.text()==i18n.t(key)
+                            option=button._display_option()
+                            assert option.text.replace("\n"," ")==button.text()
+                            panel=button.parentWidget()
+                            body_margins=panel.body.contentsMargins()
+                            budget=available-body_margins.left()-body_margins.right()-2*panel.frameWidth()
+                            assert button._available_width()==budget
+                            native=super(_AdapterCounterStartButton, button).sizeHint().width()
+                            if lang=="en" and native>budget:
+                                assert option.text.count("\n")==1
+                            else:
+                                assert option.text==button.text()
+                            if lang=="en" and width==813 and scale==2.0 and key in (
+                                    "destination.button","lan_route.button","dns_policy.button","dns_suffix.button"):
+                                assert option.text.count("\n")==1
+                            assert QAccessible.queryAccessibleInterface(button).text(QAccessible.Text.Name)==button.text()
+                            assert button.focusPolicy()==Qt.FocusPolicy.StrongFocus
+                            _fit_reach(app,scroll,button,False,(lang,width,scale,key))
+                            preferred=button.minimumSizeHint().expandedTo(button.sizeHint())
+                            assert button.width()>=preferred.width() and button.height()>=preferred.height()
+                            option=button._display_option()
+                            text_size=button.fontMetrics().size(Qt.TextFlag.TextShowMnemonic.value,option.text)
+                            contents=button.style().subElementRect(QStyle.SubElement.SE_PushButtonContents,option,button)
+                            assert contents.width()>=text_size.width() and contents.height()>=text_size.height()
+                        heights=tuple(QFontMetrics(w.font()).height() for w in (pin,clear,*labels))
+                        if normal_heights is None:normal_heights=heights
+                        else:assert all(big>=1.8*small for small,big in zip(normal_heights,heights))
+                        assert shown()==lr.comparison_lines(before,after)
+                        for button,key in ((pin,"pin"),(clear,"clear")):
+                            assert button.text()==button.accessibleName()==i18n.t("lan_route.compare."+key)
+                            _fit_reach(app,scroll,button,False,(lang,width,scale,key))
+                            assert button.width()>=max(button.minimumSizeHint().width(),
+                                                       button.sizeHint().width(),
+                                                       QFontMetrics(button.font()).horizontalAdvance(button.text()))
+                        assert hint.text()==i18n.t("lan_route.compare.hint")
+                        assert hint.focusPolicy()==Qt.FocusPolicy.NoFocus
+                        _fit_reach(app,scroll,hint,True,(lang,width,scale,"hint"))
+                        for j,label in enumerate(labels):
+                            assert label.textFormat()==Qt.TextFormat.PlainText
+                            assert label.textInteractionFlags()==Qt.TextInteractionFlag.NoTextInteraction
+                            assert label.contextMenuPolicy()==Qt.ContextMenuPolicy.NoContextMenu
+                            assert label.focusPolicy()==Qt.FocusPolicy.NoFocus
+                            _fit_reach(app,scroll,label,True,(lang,width,scale,"compare",j))
+                            if j:assert labels[j-1].geometry().bottom()<label.geometry().top()
+                assert requested.count()==n and cancelled.count()==0
+                # A standalone page has no global locale listener. The
+                # actual MainWindow language route invokes this same explicit
+                # hook; keep the mounted page (no simulated settings navigation).
+                i18n.set_language("en" if lang=="zh" else "zh")
+                page.retranslate();app.processEvents()
+                assert shown()==lr.comparison_lines(before,after)
+                assert page._lan_route_baseline is before and page._lan_route_result is after
+                assert pin.text()==i18n.t("lan_route.compare.pin")
+                assert clear.text()==i18n.t("lan_route.compare.clear")
+                i18n.set_language(lang);page.retranslate();app.processEvents()
+                assert shown()==lr.comparison_lines(before,after)
+                assert page._lan_route_baseline is before and page._lan_route_result is after
+                assert pin.text()==i18n.t("lan_route.compare.pin")
+                assert clear.text()==i18n.t("lan_route.compare.clear")
+                assert requested.count()==n and cancelled.count()==0
+
+                # No stale comparison during a read, cancellation or unavailable result.
+                read();page.btn_lan_route_cancel.click();assert cancelled.count()==1
+                page.stop_lan_route();blank();page.finish_lan_route(after);waiting()
+                assert page._lan_route_result is None and page._lan_route_baseline is before
+                read();page.finish_lan_route(lr.RouteHint());waiting()
+                assert not pin.isEnabled()
+                read();page.finish_lan_route(lr.RouteHint(True,0,"on_link"));waiting()
+                read();page.finish_lan_route(after)
+                assert shown()==lr.comparison_lines(before,after)
+                n=requested.count();keyboard(clear);blank()
+                assert requested.count()==n and page._lan_route_baseline is None
+                assert pin.isEnabled() and not clear.isEnabled() and page._lan_route_result is after
+
+                # Explicit clear during a read cannot admit a comparison from its later completion.
+                keyboard(pin);read();clear.click();blank()
+                page.finish_lan_route(after);blank()
+                assert page._lan_route_baseline is None
+                keyboard(pin);read()
+                page.lan_route_input.setText(alternate)
+                page.lan_route_input.setText(target)
+                page.finish_lan_route(after);blank()
+                assert page._lan_route_baseline is None and page._lan_route_result is None
+                assert not pin.isEnabled()
+                read();page.finish_lan_route(before);keyboard(pin);waiting()
+                page.hide();app.processEvents();blank()
+                assert page._lan_route_baseline is None
+                page.show();app.processEvents();blank()
+                keyboard(pin);waiting();page.close();app.processEvents();blank()
+                assert page._lan_route_baseline is None
+                assert page.state.report is sentinel and all(s.count()==0 for s in other)
+                forbidden.assert_not_called()
+            finally:
+                page.close();page.deleteLater();app.processEvents()
+    finally:
+        i18n.set_language(old)
+
+
+def test_main_window_language_route_retranslates_distinct_scenario_once(monkeypatch):
+    """Exercise real MainWindow routing with bounded stand-in sibling controls."""
+    from unittest.mock import call
+    from app.ui import main_window as mw
+
+    i18n.register_all({"en":i18n_en.CATALOG,"zh":i18n_zh.CATALOG})
+    previous=i18n.get_language()
+    audit=Mock()
+    monkeypatch.setattr(mw,"write_audit",audit)
+    seen=[]
+    scenario=SimpleNamespace(retranslate=Mock(side_effect=lambda:seen.append(i18n.get_language())))
+    siblings=tuple(SimpleNamespace(retranslate=Mock()) for _ in range(8))
+    window=SimpleNamespace(
+        scenario_page=scenario,dashboard=siblings[0],dns_page=siblings[1],
+        hosts_page=siblings[2],repair_page=siblings[3],backup_page=siblings[4],
+        diagnose_page=siblings[5],report_page=siblings[6],settings_page=siblings[7],
+        _nav_specs=(),_nav_buttons=(),btn_settings=Mock(),btn_update_dismiss=Mock(),
+        page_title=Mock(),TITLE_KEYS=mw.MainWindow.TITLE_KEYS,
+        stack=SimpleNamespace(currentIndex=lambda:0),env_badge=Mock(),elevated=False,
+        btn_env=Mock(),_update_info=None,state=SimpleNamespace(report=None),
+        _render_scan_status=Mock(),
+    )
+    window.retranslate=lambda:mw.MainWindow.retranslate(window)
+    try:
+        i18n.set_language("en")
+        mw.MainWindow._on_language_changed(window,"zh")
+        assert seen==["zh"] and scenario.retranslate.call_count==1
+        mw.MainWindow._on_language_changed(window,"en")
+        assert seen==["zh","en"] and scenario.retranslate.call_count==2
+        assert all(page.retranslate.call_count==2 for page in siblings)
+        assert audit.call_args_list==[
+            call(event="settings",target="language",detail="zh",ok=True),
+            call(event="settings",target="language",detail="en",ok=True),
+        ]
+        assert window.scenario_page is scenario and window.state.report is None
+        window._render_scan_status.assert_not_called()
+    finally:
+        i18n.set_language(previous)

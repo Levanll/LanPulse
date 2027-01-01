@@ -21,7 +21,10 @@ from shiboken6 import delete as _delete_layout_item, isValid as _valid_layout_it
 
 from core.i18n import t
 from core.destination_lookup import LookupResult
-from core.lan_route_hint import RouteHint, display_lines as lan_route_lines, valid_hint as valid_lan_route
+from core.lan_route_hint import (
+    RouteHint, comparable_hint as comparable_lan_route, comparison_lines as lan_route_comparison_lines,
+    display_lines as lan_route_lines, normalize_private_ipv4, valid_hint as valid_lan_route,
+)
 from core.portal_hint import PortalHint
 from core.adapter_counter_hint import AdapterCounterHint, valid_result as valid_adapter_counter, display_lines as adapter_counter_lines
 from core.connection_observation import Observation, display_lines as observation_lines, valid_observation
@@ -268,6 +271,22 @@ class _AdapterCounterStartButton(QPushButton):
             self._last_available = available
             self.updateGeometry()
             self.update()
+
+
+class _ScenarioWrappedReadButton(_AdapterCounterStartButton):
+    """Reuse native, non-eliding two-line paint for one exact read label."""
+
+    def __init__(self, scroll: QScrollArea, english: str, wrapped: str) -> None:
+        self._ENGLISH = english
+        self._WRAPPED = wrapped
+        super().__init__(scroll)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        # The native minimum is authoritative when no display wrapping is
+        # needed. Use the inherited measured two-line minimum otherwise.
+        if self._display_text() == self.text():
+            return super(_AdapterCounterStartButton, self).minimumSizeHint()
+        return self.sizeHint()
 
 
 class _ScenarioWifiManualGuideButton(WifiManualGuideButton):
@@ -589,6 +608,10 @@ class ScenarioPage(QWidget):
         self._destination_allowed = True
         self._lan_route_owner = None
         self._lan_route_result: RouteHint | None = None
+        # One ephemeral, finite baseline. The existing input owns its scope:
+        # every edit (including edit then return) clears it; no second target copy.
+        self._lan_route_baseline: RouteHint | None = None
+        self._lan_route_has_after = False
         self._lan_route_state = "idle"
         self._adapter_counter = None
         self._adapter_counter_state = "idle"
@@ -729,6 +752,14 @@ class ScenarioPage(QWidget):
             self._cards.append(card)
             grid.addWidget(card, i // 2, i % 2)
         lay.addLayout(grid)
+        self._scenario_grid = grid
+        self._scenario_grid_cards = tuple(self._cards)
+        self._scenario_grid_columns = 2
+        self._scenario_grid_reflowing = False
+        self._scenario_grid_timer = QTimer(self)
+        self._scenario_grid_timer.setSingleShot(True)
+        self._scenario_grid_timer.timeout.connect(self._fit_scenario_grid)
+        inner.installEventFilter(self)
 
         history = Panel()
         self.wlan_history_hint = QLabel("")
@@ -966,7 +997,8 @@ class ScenarioPage(QWidget):
         self.portal_hint.setWordWrap(True)
         portal.body.addWidget(self.portal_hint)
         buttons = _ResponsiveButtonRow(12)
-        self.btn_portal_hint = QPushButton("")
+        self.btn_portal_hint = _ScenarioWrappedReadButton(
+            scroll, "Read Windows connectivity hint", "Read Windows\nconnectivity hint")
         self.btn_portal_hint.setObjectName("Ghost")
         self.btn_portal_hint.setAutoDefault(False)
         self.btn_portal_hint.clicked.connect(self.portal_hint_requested.emit)
@@ -987,7 +1019,8 @@ class ScenarioPage(QWidget):
         self.proxy_env_hint.setWordWrap(True)
         self.proxy_env_hint.setTextFormat(Qt.TextFormat.PlainText)
         proxy_env.body.addWidget(self.proxy_env_hint)
-        self.btn_proxy_env = QPushButton("")
+        self.btn_proxy_env = _ScenarioWrappedReadButton(
+            scroll, "Check proxy variable sources", "Check proxy variable\nsources")
         self.btn_proxy_env.setObjectName("Ghost")
         self.btn_proxy_env.setAutoDefault(False)
         self.btn_proxy_env.clicked.connect(self.proxy_env_requested.emit)
@@ -1038,7 +1071,8 @@ class ScenarioPage(QWidget):
         self.destination_input = QLineEdit()
         self.destination_input.textChanged.connect(self._clear_destination)
         destination.body.addWidget(self.destination_input)
-        self.btn_destination = QPushButton("")
+        self.btn_destination = _ScenarioWrappedReadButton(
+            scroll, "Check Windows name resolution", "Check Windows\nname resolution")
         self.btn_destination.setObjectName("Ghost")
         self.btn_destination.setAutoDefault(False)
         self.btn_destination.clicked.connect(
@@ -1055,7 +1089,8 @@ class ScenarioPage(QWidget):
         self.lan_route_input.textChanged.connect(self._clear_lan_route)
         destination.body.addWidget(self.lan_route_input)
         route_buttons = _ResponsiveButtonRow(12)
-        self.btn_lan_route = QPushButton("")
+        self.btn_lan_route = _ScenarioWrappedReadButton(
+            scroll, "Check Windows route selection", "Check Windows\nroute selection")
         self.btn_lan_route.setObjectName("Ghost")
         self.btn_lan_route.setAutoDefault(False)
         self.btn_lan_route.clicked.connect(lambda: self.lan_route_requested.emit(self.lan_route_input.text()))
@@ -1072,11 +1107,37 @@ class ScenarioPage(QWidget):
         destination.body.addWidget(self.lan_route_result)
         self.lan_printer_guide = PrinterManualGuideButton()
         destination.body.addWidget(self.lan_printer_guide, 0, Qt.AlignmentFlag.AlignLeft)
+        self.lan_route_compare_hint = _WlanHistoryResultLabel()
+        self.lan_route_compare_hint.setWordWrap(True)
+        self.lan_route_compare_hint.setTextFormat(Qt.TextFormat.PlainText)
+        self.lan_route_compare_hint.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+        self.lan_route_compare_hint.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+        self.lan_route_compare_hint.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        destination.body.addWidget(self.lan_route_compare_hint)
+        compare_buttons = _ResponsiveButtonRow(12)
+        self.btn_lan_route_pin = QPushButton("")
+        self.btn_lan_route_clear_baseline = QPushButton("")
+        for button, slot in ((self.btn_lan_route_pin, self._pin_lan_route),
+                             (self.btn_lan_route_clear_baseline, self._clear_lan_route_baseline)):
+            button.setObjectName("Ghost")
+            button.setAutoDefault(False)
+            button.clicked.connect(slot)
+            compare_buttons.addWidget(button)
+        destination.body.addLayout(compare_buttons)
+        self.lan_route_comparison_labels = tuple(_WlanHistoryResultLabel() for _ in range(4))
+        for label in self.lan_route_comparison_labels:
+            label.setWordWrap(True)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
+            label.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+            label.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            destination.body.addWidget(label)
         self.dns_policy_hint = QLabel("")
         self.dns_policy_hint.setWordWrap(True)
         self.dns_policy_hint.setTextFormat(Qt.TextFormat.PlainText)
         destination.body.addWidget(self.dns_policy_hint)
-        self.btn_dns_policy = QPushButton("")
+        self.btn_dns_policy = _ScenarioWrappedReadButton(
+            scroll, "Check name-resolution policy", "Check name-resolution\npolicy")
         self.btn_dns_policy.setObjectName("Ghost")
         self.btn_dns_policy.setAutoDefault(False)
         self.btn_dns_policy.clicked.connect(self.dns_policy_requested.emit)
@@ -1089,7 +1150,8 @@ class ScenarioPage(QWidget):
         self.dns_suffix_hint.setWordWrap(True)
         self.dns_suffix_hint.setTextFormat(Qt.TextFormat.PlainText)
         destination.body.addWidget(self.dns_suffix_hint)
-        self.btn_dns_suffix = QPushButton("")
+        self.btn_dns_suffix = _ScenarioWrappedReadButton(
+            scroll, "Check global DNS suffix settings", "Check global DNS\nsuffix settings")
         self.btn_dns_suffix.setObjectName("Ghost")
         self.btn_dns_suffix.setAutoDefault(False)
         self.btn_dns_suffix.clicked.connect(self.dns_suffix_requested.emit)
@@ -1099,6 +1161,10 @@ class ScenarioPage(QWidget):
         self.dns_suffix_result.setTextFormat(Qt.TextFormat.PlainText)
         destination.body.addWidget(self.dns_suffix_result)
         lay.addWidget(destination)
+        self._wrapped_read_buttons = (
+            self.btn_portal_hint, self.btn_proxy_env, self.btn_destination,
+            self.btn_lan_route, self.btn_dns_policy, self.btn_dns_suffix,
+        )
         self.route_preferences = RoutePreferencePanel()
         lay.addWidget(self.route_preferences, 0, Qt.AlignmentFlag.AlignLeft)
         self.dns_registration = DnsRegistrationPanel()
@@ -1852,6 +1918,39 @@ class ScenarioPage(QWidget):
         self._resume_state = "idle"
         self._render_resume()
 
+    def _fit_scenario_grid(self) -> None:
+        # Measure the two-column requirement independent of the current
+        # arrangement. A one-column layout must not make itself look like
+        # two columns fit on the next layout pass.
+        if self._scenario_grid_reflowing:
+            return
+        grid = self._scenario_grid
+        cards = self._scenario_grid_cards
+        inner = self._scenario_scroll.widget().layout()
+        outer = inner.contentsMargins()
+        margins = grid.contentsMargins()
+        available = max(0, self._scenario_scroll.viewport().width() - outer.left() - outer.right())
+        minima = [0, 0]
+        for index, card in enumerate(cards):
+            minimum = card.minimumSize().expandedTo(card.minimumSizeHint()).width()
+            minima[index % 2] = max(minima[index % 2], minimum)
+        two_columns = sum(minima) + grid.horizontalSpacing() + margins.left() + margins.right()
+        columns = 2 if available >= two_columns else 1
+        if columns == self._scenario_grid_columns:
+            return
+        # Reuse the same live card widgets; never reconstruct, hide, change
+        # focus ownership or connect another chosen signal.
+        self._scenario_grid_reflowing = True
+        try:
+            for card in cards:
+                grid.removeWidget(card)
+            for index, card in enumerate(cards):
+                grid.addWidget(card, index // columns, index % columns)
+            self._scenario_grid_columns = columns
+            grid.invalidate()
+        finally:
+            self._scenario_grid_reflowing = False
+
     def _fit_bounded_panels(self) -> None:
         # Inner scenario layout's horizontal margins are 2+10.
         width = max(160, self._scenario_scroll.viewport().width() - 12)
@@ -1925,12 +2024,22 @@ class ScenarioPage(QWidget):
                 self.btn_adapter_counter.refresh_viewport()
             if hasattr(self, "wifi_manual_guide"):
                 self.wifi_manual_guide.refresh_viewport()
+            for button in getattr(self, "_wrapped_read_buttons", ()):
+                button.refresh_viewport()
+            self._fit_scenario_grid()
+        # Font/style/translated-label changes can invalidate the grid even
+        # when viewport width is unchanged. Coalesce outside layout events.
+        if (hasattr(self, "_scenario_grid_timer") and watched is self._scenario_scroll.widget()
+                and event.type() == QEvent.Type.LayoutRequest):
+            self._scenario_grid_timer.start(0)
         return super().eventFilter(watched, event)
 
     def hideEvent(self, event) -> None:  # noqa: N802
         self._invalidate_diagnostic_index()
         if hasattr(self, "port_exclusion"):
             self.port_exclusion.drop()
+        if hasattr(self, "lan_route_comparison_labels"):
+            self._clear_lan_route_baseline()
         super().hideEvent(event)
 
     def showEvent(self, event) -> None:  # noqa: N802
@@ -1942,6 +2051,8 @@ class ScenarioPage(QWidget):
         self._invalidate_diagnostic_index()
         if hasattr(self, "port_exclusion"):
             self.port_exclusion.drop()
+        if hasattr(self, "lan_route_comparison_labels"):
+            self._clear_lan_route_baseline()
         super().closeEvent(event)
 
     def _close_resume_dialog(self) -> None:
@@ -1994,9 +2105,26 @@ class ScenarioPage(QWidget):
     def _clear_lan_route(self) -> None:
         self._lan_route_owner = None
         self._lan_route_result = None
+        self._clear_lan_route_baseline()
+
+    def _clear_lan_route_baseline(self) -> None:
+        self._lan_route_baseline = None
+        self._lan_route_has_after = False
+        self._render_lan_route()
+
+    def _pin_lan_route(self) -> None:
+        if (self._lan_route_state != "idle" or self._lan_route_baseline is not None
+                or normalize_private_ipv4(self.lan_route_input.text()) is None
+                or not comparable_lan_route(self._lan_route_result)):
+            return
+        self._lan_route_baseline = self._lan_route_result
+        self._lan_route_has_after = False
         self._render_lan_route()
 
     def begin_lan_route(self, target: str) -> None:
+        if target != self.lan_route_input.text() or normalize_private_ipv4(target) is None:
+            self._lan_route_baseline = None
+        self._lan_route_has_after = False
         self._lan_route_owner = target
         self._lan_route_result = None
         self._lan_route_state = "running"
@@ -2004,6 +2132,7 @@ class ScenarioPage(QWidget):
 
     def stop_lan_route(self) -> None:
         self._lan_route_owner = None
+        self._lan_route_has_after = False
         self._lan_route_state = "stopping"
         self._render_lan_route()
 
@@ -2011,6 +2140,8 @@ class ScenarioPage(QWidget):
         owned = (self._lan_route_owner is not None and self._lan_route_owner == self.lan_route_input.text())
         self._lan_route_result = ((result if valid_lan_route(result) else RouteHint())
                                   if owned and result is not None else None)
+        self._lan_route_has_after = (self._lan_route_baseline is not None
+                                     and owned and comparable_lan_route(self._lan_route_result))
         self._lan_route_owner = None
         self._lan_route_state = "idle"
         self._render_lan_route()
@@ -2028,6 +2159,21 @@ class ScenarioPage(QWidget):
             text = ""
         self.lan_route_result.setText(text)
         self.lan_route_result.setVisible(bool(text))
+        baseline = self._lan_route_baseline
+        self.btn_lan_route_pin.setEnabled(state == "idle" and baseline is None
+                                         and normalize_private_ipv4(self.lan_route_input.text()) is not None
+                                         and comparable_lan_route(self._lan_route_result))
+        self.btn_lan_route_clear_baseline.setEnabled(baseline is not None)
+        lines = ()
+        if state == "idle" and baseline is not None:
+            if self._lan_route_has_after:
+                lines = lan_route_comparison_lines(baseline, self._lan_route_result)
+            else:
+                lines = (t("lan_route.compare.waiting"),)
+        for index, label in enumerate(self.lan_route_comparison_labels):
+            value = lines[index] if index < len(lines) else ""
+            label.setText(value)
+            label.setVisible(bool(value))
 
     def _clear_destination(self) -> None:
         self._destination_owner = None
@@ -3361,6 +3507,11 @@ class ScenarioPage(QWidget):
         self.lan_route_input.setPlaceholderText(t("lan_route.input"))
         self.btn_lan_route.setText(t("lan_route.button"))
         self.btn_lan_route_cancel.setText(t("lan_route.cancel"))
+        self.lan_route_compare_hint.setText(t("lan_route.compare.hint"))
+        self.btn_lan_route_pin.setText(t("lan_route.compare.pin"))
+        self.btn_lan_route_clear_baseline.setText(t("lan_route.compare.clear"))
+        for button in (self.btn_lan_route_pin, self.btn_lan_route_clear_baseline):
+            button.setAccessibleName(button.text())
         self._render_lan_route()
         self.dhcp_history_hint.setText(t("dhcp_history.hint"))
         self.btn_dhcp_history.setText(t("dhcp_history.button"))
@@ -3405,6 +3556,7 @@ class ScenarioPage(QWidget):
         self.btn_diagnostics.setText(t("nav.diagnose"))
         for card in self._cards:
             card.retranslate()
+        self._fit_scenario_grid()
 
 
 __all__ = ["ScenarioPage", "ScenarioCard"]

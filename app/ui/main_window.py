@@ -557,9 +557,9 @@ class MainWindow(QMainWindow):
         self.btn_env.setText(t("btn.selfcheck"))
         if hasattr(self, "btn_elevate"):
             self.btn_elevate.setText(t("btn.elevate"))
-        for page in (self.dashboard, self.dns_page, self.hosts_page, self.repair_page,
-                     self.backup_page, self.diagnose_page, self.report_page,
-                     self.settings_page):
+        for page in (self.scenario_page, self.dashboard, self.dns_page, self.hosts_page,
+                     self.repair_page, self.backup_page, self.diagnose_page,
+                     self.report_page, self.settings_page):
             hook = getattr(page, "retranslate", None)
             if callable(hook):
                 hook()
