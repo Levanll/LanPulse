@@ -1079,7 +1079,7 @@ class ScenarioPage(QWidget):
         destination.body.addWidget(self.lan_route_result)
         self.lan_printer_guide = PrinterManualGuideButton()
         destination.body.addWidget(self.lan_printer_guide, 0, Qt.AlignmentFlag.AlignLeft)
-        self.lan_route_compare_hint = QLabel("")
+        self.lan_route_compare_hint = _WlanHistoryResultLabel()
         self.lan_route_compare_hint.setWordWrap(True)
         self.lan_route_compare_hint.setTextFormat(Qt.TextFormat.PlainText)
         self.lan_route_compare_hint.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
@@ -1096,7 +1096,7 @@ class ScenarioPage(QWidget):
             button.clicked.connect(slot)
             compare_buttons.addWidget(button)
         destination.body.addLayout(compare_buttons)
-        self.lan_route_comparison_labels = tuple(QLabel("") for _ in range(4))
+        self.lan_route_comparison_labels = tuple(_WlanHistoryResultLabel() for _ in range(4))
         for label in self.lan_route_comparison_labels:
             label.setWordWrap(True)
             label.setTextFormat(Qt.TextFormat.PlainText)
